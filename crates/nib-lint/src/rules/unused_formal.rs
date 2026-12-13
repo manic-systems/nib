@@ -1,4 +1,8 @@
-use nib_analysis::{Parsed, scope::DefinitionKind};
+use nib_analysis::{
+  Parsed,
+  flake::{is_flake, outputs_function},
+  scope::DefinitionKind,
+};
 
 use super::{
   prelude::*,
@@ -25,7 +29,16 @@ fn check(context: &mut Context<'_>) {
       continue;
     }
     let has_ellipsis = lambda.formal_set().is_some_and(FormalSet::has_ellipsis);
-    let name = &definition.name;
+    let name = definition.name.as_ref();
+    // Nix always passes `self`. A closed outputs pattern must accept it.
+    if !has_ellipsis
+      && name == "self"
+      && is_flake(context.path())
+      && outputs_function(context.parsed())
+        .is_some_and(|outputs| outputs.syntax() == lambda.syntax())
+    {
+      continue;
+    }
     let edit = node(document, definition.node())
       .and_then(|formal| removal(context.parsed(), source, formal));
     let diagnostic = context.report(
