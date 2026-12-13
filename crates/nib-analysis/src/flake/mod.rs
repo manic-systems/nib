@@ -19,8 +19,7 @@ use crate::{
   FileStatus,
   Parsed,
   SourceFile,
-  index::summary,
-  resolve::{normalise, resolve_import, unparenthesise},
+  resolve::{imports, normalise, resolve_import, unparenthesise},
   syntax::{component_range, is_recursive_set, literal_string, trimmed_range},
 };
 
@@ -295,9 +294,8 @@ pub fn enclosing_flakes(db: &dyn Db, path: &Path) -> Vec<SourceFile> {
     .collect()
 }
 
-/// Returns `flake` and the files it reaches within [`source_root`].
-/// Follows static imports and `.nix` path literals transitively, including
-/// module lists such as `modules = [ ./host.nix ];`.
+/// Follows static imports and module lists within [`source_root`].
+/// A path alone can refer to data, even when its name ends in `.nix`.
 #[salsa::tracked(returns(clone))]
 pub fn flake_code(db: &dyn Db, flake: SourceFile) -> Arc<BTreeSet<PathBuf>> {
   let mut seen = BTreeSet::new();
@@ -310,23 +308,11 @@ pub fn flake_code(db: &dyn Db, flake: SourceFile) -> Arc<BTreeSet<PathBuf>> {
     if !seen.insert(file.path(db).clone()) {
       continue;
     }
-    let summary = summary(db, file);
-    for import in summary.imports.iter() {
+    for import in imports(db, file).iter() {
       if import.path.starts_with(&root)
         && let Some(target) = resolve_import(db, &import.path)
       {
         pending.push(target);
-      }
-    }
-    for literal in summary.paths.iter() {
-      if literal.path.starts_with(&root)
-        && literal.path.extension().is_some_and(|ext| ext == "nix")
-        && db.stat(&literal.path).status(db) == FileStatus::Text
-      {
-        let target = db.load(&literal.path);
-        if target.status(db) == FileStatus::Text {
-          pending.push(target);
-        }
       }
     }
   }

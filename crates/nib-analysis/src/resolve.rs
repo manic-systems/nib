@@ -13,7 +13,7 @@ use nixon::{
   Node,
   SyntaxKind,
   TextRange,
-  ast::{Apply, AstNode as _, AttributeEntry, BinaryOperator, Binding, Expression, StringPart},
+  ast::{Apply, AstNode as _, BinaryOperator, Binding, Expression, List, StringPart},
 };
 
 use crate::{
@@ -22,7 +22,6 @@ use crate::{
   Parsed,
   SourceFile,
   flake::{is_flake, outputs_function},
-  module::module_set,
   origin::{Origin, resolve},
   scope::{DefinitionKind, ScopeMap},
   syntax::{last_name, literal_string, single_name, trimmed_range},
@@ -38,7 +37,7 @@ pub enum ImportKind {
   ScopedImport,
   /// `callPackage`, `callPackages` or their `With` variants.
   CallPackage,
-  /// An item of a module's `imports` list.
+  /// A path in a `modules` or `imports` list.
   Module,
 }
 
@@ -73,14 +72,8 @@ pub(crate) fn collect_imports(
 ) -> Vec<Import> {
   let paths = Paths::new(db, file, parsed, map);
   let mut found = Vec::new();
-  for node in parsed
-    .root()
-    .descendants()
-    .filter_map(nixon::Element::as_node)
-  {
-    if let Some((kind, argument)) = import_call(map, parsed, node)
-      && let Some(path) = paths.of(argument)
-    {
+  let mut record = |kind, node: Node<'_, '_>, argument| {
+    if let Some(path) = paths.of(argument) {
       found.push(Import {
         kind,
         node: node.id(),
@@ -89,16 +82,19 @@ pub(crate) fn collect_imports(
         path,
       });
     }
-  }
-  for item in module_imports(parsed) {
-    if let Some(path) = paths.of(item) {
-      found.push(Import {
-        kind: ImportKind::Module,
-        node: item.id(),
-        argument: item.id(),
-        range: trimmed_range(item),
-        path,
-      });
+  };
+  for node in parsed
+    .root()
+    .descendants()
+    .filter_map(nixon::Element::as_node)
+  {
+    if let Some((kind, argument)) = import_call(map, parsed, node) {
+      record(kind, node, argument);
+    } else if let Some(list) = module_list(node) {
+      for item in list.items() {
+        let item = unparenthesise(item.syntax());
+        record(ImportKind::Module, item, item);
+      }
     }
   }
   found.sort_by_key(|import| import.range.start());
@@ -213,33 +209,13 @@ pub fn unparenthesise<'doc, 'src>(mut node: Node<'doc, 'src>) -> Node<'doc, 'src
   node
 }
 
-fn module_imports(parsed: &Parsed) -> Vec<Node<'_, '_>> {
-  let Some(set) = parsed
-    .root()
-    .child_nodes()
-    .next()
-    .and_then(|root| module_set(root).0)
-  else {
-    return Vec::new();
-  };
-  let mut items = Vec::new();
-  for entry in set.entries() {
-    let AttributeEntry::Binding(binding) = entry else {
-      continue;
-    };
-    if binding
-      .path()
-      .and_then(single_name)
-      .is_none_or(|(name, _)| name != "imports")
-    {
-      continue;
-    }
-    let value = Binding::value(binding).map(|value| unparenthesise(value.syntax()));
-    if let Some(Expression::List(list)) = value.and_then(Expression::cast) {
-      items.extend(list.items().map(|item| unparenthesise(item.syntax())));
-    }
+fn module_list<'doc, 'src>(node: Node<'doc, 'src>) -> Option<List<'doc, 'src>> {
+  let binding = Binding::cast(node)?;
+  let list = List::cast(unparenthesise(binding.value()?.syntax()))?;
+  match binding.path()?.components().last()?.static_name()?.as_ref() {
+    "modules" | "imports" => Some(list),
+    _ => None,
   }
-  items
 }
 
 /// Computes the static paths of one file's expressions.
