@@ -15,14 +15,14 @@ pub(crate) fn kind_label(definition: &Definition) -> &'static str {
     DefinitionKind::LegacyLet => "legacy let binding",
     DefinitionKind::Rec if inherited => "inherited rec attribute",
     DefinitionKind::Rec => "rec attribute",
-    DefinitionKind::LambdaArgument => "parameter",
+    DefinitionKind::LambdaParameter => "parameter",
     DefinitionKind::LambdaAlias => "`@` alias",
-    DefinitionKind::Formal => "formal",
+    DefinitionKind::NamedParameter => "named parameter",
   }
 }
 
 /// Returns the source excerpt to show for a definition site: the binding,
-/// inherit clause or formal, or a function's head up to its `:`, cut to a
+/// inherit clause or parameter, or a function's head up to its `:`, cut to a
 /// few lines.
 #[must_use]
 pub(crate) fn excerpt(node: Node<'_, '_>) -> String {
@@ -105,11 +105,11 @@ pub(crate) fn definition_doc<'doc>(
     .find_map(doc_comment)
 }
 
-/// Returns `node` as a `Lambda`'s formal set text, such as `{ a, b ? 1 }`.
+/// Returns the default expression as written in the parameter pattern.
 #[must_use]
-pub(crate) fn formal_default(node: Node<'_, '_>) -> Option<String> {
-  let formal = nib_analysis::nixon::ast::Formal::cast(node)?;
-  formal
+pub(crate) fn parameter_default(node: Node<'_, '_>) -> Option<String> {
+  let parameter = nib_analysis::nixon::ast::Parameter::cast(node)?;
+  parameter
     .default()
     .map(|default| default.syntax().text().trim().to_owned())
 }

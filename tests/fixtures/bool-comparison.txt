@@ -138,7 +138,7 @@ let true = 1; x = 1; in x == true
 -- default.nix
 no diagnostics
 
-=== unknown-type-formal
+=== unknown-type-parameter
 //- default.nix
 let f = x: x == true; in f
 //- expected.snap

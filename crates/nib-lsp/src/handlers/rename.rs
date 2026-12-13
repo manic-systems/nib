@@ -1,6 +1,6 @@
 //! Lexical renames stay within a file. Cross-file renames follow static
 //! imports and require a complete index. Callers outside the index can
-//! still depend on the old name of a formal.
+//! still depend on the old name of a parameter.
 
 use std::collections::HashMap;
 
@@ -216,7 +216,7 @@ fn construct(map: &ScopeMap, scope: ScopeId) -> &'static str {
 }
 
 /// Renames every site of a merged binding (`a.x = 1; a.y = 2;`) and
-/// every lexical use. Arguments and referenced bindings need identifiers.
+/// every lexical use. Parameters and referenced bindings need identifiers.
 pub(crate) fn edits(
   analysis: &Analysis,
   offset: TextSize,
@@ -237,11 +237,13 @@ pub(crate) fn edits(
   };
   let old = &definition.name;
   if !new.identifier {
-    let argument = definition
-      .sites
-      .iter()
-      .any(|site| matches!(site.kind, SiteKind::Argument | SiteKind::Formal { .. }));
-    if argument || map.references_to(definition.id).next().is_some() {
+    let parameter = definition.sites.iter().any(|site| {
+      matches!(
+        site.kind,
+        SiteKind::Parameter | SiteKind::NamedParameter { .. }
+      )
+    });
+    if parameter || map.references_to(definition.id).next().is_some() {
       return Err(format!(
         "referenced bindings require an identifier, got {}",
         new.text
@@ -265,7 +267,7 @@ pub(crate) fn edits(
           &mut edits,
         )?;
       },
-      SiteKind::Binding { .. } | SiteKind::Argument | SiteKind::Formal { .. } => {
+      SiteKind::Binding { .. } | SiteKind::Parameter | SiteKind::NamedParameter { .. } => {
         edits.push(TextEdit::replace(site.name_range, &new.text));
       },
     }

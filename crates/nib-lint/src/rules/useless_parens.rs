@@ -48,7 +48,7 @@ fn takes_any_expression(parent: Node<'_, '_>, slot: Node<'_, '_>) -> bool {
     | SyntaxKind::Interpolation
     | SyntaxKind::IfThenElse
     | SyntaxKind::Inherit
-    | SyntaxKind::Formal
+    | SyntaxKind::Parameter
     | SyntaxKind::Assert
     | SyntaxKind::With => true,
     // A binding's value, not a dynamic key, and the bodies of `let` and

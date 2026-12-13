@@ -161,7 +161,7 @@ fetchurl {
   sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
 }
 
-=== fetcher-rename-formal
+=== fetcher-rename-parameter
 //- default.nix
 { fetchurl }:
 fetchurl {

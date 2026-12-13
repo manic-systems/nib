@@ -71,7 +71,7 @@ pub(super) fn run(root: &Path, parts: Option<&Path>, data: &Path) -> Result {
   }
 
   if rows.is_empty() {
-    return Err("no public argument patterns found".into());
+    return Err("no public parameter patterns found".into());
   }
 
   // The unpatterned fnOrAttrs delegates directly to stdenv.

@@ -408,7 +408,7 @@ to lib/nvim.nix:3:3
   3 |   option = lib.mkOption { default = 1; };
     |   ^^^^^^
 
-=== formals
+=== parameters
 //- main.nix
 { a ? b, b ? 1, ... }@args:
   a + b + args.c
@@ -480,7 +480,7 @@ to 8:15-8:16
     |               ^
   in 8:3-8:17
 
-=== lib-formal
+=== lib-parameter
 //- flake.nix
 {
   inputs.nixpkgs.url = "github:NixOS/nixpkgs";

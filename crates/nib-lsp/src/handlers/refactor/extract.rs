@@ -143,7 +143,7 @@ fn wrap_target<'a>(expression: Node<'a, 'a>) -> Option<Node<'a, 'a>> {
           | SyntaxKind::Binding
           | SyntaxKind::Parenthesized
           | SyntaxKind::Interpolation
-          | SyntaxKind::Formal
+          | SyntaxKind::Parameter
           | SyntaxKind::IfThenElse => true,
           SyntaxKind::LetIn | SyntaxKind::Lambda | SyntaxKind::With | SyntaxKind::Assert => {
             parent

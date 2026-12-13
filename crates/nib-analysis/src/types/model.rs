@@ -23,7 +23,7 @@ pub struct Expr {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Site {
   pub file:       SourceFile,
-  /// Points to the enclosing `Binding`, `Inherit`, `Formal` or `Lambda`.
+  /// Points to the enclosing `Binding`, `Inherit`, `Parameter` or `Lambda`.
   pub node:       ElementId,
   /// The range of the name (trimmed for quoted names).
   pub name_range: TextRange,
@@ -111,7 +111,7 @@ pub struct Field {
   /// `a` two sites. Attributes inferred without a binding have none.
   pub sites:    Vec<Site>,
   pub value:    Lazy,
-  /// Whether the attribute may be missing, as a formal with a default or
+  /// Whether the attribute may be missing, as a parameter with a default or
   /// `name? :: T` in a signature.
   pub optional: bool,
   /// Documentation supplied independently of source sites. [`Field::doc`]

@@ -16,13 +16,13 @@ define_rule! {
 fn check(context: &mut Context<'_>) {
   let scopes = context.scopes();
   let source = context.text();
-  let formals = context
+  let pattern = context
     .root()
     .child_nodes()
     .find_map(Expression::cast)
     .and_then(|expression| {
       match expression {
-        Expression::Lambda(lambda) => Lambda::formal_set(lambda),
+        Expression::Lambda(lambda) => Lambda::parameter_pattern(lambda),
         _ => None,
       }
     });
@@ -31,9 +31,9 @@ fn check(context: &mut Context<'_>) {
       continue;
     }
     let name = &reference.name;
-    let fix = formals
-      .and_then(|formals| add_formal(source, formals, name))
-      .map(|edits| Fix::unsafe_(format!("Add argument `{name}`"), edits));
+    let fix = pattern
+      .and_then(|pattern| add_parameter(source, pattern, name))
+      .map(|edits| Fix::unsafe_(format!("Add parameter `{name}`"), edits));
     context
       .report(reference.range, format!("undefined variable `{name}`"))
       .maybe_fix(fix);
@@ -41,15 +41,19 @@ fn check(context: &mut Context<'_>) {
 }
 
 // Keep the existing comma placement in multiline patterns.
-fn add_formal(source: &str, formals: FormalSet<'_, '_>, name: &str) -> Option<Vec<TextEdit>> {
-  let node = formals.syntax();
+fn add_parameter(
+  source: &str,
+  pattern: ParameterPattern<'_, '_>,
+  name: &str,
+) -> Option<Vec<TextEdit>> {
+  let node = pattern.syntax();
   let close = node.token(SyntaxKind::RightBrace)?;
   let open = node.token(SyntaxKind::LeftBrace)?;
   let ellipsis = node.token(SyntaxKind::Ellipsis);
-  let last_formal = formals.formals().last();
+  let last_parameter = pattern.parameters().last();
   let Some(anchor_start) = ellipsis
     .map(|token| token.range().start())
-    .or_else(|| last_formal.map(|formal| trimmed_range(formal.syntax()).start()))
+    .or_else(|| last_parameter.map(|parameter| trimmed_range(parameter.syntax()).start()))
   else {
     // `{ }:` becomes `{ name }:`.
     let inside = &source[open.range().end().as_usize()..close.range().start().as_usize()];
@@ -67,10 +71,10 @@ fn add_formal(source: &str, formals: FormalSet<'_, '_>, name: &str) -> Option<Ve
   let indent = &before_anchor[..before_anchor.len() - before_anchor.trim_start().len()];
   let leading_comma = before_anchor.trim() == ",";
   if !one_per_line {
-    return Some(vec![match (ellipsis, last_formal) {
+    return Some(vec![match (ellipsis, last_parameter) {
       (Some(ellipsis), _) => TextEdit::insert(ellipsis.range().start(), format!("{name}, ")),
-      (None, Some(formal)) => {
-        TextEdit::insert(trimmed_range(formal.syntax()).end(), format!(", {name}"))
+      (None, Some(parameter)) => {
+        TextEdit::insert(trimmed_range(parameter.syntax()).end(), format!(", {name}"))
       },
       (None, None) => return None,
     }]);
@@ -86,10 +90,10 @@ fn add_formal(source: &str, formals: FormalSet<'_, '_>, name: &str) -> Option<Ve
       TextEdit::insert(ellipsis.range().start(), format!("{name},\n{indent}"))
     }]);
   }
-  let formal = last_formal?;
-  let formal_end = trimmed_range(formal.syntax()).end();
-  // A trailing comma after the last formal belongs to its line.
-  let comma = formal
+  let parameter = last_parameter?;
+  let parameter_end = trimmed_range(parameter.syntax()).end();
+  // A trailing comma after the last parameter belongs to its line.
+  let comma = parameter
     .syntax()
     .next_sibling()
     .and_then(|element| {
@@ -103,10 +107,10 @@ fn add_formal(source: &str, formals: FormalSet<'_, '_>, name: &str) -> Option<Ve
     })
     .and_then(Element::as_token)
     .filter(|token| token.kind() == SyntaxKind::Comma);
-  let after = comma.map_or(formal_end, |comma| comma.range().end());
+  let after = comma.map_or(parameter_end, |comma| comma.range().end());
   let line_end = line_end(source, after.as_usize());
   // Insert at the end of the line so a trailing comment stays with its
-  // formal.
+  // parameter.
   let mut edits = Vec::new();
   if leading_comma {
     edits.push(TextEdit::insert(
@@ -115,7 +119,7 @@ fn add_formal(source: &str, formals: FormalSet<'_, '_>, name: &str) -> Option<Ve
     ));
   } else {
     if comma.is_none() {
-      edits.push(TextEdit::insert(formal_end, ","));
+      edits.push(TextEdit::insert(parameter_end, ","));
     }
     let separator = if comma.is_some() { "," } else { "" };
     edits.push(TextEdit::insert(
@@ -124,9 +128,9 @@ fn add_formal(source: &str, formals: FormalSet<'_, '_>, name: &str) -> Option<Ve
     ));
   }
   // Two insertions at one offset would conflict, so join them.
-  if comma.is_none() && line_end == formal_end.as_usize() && edits.len() == 2 {
+  if comma.is_none() && line_end == parameter_end.as_usize() && edits.len() == 2 {
     return Some(vec![TextEdit::insert(
-      formal_end,
+      parameter_end,
       format!(",\n{indent}{name}"),
     )]);
   }

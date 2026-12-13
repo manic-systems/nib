@@ -10,7 +10,7 @@ default.nix:1:20: hint[ambiguous-with]: `c` has 2 possible `with` sources
   = note (1:17): `with` lookup #1
   = note (1:6): `with` lookup #2
 
-=== bound-by-formal
+=== bound-by-parameter
 //- default.nix
 c: with a; with b; c
 //- expected.snap

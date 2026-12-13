@@ -97,7 +97,7 @@ pub(in crate::handlers) fn add_native_input(
 ) -> Option<(&'static str, Vec<TextEdit>)> {
   let text = parsed.text();
   let mut edits = Vec::new();
-  let formal = Lambda::cast(parsed.root().child_nodes().next()?)?.formal_set()?;
+  let pattern = Lambda::cast(parsed.root().child_nodes().next()?)?.parameter_pattern()?;
   let set = site.build.drv.attrs;
   let input = site.phase.native_input();
   let scope = map.scope_at(syntax::trimmed_range(set.syntax()).start());
@@ -119,7 +119,7 @@ pub(in crate::handlers) fn add_native_input(
     if map.lookup(scope, name).is_some() || map.references().iter().any(|r| &*r.name == name) {
       return None;
     }
-    let first = formal.formals().next()?;
+    let first = pattern.parameters().next()?;
     edits.push(edit::insert_before_entry(
       text,
       first.syntax(),

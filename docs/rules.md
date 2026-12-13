@@ -13,7 +13,7 @@ Use a rule name, a category (`syntax`, `correctness`, `dead-code`,
 
 ```sh
 nib check --select style src/
-nib check --ignore unused-with,unused-argument
+nib check --ignore unused-with,unused-parameter
 nib check --only correctness
 ```
 

@@ -1,5 +1,5 @@
 //! Prefer the type at the use site. Applying a function can reveal more
-//! about an argument than its definition alone.
+//! about a parameter than its definition alone.
 
 use std::{fmt::Write as _, path::Path};
 
@@ -394,11 +394,11 @@ fn name_hover(input: &Input<'_>, token: TokenNode<'_, '_>) -> Option<Found> {
 }
 
 fn argument_key(input: &Input<'_>, token: TokenNode<'_, '_>) -> Option<Found> {
-  let field = &ide::formal_of_key(input.snapshot, input.file, token)?;
+  let field = &ide::parameter_for_key(input.snapshot, input.file, token)?;
   let info = FieldInfo::of(input.db, field);
   let mut text = Text::default();
-  let mut header = format!("formal `{}`", token.text());
-  if let Some(default) = ide::argument_default(input.db, field) {
+  let mut header = format!("parameter `{}`", token.text());
+  if let Some(default) = ide::parameter_default(input.db, field) {
     let _ = write!(header, ", default `{default}`");
   } else if field.optional {
     header.push_str(", optional");
@@ -433,8 +433,8 @@ fn definition_text(input: &Input<'_>, definition: &Definition, at_site: bool) ->
   let mut text = Text::default();
   let site = definition.first_site();
   let mut header = format!("{} `{}`", describe::kind_label(definition), definition.name);
-  if let SiteKind::Formal { default: Some(_) } = site.kind
-    && let Some(default) = element(site.node).and_then(describe::formal_default)
+  if let SiteKind::NamedParameter { default: Some(_) } = site.kind
+    && let Some(default) = element(site.node).and_then(describe::parameter_default)
   {
     let _ = write!(header, ", default `{default}`");
   }

@@ -29,7 +29,7 @@ let a = 1; in let b = 2; in a + b
 -- default.nix
 no diagnostics
 
-=== formal-shadows-let
+=== parameter-shadows-let
 //- default.nix
 let x = 1; in { x, y }: x + y
 //- expected.snap

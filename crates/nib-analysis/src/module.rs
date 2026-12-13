@@ -121,14 +121,14 @@ pub fn is_module(db: &dyn Db, file: SourceFile) -> bool {
   let (Some(set), Some(lambda)) = (set, lambda) else {
     return false;
   };
-  let Some(formals) = lambda.formal_set() else {
+  let Some(pattern) = lambda.parameter_pattern() else {
     return false;
   };
-  if !formals.has_ellipsis() {
+  if !pattern.has_ellipsis() {
     return false;
   }
-  let names_module = formals.formals().any(|formal| {
-    formal
+  let names_module = pattern.parameters().any(|parameter| {
+    parameter
       .name()
       .is_some_and(|name| matches!(name.text(), "config" | "options" | "modulesPath"))
   });

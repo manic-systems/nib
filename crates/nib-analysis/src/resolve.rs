@@ -287,14 +287,14 @@ impl<'a> Paths<'a> {
         Some(append(&base, &suffix))
       },
       Expression::Select(select) if select.default().is_none() => {
-        // `inputs.nixpkgs` where `inputs` is the flake's `outputs` argument.
+        // `inputs.nixpkgs` where `inputs` is the flake's `outputs` parameter.
         let reference = self
           .map
           .reference_by_element(select.value()?.syntax().id())?;
         let definition = self.map.definition(reference.definition()?);
         if !matches!(
           definition.kind,
-          DefinitionKind::LambdaArgument | DefinitionKind::LambdaAlias
+          DefinitionKind::LambdaParameter | DefinitionKind::LambdaAlias
         ) {
           return None;
         }
@@ -314,8 +314,8 @@ impl<'a> Paths<'a> {
       return self.path(self.node(value)?, hops);
     }
     match (definition.kind, definition.sites.as_slice()) {
-      (DefinitionKind::Formal, [site]) => {
-        // Formal -> FormalSet -> Lambda.
+      (DefinitionKind::NamedParameter, [site]) => {
+        // Parameter -> ParameterPattern -> Lambda.
         let lambda = self.node(site.node)?.parent()?.parent()?;
         self.flake_input(lambda, &definition.name)
       },

@@ -67,7 +67,7 @@ default.nix:2:9: warning[redundant-pattern-bind]: use `args` without the empty p
 # nib-test: eval
 let f = args: args; in f { a = 1; }
 
-=== with-formals
+=== with-parameters
 //- default.nix
 # nib-test: eval
 let f = args @ { a, ... }: a; in f { a = 1; }

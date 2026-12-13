@@ -772,7 +772,7 @@ fn nixpkgs_performance() {
   let started = Instant::now();
   let callee = callee_type(&db, file, call.node);
   println!(
-    "callee of the first callPackage: {} formals in {:?}; {} files loaded",
+    "callee of the first callPackage: {} parameters in {:?}; {} files loaded",
     callee
       .as_function()
       .map_or(0, |function| parameter_of(&db, function).fields().len()),

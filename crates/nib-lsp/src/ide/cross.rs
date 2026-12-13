@@ -26,7 +26,7 @@ use crate::{
   handlers::rename::{self, NewName},
   ide::{
     cursor::{Analysis, best_token, target_at},
-    formal_of_key,
+    parameter_for_key,
     path_attribute,
     split_inherit,
     with_blanks_before,
@@ -41,11 +41,11 @@ pub(crate) enum Subject {
     sites:  Vec<Site>,
     holder: Type,
   },
-  /// A formal of the function a file evaluates to, passed by the argument
+  /// A parameter of the function a file evaluates to, passed by the argument
   /// sets of its call sites.
-  Formal {
+  Parameter {
     name: String,
-    /// The formal: its `Formal` node and name in the function's file.
+    /// The parameter: its `Parameter` node and name in the function's file.
     site: Site,
   },
 }
@@ -54,7 +54,7 @@ impl Subject {
   #[must_use]
   pub(crate) fn name(&self) -> &str {
     match self {
-      Self::Attribute { name, .. } | Self::Formal { name, .. } => name,
+      Self::Attribute { name, .. } | Self::Parameter { name, .. } => name,
     }
   }
 }
@@ -64,7 +64,7 @@ impl Subject {
 pub(crate) fn check_visible(snapshot: &Snapshot, subject: &Subject) -> Result<(), String> {
   match subject {
     Subject::Attribute { name, sites, .. } => visible(snapshot, name, sites),
-    Subject::Formal { .. } => Ok(()),
+    Subject::Parameter { .. } => Ok(()),
   }
 }
 
@@ -107,15 +107,15 @@ pub(crate) fn subject_at(
   ) {
     return None;
   }
-  // A formal, or a use of one, of the function the file is.
+  // A parameter, or a use of one, of the function the file is.
   let target = target_at(analysis, offset);
   if let Some(definition) = target.definition_in(&analysis.map) {
     let definition = analysis.map.definition(definition);
     if let [site] = definition.sites.as_slice()
-      && matches!(site.kind, SiteKind::Formal { .. })
-      && root_formal(snapshot, file, site.node)
+      && matches!(site.kind, SiteKind::NamedParameter { .. })
+      && root_parameter(snapshot, file, site.node)
     {
-      let subject = Subject::Formal {
+      let subject = Subject::Parameter {
         name: definition.name.to_string(),
         site: Site {
           file,
@@ -126,13 +126,13 @@ pub(crate) fn subject_at(
       return Some((subject, target.range.unwrap_or_else(|| token.range())));
     }
   }
-  // A key of an argument set, passed to a formal of another file's
+  // A key of an argument set, passed to a parameter of another file's
   // function.
-  if let Some(field) = formal_of_key(snapshot, file, token)
+  if let Some(field) = parameter_for_key(snapshot, file, token)
     && let Some(site) = field.sites.first().copied()
-    && root_formal(snapshot, site.file, site.node)
+    && root_parameter(snapshot, site.file, site.node)
   {
-    let subject = Subject::Formal {
+    let subject = Subject::Parameter {
       name: token.text().to_owned(),
       site,
     };
@@ -141,19 +141,19 @@ pub(crate) fn subject_at(
   attribute_at(snapshot, file, token)
 }
 
-/// Returns whether `formal` (a `Formal` node of `file`) belongs to the
+/// Returns whether `parameter` (a `Parameter` node of `file`) belongs to the
 /// function `file` evaluates to.
-fn root_formal(
+fn root_parameter(
   snapshot: &Snapshot,
   file: SourceFile,
-  formal: nib_analysis::nixon::ElementId,
+  parameter: nib_analysis::nixon::ElementId,
 ) -> bool {
   let db = &snapshot.db;
   file_type(db, file).as_function().is_some_and(|function| {
     parameter_of(db, function)
       .fields()
       .values()
-      .any(|field| field.sites.iter().any(|site| site.node == formal))
+      .any(|field| field.sites.iter().any(|site| site.node == parameter))
   })
 }
 
@@ -228,7 +228,7 @@ pub(crate) fn occurrences(
         found.extend(lexical(snapshot, *site, false));
       }
     },
-    Subject::Formal { name, site } => {
+    Subject::Parameter { name, site } => {
       found.extend(lexical(snapshot, *site, declarations));
       for call in call_sites(db, site.file) {
         let Some(arguments) = call.arguments else {
@@ -305,8 +305,8 @@ pub(crate) fn rename(
       sites,
       holder,
     } => rename_attribute(snapshot, name, sites, holder, new, &mut edits)?,
-    Subject::Formal { name, site } => {
-      rename_formal(snapshot, name, *site, new, &mut edits)?;
+    Subject::Parameter { name, site } => {
+      rename_parameter(snapshot, name, *site, new, &mut edits)?;
     },
   }
   for list in edits.values_mut() {
@@ -435,7 +435,7 @@ fn inherit_from_use(
 /// `callPackage ./f.nix { a = 1; }`. Rewrite `inherit a;` as `new = a;`.
 /// Rejects module arguments, indirect calls, nonliteral sets, implicit
 /// package arguments and duplicate keys.
-fn rename_formal(
+fn rename_parameter(
   snapshot: &Snapshot,
   name: &str,
   site: Site,

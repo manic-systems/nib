@@ -118,7 +118,7 @@ fn release_revision<'a>(
   let expected = if attrs.is_recursive() {
     "version"
   } else {
-    Lambda::cast(scope)?.argument()?.text()
+    Lambda::cast(scope)?.parameter()?.text()
   };
   (definition.name.as_ref() == expected && map.scope(definition.scope).node == scope.id())
     .then_some(rev)

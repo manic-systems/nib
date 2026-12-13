@@ -206,9 +206,9 @@ impl<'a> Classifier<'a> {
 
   fn definition(&self, definition: DefinitionId) -> u32 {
     match self.analysis.map.definition(definition).kind {
-      DefinitionKind::LambdaArgument | DefinitionKind::LambdaAlias | DefinitionKind::Formal => {
-        PARAMETER
-      },
+      DefinitionKind::LambdaParameter
+      | DefinitionKind::LambdaAlias
+      | DefinitionKind::NamedParameter => PARAMETER,
       _ if self.analysis.definition_is_function(definition) => FUNCTION,
       DefinitionKind::Rec => PROPERTY,
       DefinitionKind::Let | DefinitionKind::LegacyLet => VARIABLE,
@@ -284,7 +284,7 @@ impl<'a> Classifier<'a> {
       return (self.definition(definition), DECLARATION);
     }
     match parent {
-      SyntaxKind::Formal | SyntaxKind::Lambda => (PARAMETER, DECLARATION),
+      SyntaxKind::Parameter | SyntaxKind::Lambda => (PARAMETER, DECLARATION),
       SyntaxKind::Inherit => (PROPERTY, DECLARATION),
       SyntaxKind::AttributePath => {
         let key = token

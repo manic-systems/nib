@@ -55,13 +55,13 @@ fn check<'a>(context: &mut Context<'a>, build: &crate::build::Build<'a>) {
 // must refer to this pattern, even through a let with shadowing bindings.
 fn warns_on_default(db: &dyn Db, site: Site) -> Option<()> {
   let parsed = parse(db, site.file);
-  let formal = Formal::cast(parsed.document().element(site.node)?.as_node()?)?;
+  let parameter = Parameter::cast(parsed.document().element(site.node)?.as_node()?)?;
   let map = scopes(db, site.file);
   if has_syntax_errors(&parsed) {
     return None;
   }
-  let name = formal.name()?.text();
-  let lambda = Lambda::cast(formal.syntax().parent()?.parent()?)?;
+  let name = parameter.name()?.text();
+  let lambda = Lambda::cast(parameter.syntax().parent()?.parent()?)?;
   let mut body = lambda.body()?;
   while let Expression::LetIn(inner) = body {
     body = inner.body()?;

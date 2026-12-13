@@ -275,7 +275,7 @@ error -32803: cannot track uses of `package`. No static imports of default.nix
     local = let set = { other = 1; }; in set.other;
   }
 
-=== formals
+=== parameters
 //- main.nix
 { a ? b, b ? 1, ... }@args:
 # ^ rename first

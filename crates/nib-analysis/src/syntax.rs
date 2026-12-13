@@ -339,8 +339,8 @@ pub const fn describe_kind(kind: SyntaxKind) -> &'static str {
     SyntaxKind::Binding => "a binding",
     SyntaxKind::AttributePath => "an attribute path",
     SyntaxKind::Inherit => "an inherit clause",
-    SyntaxKind::FormalSet => "a formal parameter set",
-    SyntaxKind::Formal => "a formal parameter",
+    SyntaxKind::ParameterPattern => "a parameter pattern",
+    SyntaxKind::Parameter => "a named parameter",
   }
 }
 

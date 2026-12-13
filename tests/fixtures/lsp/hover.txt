@@ -310,7 +310,7 @@ range 9:17-9:24 (markdown)
 
 -- main.nix:11:31-11:32 hover
 range 11:31-11:35 (markdown)
-  | formal `flag`, default `false`
+  | parameter `flag`, default `false`
   |
   | ```nix
   | flag ? false
@@ -817,7 +817,7 @@ range 16:42-16:48 (markdown)
   |
   | in `lib/nvim.nix`
 
-=== formals
+=== parameters
 //- main.nix
 args @ {
   /** The package name. */
@@ -833,7 +833,7 @@ x: [ name version args x ]
 //- expected.snap
 -- main.nix:7:6-7:7 hover
 range 7:6-7:10 (markdown)
-  | formal `name`
+  | named parameter `name`
   |
   | ```nix
   | name
@@ -843,7 +843,7 @@ range 7:6-7:10 (markdown)
 
 -- main.nix:7:11-7:12 hover
 range 7:11-7:18 (markdown)
-  | formal `version`, default `"1.0"`
+  | named parameter `version`, default `"1.0"`
   |
   | ```nix
   | version ? "1.0"
@@ -926,7 +926,7 @@ range 13:2-13:5 (markdown)
   | inc 1
   | ```
 
-=== lib-formal
+=== lib-parameter
 //- flake.nix
 {
   inputs.nixpkgs.url = "github:NixOS/nixpkgs";

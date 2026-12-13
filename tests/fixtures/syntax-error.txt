@@ -32,7 +32,7 @@ in
   a
 //- nib.toml
 [lint]
-select = ["unused-argument", "unused-binding", "unused-formal", "useless-parens", "unused-rec", "undefined-variable"]
+select = ["unused-parameter", "unused-binding", "unused-named-parameter", "useless-parens", "unused-rec", "undefined-variable"]
 //- expected.snap
 -- default.nix
 default.nix:4:3: error[syntax-error]: unexpected an invalid token

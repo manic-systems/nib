@@ -1,4 +1,4 @@
-=== formal
+=== parameter
 //- default.nix
 let f = { toString }: toString; in f
 //- expected.snap

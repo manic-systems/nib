@@ -67,7 +67,7 @@ fn uses<'a>(
 ) -> Vec<Use> {
   let alias = lambda
     .alias()
-    .or_else(|| lambda.simple_argument())
+    .or_else(|| lambda.simple_parameter())
     .map(|token| token.text().to_owned());
   let range = trimmed_range(value);
   let mut found = Vec::new();
@@ -87,7 +87,7 @@ fn uses<'a>(
         None => continue,
       };
       let use_ = match definition.kind {
-        DefinitionKind::Formal => {
+        DefinitionKind::NamedParameter => {
           RECURSIVE
             .iter()
             .find(|candidate| **candidate == name)
@@ -98,7 +98,7 @@ fn uses<'a>(
               }
             })
         },
-        DefinitionKind::LambdaAlias | DefinitionKind::LambdaArgument => {
+        DefinitionKind::LambdaAlias | DefinitionKind::LambdaParameter => {
           selected_argument(context, node)
         },
         _ => None,

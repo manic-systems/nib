@@ -38,7 +38,7 @@ let a = 1; in { a.b = a; }
 -- default.nix
 no diagnostics
 
-=== from-formal
+=== from-parameter
 //- default.nix
 { a }: { a = a; }
 //- expected.snap

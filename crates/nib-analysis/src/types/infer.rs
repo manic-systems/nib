@@ -429,7 +429,9 @@ impl Builder<'_> {
     let definition = self.map.definition(id);
     if matches!(
       definition.kind,
-      DefinitionKind::LambdaArgument | DefinitionKind::LambdaAlias | DefinitionKind::Formal
+      DefinitionKind::LambdaParameter
+        | DefinitionKind::LambdaAlias
+        | DefinitionKind::NamedParameter
     ) {
       return self.parameter(id);
     }
@@ -470,9 +472,9 @@ impl Builder<'_> {
               Lazy::Expr(self.expr(outer.element), self.env.clone())
             })
         },
-        SiteKind::Binding { value: None, .. } | SiteKind::Argument | SiteKind::Formal { .. } => {
-          Lazy::UNKNOWN
-        },
+        SiteKind::Binding { value: None, .. }
+        | SiteKind::Parameter
+        | SiteKind::NamedParameter { .. } => Lazy::UNKNOWN,
       };
       pending.whole.push(whole);
     }
@@ -483,7 +485,7 @@ impl Builder<'_> {
     let definition = self.map.definition(id);
     let site = definition.first_site();
     let lambda = match site.kind {
-      SiteKind::Formal { .. } => {
+      SiteKind::NamedParameter { .. } => {
         self
           .parsed
           .document()
@@ -502,7 +504,7 @@ impl Builder<'_> {
       return parameter_bound(self.db, lambda, id);
     };
     match (definition.kind, site.kind) {
-      (DefinitionKind::Formal, SiteKind::Formal { default }) => {
+      (DefinitionKind::NamedParameter, SiteKind::NamedParameter { default }) => {
         let default = default.map(|default| Lazy::Expr(self.expr(default), self.env.clone()));
         select_or(
           self.db,
@@ -658,7 +660,7 @@ fn entries<'doc, 'src>(set: Node<'doc, 'src>, depth: usize) -> Vec<(Node<'doc, '
     .collect()
 }
 
-// Keep lambda formals alongside declared signatures. A declared function
+// Keep lambda parameters alongside declared signatures. A declared function
 // can also be a callable set with __functor.
 pub(super) fn refine(declared: Type, inferred: Type) -> Type {
   match (declared, inferred) {
@@ -846,7 +848,7 @@ pub(super) fn literal_source(db: &dyn Db, value: &Lazy, hops: u32) -> Option<Laz
       name:    definition.name.as_ref().into(),
       default: None,
     }
-  } else if (definition.kind, site.kind) == (DefinitionKind::LambdaArgument, SiteKind::Argument) {
+  } else if (definition.kind, site.kind) == (DefinitionKind::LambdaParameter, SiteKind::Parameter) {
     let lambda = Expr {
       file: expr.file,
       node: site.node,
@@ -863,14 +865,14 @@ fn parameter_bound(db: &dyn Db, lambda: Expr, id: DefinitionId) -> Type {
   let definition = map.definition(id);
   if let Some(inputs) = flake_inputs(db, lambda.file, lambda.node) {
     match definition.kind {
-      DefinitionKind::Formal => {
+      DefinitionKind::NamedParameter => {
         if let Some(input) = inputs.field(&definition.name) {
           return input.ty(db);
         }
       },
       DefinitionKind::LambdaAlias => {
-        // The formals, with the inputs nib knows read from the inputs.
-        let mut fields = formals_type(db, lambda)
+        // Known flake inputs take precedence over fields inferred from the pattern.
+        let mut fields = pattern_type(db, lambda)
           .as_ref()
           .map(Type::fields)
           .into_iter()
@@ -889,9 +891,9 @@ fn parameter_bound(db: &dyn Db, lambda: Expr, id: DefinitionId) -> Type {
     }
   }
   if definition.kind == DefinitionKind::LambdaAlias {
-    return formals_type(db, lambda).unwrap_or_default();
+    return pattern_type(db, lambda).unwrap_or_default();
   }
-  if definition.kind == DefinitionKind::Formal
+  if definition.kind == DefinitionKind::NamedParameter
     && let Some(root) = reflected_root(db, lambda, &definition.name)
   {
     let reflected = Lazy::Reflect(root, Arc::new([])).force(db);
@@ -902,13 +904,13 @@ fn parameter_bound(db: &dyn Db, lambda: Expr, id: DefinitionId) -> Type {
   let uses = parameter_uses(db, lambda.file)
     .get(&id)
     .map_or(Type::Unknown, |uses| uses.to_type(MAX_USE_DEPTH));
-  if definition.kind == DefinitionKind::Formal
+  if definition.kind == DefinitionKind::NamedParameter
     && &*definition.name == "lib"
     && let Some(lib) = nixpkgs_lib(db, lambda.file)
   {
     return with_uses(lib_type(db, *lib), &uses);
   }
-  if definition.kind == DefinitionKind::Formal
+  if definition.kind == DefinitionKind::NamedParameter
     && &*definition.name == "inputs"
     && let Some(inputs) = project_inputs(db, lambda.file)
   {
@@ -985,10 +987,10 @@ fn flake_inputs(db: &dyn Db, file: SourceFile, node: ElementId) -> Option<Type> 
     .collect::<BTreeSet<_>>();
   names.extend(
     outputs
-      .formal_set()
+      .parameter_pattern()
       .into_iter()
-      .flat_map(nixon::ast::FormalSet::formals)
-      .filter_map(|formal| Some(formal.name()?.text().to_owned())),
+      .flat_map(nixon::ast::ParameterPattern::parameters)
+      .filter_map(|parameter| Some(parameter.name()?.text().to_owned())),
   );
   let inputs = db.settings().inputs(db);
   let mut fields = names
@@ -1080,11 +1082,11 @@ fn with_uses(lib: Type, uses: &Type) -> Type {
 }
 
 /// The type of a function's parameter when no argument is known: the
-/// formals as a set, or the shape the parameter's uses imply.
+/// parameters as a set, or the shape the parameter's uses imply.
 #[must_use]
 pub fn parameter_type(db: &dyn Db, lambda: Expr) -> Type {
-  if let Some(formals) = formals_type(db, lambda) {
-    return formals;
+  if let Some(parameters) = pattern_type(db, lambda) {
+    return parameters;
   }
   let map = scopes(db, lambda.file);
   let parsed = parse(db, lambda.file);
@@ -1093,7 +1095,7 @@ pub fn parameter_type(db: &dyn Db, lambda: Expr) -> Type {
     .element(lambda.node)
     .and_then(Element::as_node)
     .and_then(Lambda::cast)
-    .and_then(Lambda::argument);
+    .and_then(Lambda::parameter);
   let definition = argument.and_then(|token| {
     map
       .definition_at(token.range().start())
@@ -1104,14 +1106,14 @@ pub fn parameter_type(db: &dyn Db, lambda: Expr) -> Type {
   })
 }
 
-fn formals_type(db: &dyn Db, lambda: Expr) -> Option<Type> {
+fn pattern_type(db: &dyn Db, lambda: Expr) -> Option<Type> {
   let parsed = parse(db, lambda.file);
   let map = scopes(db, lambda.file);
   let node = parsed.document().element(lambda.node)?.as_node()?;
-  let set = Lambda::cast(node)?.formal_set()?;
+  let set = Lambda::cast(node)?.parameter_pattern()?;
   let mut fields = Vec::new();
-  for formal in set.formals() {
-    let Some(name) = formal.name() else {
+  for parameter in set.parameters() {
+    let Some(name) = parameter.name() else {
       continue;
     };
     let ty = map
@@ -1123,10 +1125,10 @@ fn formals_type(db: &dyn Db, lambda: Expr) -> Option<Type> {
     fields.push((name.text().to_owned(), Field {
       sites: vec![Site {
         file:       lambda.file,
-        node:       formal.syntax().id(),
+        node:       parameter.syntax().id(),
         name_range: name.range(),
       }],
-      optional: formal.default().is_some(),
+      optional: parameter.default().is_some(),
       ..Field::of(Lazy::Type(ty))
     }));
   }
@@ -1165,7 +1167,7 @@ fn parameter_uses(db: &dyn Db, file: SourceFile) -> Arc<HashMap<DefinitionId, Us
     };
     if !matches!(
       map.definition(id).kind,
-      DefinitionKind::LambdaArgument | DefinitionKind::Formal
+      DefinitionKind::LambdaParameter | DefinitionKind::NamedParameter
     ) {
       continue;
     }

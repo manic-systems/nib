@@ -1663,14 +1663,14 @@ in
   -  ''
   +  "${x}\n  after interpolation\n"
 
-=== undefined-to-formals
+=== undefined-to-parameters
 //- main.nix
 { a }:
 a + b
 #   ^ code-action
 //- expected.snap
 -- main.nix:2:5 code-action
-- Add argument `b` (unsafe) [quickfix]
+- Add parameter `b` (unsafe) [quickfix]
   -{ a }:
   +{ a, b }:
 - Suppress `undefined-variable` for this line [quickfix]

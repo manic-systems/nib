@@ -16,7 +16,7 @@ let
 in f 2
 //- expected.snap
 -- default.nix
-default.nix:4:5: warning[unused-argument]: unused argument `x`
+default.nix:4:5: warning[unused-parameter]: unused parameter `x`
   |
 4 |     x: # unused on purpose
   |     ^
@@ -47,7 +47,7 @@ no diagnostics
 let _x = 5; f = x: _x; in f 0
 //- expected.snap
 -- default.nix
-default.nix:2:17: warning[unused-argument]: unused argument `x`
+default.nix:2:17: warning[unused-parameter]: unused parameter `x`
   |
 2 | let _x = 5; f = x: _x; in f 0
   |                 ^
@@ -59,7 +59,7 @@ default.nix:2:17: warning[unused-argument]: unused argument `x`
 let f = x: with { _x = 1; }; _x; in f 0
 //- expected.snap
 -- default.nix
-default.nix:2:9: warning[unused-argument]: unused argument `x`
+default.nix:2:9: warning[unused-parameter]: unused parameter `x`
   |
 2 | let f = x: with { _x = 1; }; _x; in f 0
   |         ^
@@ -71,7 +71,7 @@ default.nix:2:9: warning[unused-argument]: unused argument `x`
 let f = a: b: a; in f 1 2
 //- expected.snap
 -- default.nix
-default.nix:2:12: warning[unused-argument]: unused argument `b`
+default.nix:2:12: warning[unused-parameter]: unused parameter `b`
   |
 2 | let f = a: b: a; in f 1 2
   |            ^
@@ -87,7 +87,7 @@ let f = a: _b: a; in f 1 2
 let f = x: 1; in f 2
 //- expected.snap
 -- default.nix
-default.nix:2:9: warning[unused-argument]: unused argument `x`
+default.nix:2:9: warning[unused-parameter]: unused parameter `x`
   |
 2 | let f = x: 1; in f 2
   |         ^
@@ -102,7 +102,7 @@ let f = _x: 1; in f 2
 x: 1
 //- expected.snap
 -- default.nix
-default.nix:1:1: warning[unused-argument]: unused argument `x`
+default.nix:1:1: warning[unused-parameter]: unused parameter `x`
   |
 1 | x: 1
   | ^

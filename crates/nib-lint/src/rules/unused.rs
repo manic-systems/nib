@@ -7,12 +7,12 @@ use super::{
 use crate::edit::{line_end, skip_horizontal, skip_horizontal_back, span, starts_line};
 
 define_rule! {
-  UNUSED_ARGUMENT {
-    name: "unused-argument",
-    summary: "Unused function argument",
+  UNUSED_PARAMETER {
+    name: "unused-parameter",
+    summary: "Unused function parameter",
     category: DeadCode,
     origin: "deadnix",
-    check: file(unused_argument),
+    check: file(unused_parameter),
   }
 }
 
@@ -34,12 +34,12 @@ define_rule! {
   }
 }
 
-fn unused_argument(context: &mut Context<'_>) {
+fn unused_parameter(context: &mut Context<'_>) {
   let scopes = context.scopes();
   let document = context.document();
   for definition in scopes.definitions() {
     let name = &definition.name;
-    if definition.kind != DefinitionKind::LambdaArgument
+    if definition.kind != DefinitionKind::LambdaParameter
       || name.starts_with('_')
       || scopes.references_to(definition.id).next().is_some()
     {
@@ -55,7 +55,10 @@ fn unused_argument(context: &mut Context<'_>) {
         .references_named_in(&renamed, scope.range)
         .next()
         .is_some();
-    let diagnostic = context.report(definition.name_range(), format!("unused argument `{name}`"));
+    let diagnostic = context.report(
+      definition.name_range(),
+      format!("unused parameter `{name}`"),
+    );
     diagnostic.tag(Tag::Unnecessary);
     if captures {
       diagnostic.note(format!(
@@ -90,7 +93,7 @@ fn alias_removal(parsed: &Parsed, lambda: Lambda<'_, '_>) -> Option<TextEdit> {
     TextRange::new(alias.start(), next_significant(at)?.range().start())
   } else {
     // `{ ... } @ args`: from the pattern's closing brace.
-    let pattern = trimmed_range(lambda.formal_set()?.syntax());
+    let pattern = trimmed_range(lambda.parameter_pattern()?.syntax());
     TextRange::new(pattern.end(), alias.end())
   };
   (!comment_in(parsed, range)).then(|| TextEdit::delete(range))

@@ -4,12 +4,12 @@
 let f = { a, u1 ? 1, u2 ? 2, ... }: a; in f { a = 1; }
 //- expected.snap
 -- default.nix
-default.nix:2:14: warning[unused-formal]: unused parameter `u1`
+default.nix:2:14: warning[unused-named-parameter]: unused parameter `u1`
   |
 2 | let f = { a, u1 ? 1, u2 ? 2, ... }: a; in f { a = 1; }
   |              ^^
   = fix (safe): Remove `u1`
-default.nix:2:22: warning[unused-formal]: unused parameter `u2`
+default.nix:2:22: warning[unused-named-parameter]: unused parameter `u2`
   |
 2 | let f = { a, u1 ? 1, u2 ? 2, ... }: a; in f { a = 1; }
   |                      ^^
@@ -38,7 +38,7 @@ no diagnostics
 let f = { a, unused /* keep me */, ... }: a; in f
 //- expected.snap
 -- default.nix
-default.nix:1:14: warning[unused-formal]: unused parameter `unused`
+default.nix:1:14: warning[unused-named-parameter]: unused parameter `unused`
   |
 1 | let f = { a, unused /* keep me */, ... }: a; in f
   |              ^^^^^^
@@ -54,7 +54,7 @@ let
 in f
 //- expected.snap
 -- default.nix
-default.nix:4:5: warning[unused-formal]: unused parameter `unused`
+default.nix:4:5: warning[unused-named-parameter]: unused parameter `unused`
   |
 4 |     unused, # not used at all
   |     ^^^^^^
@@ -82,13 +82,13 @@ in f
 -- default.nix
 no diagnostics
 
-=== default-references-other-formal
+=== default-references-other-parameter
 //- default.nix
 # nib-test: eval
 let f = { a, b ? a, ... }: 1; in f { a = 1; }
 //- expected.snap
 -- default.nix
-default.nix:2:14: warning[unused-formal]: unused parameter `b`
+default.nix:2:14: warning[unused-named-parameter]: unused parameter `b`
   |
 2 | let f = { a, b ? a, ... }: 1; in f { a = 1; }
   |              ^
@@ -98,12 +98,12 @@ default.nix:2:14: warning[unused-formal]: unused parameter `b`
 # nib-test: eval
 let f = { ... }: 1; in f { a = 1; }
 
-=== first-formal
+=== first-parameter
 //- default.nix
 let f = { unused, a, b }: a + b; in f
 //- expected.snap
 -- default.nix
-default.nix:1:11: warning[unused-formal]: unused parameter `unused`
+default.nix:1:11: warning[unused-named-parameter]: unused parameter `unused`
   |
 1 | let f = { unused, a, b }: a + b; in f
   |           ^^^^^^
@@ -119,7 +119,7 @@ let f = { a, b }: a + b; in f
 let f = { a, unused, ... }: a; in f { a = 1; unused = 2; }
 //- expected.snap
 -- default.nix
-default.nix:2:14: warning[unused-formal]: unused parameter `unused`
+default.nix:2:14: warning[unused-named-parameter]: unused parameter `unused`
   |
 2 | let f = { a, unused, ... }: a; in f { a = 1; unused = 2; }
   |              ^^^^^^
@@ -129,12 +129,12 @@ default.nix:2:14: warning[unused-formal]: unused parameter `unused`
 # nib-test: eval
 let f = { a, ... }: a; in f { a = 1; unused = 2; }
 
-=== last-formal
+=== last-parameter
 //- default.nix
 let f = { a, b, unused }: a + b; in f
 //- expected.snap
 -- default.nix
-default.nix:1:17: warning[unused-formal]: unused parameter `unused`
+default.nix:1:17: warning[unused-named-parameter]: unused parameter `unused`
   |
 1 | let f = { a, b, unused }: a + b; in f
   |                 ^^^^^^
@@ -156,7 +156,7 @@ let
 in f
 //- expected.snap
 -- default.nix
-default.nix:3:7: warning[unused-formal]: unused parameter `unused`
+default.nix:3:7: warning[unused-named-parameter]: unused parameter `unused`
   |
 3 |     { unused
   |       ^^^^^^
@@ -184,7 +184,7 @@ let
 in f
 //- expected.snap
 -- default.nix
-default.nix:4:7: warning[unused-formal]: unused parameter `unused`
+default.nix:4:7: warning[unused-named-parameter]: unused parameter `unused`
   |
 4 |     , unused
   |       ^^^^^^
@@ -200,12 +200,12 @@ let
     a + b;
 in f
 
-=== middle-formal-no-ellipsis
+=== middle-parameter-no-ellipsis
 //- default.nix
 let f = { a, unused, b }: a + b; in f
 //- expected.snap
 -- default.nix
-default.nix:1:14: warning[unused-formal]: unused parameter `unused`
+default.nix:1:14: warning[unused-named-parameter]: unused parameter `unused`
   |
 1 | let f = { a, unused, b }: a + b; in f
   |              ^^^^^^
@@ -220,13 +220,13 @@ let f = { a, b }: a + b; in f
 let f = { u1, a, u2 }: a; in f
 //- expected.snap
 -- default.nix
-default.nix:1:11: warning[unused-formal]: unused parameter `u1`
+default.nix:1:11: warning[unused-named-parameter]: unused parameter `u1`
   |
 1 | let f = { u1, a, u2 }: a; in f
   |           ^^
   = note: removal breaks calls that pass `u1`
   = fix (unsafe): Remove `u1`
-default.nix:1:18: warning[unused-formal]: unused parameter `u2`
+default.nix:1:18: warning[unused-named-parameter]: unused parameter `u2`
   |
 1 | let f = { u1, a, u2 }: a; in f
   |                  ^^
@@ -248,7 +248,7 @@ let
 in f
 //- expected.snap
 -- default.nix
-default.nix:4:5: warning[unused-formal]: unused parameter `unused`
+default.nix:4:5: warning[unused-named-parameter]: unused parameter `unused`
   |
 4 |     unused,
   |     ^^^^^^
@@ -263,13 +263,13 @@ let
   }: a + b;
 in f
 
-=== only-formal
+=== only-parameter
 //- default.nix
 # nib-test: eval
 let f = { a ? 1 }: 5; in f { }
 //- expected.snap
 -- default.nix
-default.nix:2:11: warning[unused-formal]: unused parameter `a`
+default.nix:2:11: warning[unused-named-parameter]: unused parameter `a`
   |
 2 | let f = { a ? 1 }: 5; in f { }
   |           ^
@@ -292,7 +292,7 @@ no diagnostics
 let helper = 1; in { a, unused }: a + helper
 //- expected.snap
 -- default.nix
-default.nix:1:25: warning[unused-formal]: unused parameter `unused`
+default.nix:1:25: warning[unused-named-parameter]: unused parameter `unused`
   |
 1 | let helper = 1; in { a, unused }: a + helper
   |                         ^^^^^^
@@ -315,7 +315,7 @@ no diagnostics
 let f = { a, _b ? 2, ... }: a; in f { a = 1; }
 //- expected.snap
 -- default.nix
-default.nix:2:14: warning[unused-formal]: unused parameter `_b`
+default.nix:2:14: warning[unused-named-parameter]: unused parameter `_b`
   |
 2 | let f = { a, _b ? 2, ... }: a; in f { a = 1; }
   |              ^^
@@ -346,7 +346,7 @@ no diagnostics
 let f = { a, b ? 0 }: a; in f { a = 1; }
 //- expected.snap
 -- default.nix
-default.nix:2:14: warning[unused-formal]: unused parameter `b`
+default.nix:2:14: warning[unused-named-parameter]: unused parameter `b`
   |
 2 | let f = { a, b ? 0 }: a; in f { a = 1; }
   |              ^

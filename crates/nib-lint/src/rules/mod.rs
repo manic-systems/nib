@@ -139,7 +139,7 @@ mod unqualified_lib_function;
 mod unused;
 mod unused_binding;
 mod unused_flake_input;
-mod unused_formal;
+mod unused_named_parameter;
 mod useless_has_attr;
 mod useless_parens;
 mod with;
@@ -157,7 +157,7 @@ pub(crate) static RULES: &[&Rule] = &[
   &syntax::SYNTAX_ERROR,
   &syntax::DUPLICATE_ATTRIBUTE,
   &syntax::CONFLICTING_ATTRIBUTE,
-  &syntax::DUPLICATE_FORMAL,
+  &syntax::DUPLICATE_PARAMETER,
   &syntax::DYNAMIC_ATTRIBUTE_IN_LET,
   &syntax::DYNAMIC_ATTRIBUTE_IN_INHERIT,
   &syntax::NUMBER_OUT_OF_RANGE,
@@ -198,8 +198,8 @@ pub(crate) static RULES: &[&Rule] = &[
   &duplicate_flake_input::DUPLICATE_FLAKE_INPUT,
   // Dead code.
   &unused_binding::UNUSED_BINDING,
-  &unused_formal::UNUSED_FORMAL,
-  &unused::UNUSED_ARGUMENT,
+  &unused_named_parameter::UNUSED_NAMED_PARAMETER,
+  &unused::UNUSED_PARAMETER,
   &unused::UNUSED_ALIAS,
   &with::UNUSED_WITH,
   &unused::UNUSED_REC,

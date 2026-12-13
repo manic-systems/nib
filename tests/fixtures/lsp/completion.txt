@@ -46,7 +46,7 @@ replace 1:10-1:13
 - toJSON [Constant] builtin
     => builtins.toJSON
 
-=== call-formals
+=== call-parameters
 //- main.nix
 let
   /** Makes a thing. */
@@ -101,14 +101,14 @@ let lib = import ./lib.nix; in lib.
 //- expected.snap
 -- call-package-arguments.nix:1:62 completion
 replace 1:61-1:62
-- stdenv [Property] formal
+- stdenv [Property] parameter
     => { pkgs }: pkgs.callPackage ./pkgs/hello.nix { greeting = 1; stdenv
 
 -- import-arguments.nix:1:26-1:27 completion
 replace 1:26-1:26
 - greeting [Property] optional, default `"hello"`
     => import ./pkgs/hello.nix {greeting  }
-- stdenv [Property] formal
+- stdenv [Property] parameter
     => import ./pkgs/hello.nix {stdenv  }
 - inherit [Keyword] keyword (snippet)
     filter: inherit
@@ -136,22 +136,22 @@ replace 1:36-1:36
 //- main.nix
 rec {
   fooRec = 1;
-  f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fo;
+  f = fooArg @ { fooOption ? 2, ... }: fooLambda: fo;
 #                                                   ^ completion
 }
 //- expected.snap
 -- main.nix:3:53-3:54 completion
 replace 3:51-3:53
 - fooLambda [TypeParameter] parameter
-    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooLambda;
+    =>   f = fooArg @ { fooOption ? 2, ... }: fooLambda: fooLambda;
 - fooArg [TypeParameter] `@` alias
-    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooArg;
-- fooFormal [TypeParameter] formal, default `2`
-    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooFormal;
+    =>   f = fooArg @ { fooOption ? 2, ... }: fooLambda: fooArg;
+- fooOption [TypeParameter] named parameter, default `2`
+    =>   f = fooArg @ { fooOption ? 2, ... }: fooLambda: fooOption;
 - fooRec [Field] rec attribute
-    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooRec;
+    =>   f = fooArg @ { fooOption ? 2, ... }: fooLambda: fooRec;
 - fromTOML [Constant] builtin
-    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fromTOML;
+    =>   f = fooArg @ { fooOption ? 2, ... }: fooLambda: fromTOML;
 
 === derivation-arguments
 //- main.nix
@@ -678,7 +678,7 @@ replace 6:7-6:7
 -- main.nix:8:11 completion
 no items
 
-=== formals-argument
+=== parameters-argument
 //- main.nix
 let
   /**
@@ -701,19 +701,19 @@ in
 //- expected.snap
 -- main.nix:14:13-14:14 completion
 replace 14:13-14:13
-- size [Property] formal: Int
+- size [Property] parameter: Int
     =>   (({ name, size}: name) { name = "a"; size = 3; })
 
 -- main.nix:16:19-16:20 completion
 replace 16:19-16:19
-- label [Property] formal: String
+- label [Property] parameter: String
     filter: label
     =>   (withPoint ({ x, label, ... }: x))
-- y [Property] formal: Int
+- y [Property] parameter: Int
     filter: y
     =>   (withPoint ({ x, y, ... }: x))
 
-=== formals-flake-parts
+=== parameters-flake-parts
 //- flake.nix
 {
   outputs =
@@ -865,7 +865,7 @@ replace 1:9-1:9
     filter: withSystem
     => { self, withSystem, ... }:
 
-=== formals-module
+=== parameters-module
 //- configuration.nix
 { config, ... }:
 #         ^ completion
@@ -905,7 +905,7 @@ replace 1:11-1:11
     filter: specialArgs
     => { config, specialArgs, ... }:
 
-=== formals-module-evaluated
+=== parameters-module-evaluated
 //- configuration.nix
 { config, ... }:
 #         ^ completion
@@ -1026,7 +1026,7 @@ replace 5:17-5:17
 - beta [Variable] let binding
     => { inherit alpha beta
 
-=== inputs-formal
+=== inputs-parameter
 //- .tack/default.nix
 # Stands for tack's resolver, which nib does not infer: `import` of it
 # gives the pins.
@@ -1124,7 +1124,7 @@ replace 1:4-1:5
 - if [Keyword] keyword
     => x: if
 
-=== lib-formal
+=== lib-parameter
 //- flake.nix
 {
   inputs.nixpkgs.url = "github:NixOS/nixpkgs";
@@ -1190,7 +1190,7 @@ replace 11:25-11:25
     =>   modules = lib.modules.mkIf;
     doc (markdown): Makes a definition conditional.
 
-=== lib-formal-lookup
+=== lib-parameter-lookup
 //- lsp.toml
 nixpkgs = "store/nixpkgs"
 //- module.nix
@@ -1236,7 +1236,7 @@ replace 4:17-4:17
 - modules [Field] attribute: { mkIf :: Function; }
     =>   library = lib.modules;
 
-=== lib-formal-none
+=== lib-parameter-none
 //- module.nix
 # Without a nixpkgs, `lib` offers what its uses imply.
 { config, lib, ... }:
@@ -1511,7 +1511,7 @@ let inner = value; in val
 //- expected.snap
 -- main.nix:6:26 completion
 replace 6:23-6:26
-- value [TypeParameter] formal, default `"default"`
+- value [TypeParameter] named parameter, default `"default"`
     => let inner = value; in value
 - valid [Variable] let binding
     => let inner = value; in valid

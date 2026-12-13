@@ -37,15 +37,15 @@ fn check(context: &mut Context<'_>) {
     let definition = scopes.definition(id);
     let referenced = scopes.references_to(id).next().is_some();
     match definition.kind {
-      DefinitionKind::LambdaArgument | DefinitionKind::LambdaAlias if referenced => {
+      DefinitionKind::LambdaParameter | DefinitionKind::LambdaAlias if referenced => {
         return;
       },
-      DefinitionKind::Formal if &*definition.name == "self" => {
+      DefinitionKind::NamedParameter if &*definition.name == "self" => {
         if self_escapes(scopes, context.document(), id) {
           return;
         }
       },
-      DefinitionKind::Formal if referenced => {
+      DefinitionKind::NamedParameter if referenced => {
         used.push(definition.name.to_string());
       },
       _ => {},

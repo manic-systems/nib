@@ -3,7 +3,7 @@ use super::{prelude::*, support::comment_in};
 define_rule! {
   REDUNDANT_PATTERN_BIND {
     name: "redundant-pattern-bind",
-    summary: "Redundant argument pattern",
+    summary: "Redundant parameter pattern",
     category: Style,
     default: Off(Warning),
     origin: "statix W11",
@@ -13,14 +13,14 @@ define_rule! {
 
 fn check<'a>(context: &mut Context<'a>, lambda: Lambda<'a, 'a>) {
   let node = lambda.syntax();
-  let (Some(formals), Some(alias), Some(colon)) = (
-    lambda.formal_set(),
+  let (Some(pattern), Some(alias), Some(colon)) = (
+    lambda.parameter_pattern(),
     lambda.alias(),
     node.token(SyntaxKind::Colon),
   ) else {
     return;
   };
-  if formals.formals().next().is_some() || !formals.has_ellipsis() {
+  if pattern.parameters().next().is_some() || !pattern.has_ellipsis() {
     return;
   }
   let header = TextRange::new(

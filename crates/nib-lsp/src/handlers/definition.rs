@@ -208,7 +208,7 @@ fn typed_links(
   let (document, lines) = (at.document, &at.lines);
   // A name in a selection `value.a.b` or `value ? a.b` goes to the sites
   // of the attribute when the type of `value` defines it.
-  let field = ide::formal_of_key(snapshot, document.file, token)
+  let field = ide::parameter_for_key(snapshot, document.file, token)
     .or_else(|| evaluated::selected_field(db, document.file, token));
   let sites = field.map_or_else(Vec::new, |field| field.sites);
   sites
@@ -220,7 +220,7 @@ fn typed_links(
         snapshot.encoding(),
       );
       let parsed = parse(db, site.file);
-      // The node of an argument is the whole function, too much to select.
+      // Select the parameter name when its node spans the whole function.
       let full = parsed
         .document()
         .element(site.node)
@@ -304,8 +304,8 @@ fn sites(
     .iter()
     .map(|site| {
       let full = match site.kind {
-        // The node of an argument is the whole function.
-        SiteKind::Argument => site.name_range,
+        // A simple parameter or alias shares its node with the lambda.
+        SiteKind::Parameter => site.name_range,
         _ => {
           analysis
             .element(site.node)

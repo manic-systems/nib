@@ -2,7 +2,7 @@
 //!
 //! Listing argument names avoids forcing values such as `pkgs`.
 
-use nib_analysis::arguments::Formals;
+use nib_analysis::arguments::Parameters;
 use serde::{Deserialize, Serialize};
 
 use super::run;
@@ -42,8 +42,8 @@ pub(crate) fn function_args(
   root: &std::path::Path,
   path: &[String],
   run: &Run,
-  provisional: impl FnOnce(Formals),
-) -> Option<Formals> {
+  provisional: impl FnOnce(Parameters),
+) -> Option<Parameters> {
   use crate::{Answer, Context, eval::json_literal};
   const QUERY: &str = include_str!("../nix/function-args.nix");
   let root = root.canonicalize().ok()?;
@@ -57,11 +57,11 @@ pub(crate) fn function_args(
   let key = format!("{}\n{expression}", backend.cache_key());
   // Source locations do not include all transitive inputs. Always refresh
   // mutable trees, even when all reported definitions still match.
-  let stamps = |formals: &Formals| {
+  let stamps = |parameters: &Parameters| {
     if immutable {
       return String::new();
     }
-    let paths = formals
+    let paths = parameters
       .fields
       .values()
       .filter_map(|f| Some(&f.position.as_ref()?.file))
@@ -74,7 +74,7 @@ pub(crate) fn function_args(
       .join("\n")
   };
   if let Some(answer) =
-    cache.and_then(|cache| cache.load::<Answer<Formals>>("answer-formals", &key))
+    cache.and_then(|cache| cache.load::<Answer<Parameters>>("answer-parameters", &key))
   {
     if immutable {
       return Some(answer.value);
@@ -93,7 +93,7 @@ pub(crate) fn function_args(
     return None;
   }
   if let Some(cache) = cache {
-    let _ = cache.store("answer-formals", &key, &answer);
+    let _ = cache.store("answer-parameters", &key, &answer);
   }
   Some(answer.value)
 }

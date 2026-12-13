@@ -20,19 +20,21 @@ use nib_lint::bash::{self, Command};
 type Names = BTreeSet<String>;
 
 fn derivation(parsed: &Parsed) -> Names {
-  // The public argument pattern is the large aliased pattern on the
+  // The public parameter pattern is the large aliased pattern on the
   // derivation implementation. Read its alias rather than assuming "attrs".
   let nodes = || parsed.root().descendants().filter_map(Element::as_node);
   let mut names = Names::new();
 
   for lambda in nodes().filter_map(Lambda::cast) {
-    let (Some(set), Some(alias), Some(body)) =
-      (lambda.formal_set(), lambda.argument(), lambda.body())
-    else {
+    let (Some(set), Some(alias), Some(body)) = (
+      lambda.parameter_pattern(),
+      lambda.parameter(),
+      lambda.body(),
+    ) else {
       continue;
     };
     if !set
-      .formals()
+      .parameters()
       .any(|f| f.name().is_some_and(|t| t.text() == "buildInputs"))
     {
       continue;
@@ -40,7 +42,7 @@ fn derivation(parsed: &Parsed) -> Names {
 
     names.extend(
       set
-        .formals()
+        .parameters()
         .filter_map(|f| Some(f.name()?.text().to_owned())),
     );
 

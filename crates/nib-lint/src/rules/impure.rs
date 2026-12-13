@@ -44,7 +44,7 @@ fn impure_in_flake<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
   let Some(name) = impure_name(context.scopes(), node) else {
     return;
   };
-  if in_formal_default(node) || flake_of(context.db(), context.file()).is_none() {
+  if in_parameter_default(node) || flake_of(context.db(), context.file()).is_none() {
     return;
   }
   // `builtins.getEnv "HOME"` is reported as the call.
@@ -97,10 +97,10 @@ fn impure_name<'a>(scopes: &ScopeMap, node: Node<'a, 'a>) -> Option<String> {
 
 // A default like `system ? builtins.currentSystem` supports impure callers.
 // Only a flake call that omits the argument needs a diagnostic.
-fn in_formal_default(node: Node<'_, '_>) -> bool {
+fn in_parameter_default(node: Node<'_, '_>) -> bool {
   node
     .ancestors()
-    .any(|ancestor| ancestor.kind() == SyntaxKind::Formal)
+    .any(|ancestor| ancestor.kind() == SyntaxKind::Parameter)
 }
 
 fn impure_default_argument<'a>(context: &mut Context<'a>, apply: Apply<'a, 'a>) {
@@ -204,14 +204,14 @@ fn impure_defaults(db: &dyn Db, file: SourceFile, lambda: ElementId) -> Vec<(Str
   else {
     return Vec::new();
   };
-  let Some(formals) = lambda.formal_set() else {
+  let Some(pattern) = lambda.parameter_pattern() else {
     return Vec::new();
   };
-  formals
-    .formals()
-    .filter_map(|formal| {
-      let name = formal.name()?.text().to_owned();
-      let default = formal.default()?.syntax();
+  pattern
+    .parameters()
+    .filter_map(|parameter| {
+      let name = parameter.name()?.text().to_owned();
+      let default = parameter.default()?.syntax();
       let nodes = std::iter::once(default)
         .chain(default.descendants().filter_map(Element::as_node))
         .collect::<Vec<_>>();

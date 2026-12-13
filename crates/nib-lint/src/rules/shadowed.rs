@@ -52,9 +52,9 @@ const fn binds_name(definition: &Definition) -> bool {
     DefinitionKind::Let
       | DefinitionKind::LegacyLet
       | DefinitionKind::Rec
-      | DefinitionKind::LambdaArgument
+      | DefinitionKind::LambdaParameter
       | DefinitionKind::LambdaAlias
-      | DefinitionKind::Formal
+      | DefinitionKind::NamedParameter
   )
 }
 

@@ -229,7 +229,7 @@ web.nix:4:9
   4 |     web.enable = lib.mkDefault false;
     |         ^^^^^^
 
-=== formals
+=== parameters
 //- main.nix
 { a ? b, b ? 1, ... }@args:
 #        ^ references

@@ -96,7 +96,7 @@ pub enum ScopeKind {
   LegacyLet,
   /// A `rec { ... }` attribute set.
   Rec,
-  /// A function's argument, alias and formals.
+  /// A function's parameters and optional alias.
   Lambda,
   /// The body of a `with` expression.
   With(WithId),
@@ -140,12 +140,12 @@ pub enum DefinitionKind {
   LegacyLet,
   /// An attribute of a `rec { }` set.
   Rec,
-  /// The argument of `x: body`.
-  LambdaArgument,
+  /// The parameter in `x: body`.
+  LambdaParameter,
   /// The alias in `x @ { ... }: body` or `{ ... } @ x: body`.
   LambdaAlias,
-  /// A formal in `{ x ? default, ... }: body`.
-  Formal,
+  /// A parameter in `{ x ? default, ... }: body`.
+  NamedParameter,
 }
 
 /// How one site of a definition binds its name.
@@ -164,9 +164,9 @@ pub enum SiteKind {
     /// The source expression of `inherit (source)`.
     source: Option<ElementId>,
   },
-  /// A function argument or alias.
-  Argument,
-  Formal {
+  /// A simple parameter or pattern alias.
+  Parameter,
+  NamedParameter {
     /// The default expression, if any.
     default: Option<ElementId>,
   },
@@ -999,32 +999,37 @@ impl<'doc, 'src> Builder<'doc, 'src, '_> {
       node.id(),
       trimmed_range(node),
     );
-    if let Some(argument) = lambda.argument() {
+    if let Some(parameter) = lambda.parameter() {
       let kind = if lambda.at_token().is_some() {
         DefinitionKind::LambdaAlias
       } else {
-        DefinitionKind::LambdaArgument
+        DefinitionKind::LambdaParameter
       };
-      self.define(inner, argument.text(), kind, DefinitionSite {
-        name_range: argument.range(),
+      self.define(inner, parameter.text(), kind, DefinitionSite {
+        name_range: parameter.range(),
         node:       node.id(),
-        kind:       SiteKind::Argument,
+        kind:       SiteKind::Parameter,
       });
     }
     let mut defaults = Vec::new();
-    if let Some(formals) = lambda.formal_set() {
-      for formal in formals.formals() {
-        let Some(name) = formal.name() else {
+    if let Some(pattern) = lambda.parameter_pattern() {
+      for parameter in pattern.parameters() {
+        let Some(name) = parameter.name() else {
           continue;
         };
-        let default = formal.default();
-        let definition = self.define(inner, name.text(), DefinitionKind::Formal, DefinitionSite {
-          name_range: name.range(),
-          node:       formal.syntax().id(),
-          kind:       SiteKind::Formal {
-            default: default.map(|default| default.syntax().id()),
+        let default = parameter.default();
+        let definition = self.define(
+          inner,
+          name.text(),
+          DefinitionKind::NamedParameter,
+          DefinitionSite {
+            name_range: name.range(),
+            node:       parameter.syntax().id(),
+            kind:       SiteKind::NamedParameter {
+              default: default.map(|default| default.syntax().id()),
+            },
           },
-        });
+        );
         if let Some(default) = default {
           defaults.push((default.syntax(), definition));
         }

@@ -147,7 +147,7 @@ fn signature_at(input: &Input<'_>) -> Option<Shown> {
   for node in std::iter::once(start).chain(start.ancestors()) {
     if node.kind() == SyntaxKind::AttributeSet && trimmed_range(node).start() < offset {
       // A set no field of is known shows the call as curried.
-      if let Some(shown) = formals_call(input, node) {
+      if let Some(shown) = pattern_call(input, node) {
         return Some(shown);
       }
     }
@@ -184,7 +184,7 @@ fn signature_at(input: &Input<'_>) -> Option<Shown> {
   curried(input, expression, function, 0)
 }
 
-fn formals_call(input: &Input<'_>, set: Node<'_, '_>) -> Option<Shown> {
+fn pattern_call(input: &Input<'_>, set: Node<'_, '_>) -> Option<Shown> {
   let (call, args) = ide::arguments(input.snapshot, input.file, set)?;
   let mut fields = args.parameter.fields().into_iter().collect::<Vec<_>>();
   if args.package {
@@ -201,7 +201,7 @@ fn formals_call(input: &Input<'_>, set: Node<'_, '_>) -> Option<Shown> {
   let mut parts = Vec::new();
   for (name, field) in &fields {
     let info = FieldInfo::of(input.db, field);
-    let default = ide::argument_default(input.db, field);
+    let default = ide::parameter_default(input.db, field);
     let label = match (default, field.optional) {
       (Some(default), _) => format!("{name} ? {default}"),
       (None, true) => format!("{name} ? …"),
@@ -331,8 +331,7 @@ fn parameter_types(db: &Database, function: &Function, count: usize) -> Vec<Type
   types
 }
 
-/// The parameters of a lambda and the lambdas its body is: a name, or the
-/// formals as written, each with the doc comment above it.
+/// Collects each parameter name or pattern in a curried function.
 fn lambda_chain(db: &Database, lambda: nib_analysis::types::Expr) -> Vec<(String, Option<String>)> {
   let parsed = parse(db, lambda.file);
   let mut current = parsed
@@ -342,27 +341,27 @@ fn lambda_chain(db: &Database, lambda: nib_analysis::types::Expr) -> Vec<(String
     .and_then(Lambda::cast);
   let mut chain = Vec::new();
   while let Some(lambda) = current {
-    let label = lambda.formal_set().map_or_else(
+    let label = lambda.parameter_pattern().map_or_else(
       || {
         lambda
-          .argument()
+          .parameter()
           .map_or_else(|| "_".to_owned(), |name| name.text().to_owned())
       },
       |set| {
-        let mut formals = set
-          .formals()
-          .filter_map(|formal| {
-            let name = formal.name()?.text().to_owned();
+        let mut parameters = set
+          .parameters()
+          .filter_map(|parameter| {
+            let name = parameter.name()?.text().to_owned();
             Some(
-              describe::formal_default(formal.syntax())
+              describe::parameter_default(parameter.syntax())
                 .map_or_else(|| name.clone(), |default| format!("{name} ? {default}")),
             )
           })
           .collect::<Vec<_>>();
         if set.has_ellipsis() {
-          formals.push("...".to_owned());
+          parameters.push("...".to_owned());
         }
-        format!("{{ {} }}", formals.join(", "))
+        format!("{{ {} }}", parameters.join(", "))
       },
     );
     chain.push((label, None));

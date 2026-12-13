@@ -1,4 +1,4 @@
-//! Nixpkgs function arguments from source and evaluation.
+//! Nixpkgs function parameters from source and evaluation.
 //!
 //! Reflection supplies public names and optionality. Source adds binding
 //! sites and defaults. `functionArgs` loses the ellipsis, so only explicit
@@ -14,7 +14,7 @@ use nixon::{
   Element,
   Node,
   SyntaxKind,
-  ast::{Apply, AstNode as _, AttributeSet, Binding, Expression, FormalSet, Lambda},
+  ast::{Apply, AstNode as _, AttributeSet, Binding, Expression, Lambda, ParameterPattern},
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,16 +31,16 @@ use crate::{
 
 /// Public parameters reported by `lib.functionArgs` after wrapper exclusions.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Formals {
+pub struct Parameters {
   /// Exposes the extendMkDerivation interface.
   pub extension: bool,
   /// Public parameter names.
-  pub fields:    BTreeMap<String, Formal>,
+  pub fields:    BTreeMap<String, Parameter>,
 }
 
 /// A public parameter can be inherited from a different file than its siblings.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Formal {
+pub struct Parameter {
   /// Whether this parameter may be omitted.
   pub optional: bool,
   /// Missing for computed names and some evaluators.
@@ -50,7 +50,7 @@ pub struct Formal {
 /// One-based source position from unsafeGetAttrPos.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Location {
-  /// The file containing the formal.
+  /// The file containing the parameter.
   pub file:   PathBuf,
   pub line:   u32,
   /// Its byte column.
@@ -200,7 +200,7 @@ pub fn nixpkgs(db: &dyn Db, file: SourceFile) -> Option<PathBuf> {
 }
 
 impl PackageFunction {
-  /// Resolve an injected formal or a selection through a package namespace.
+  /// Resolve an injected parameter or a selection through a package namespace.
   #[must_use]
   pub fn resolve(db: &dyn Db, file: SourceFile, call: Apply<'_, '_>) -> Option<Self> {
     let head = unparenthesise(call.function()?.syntax());
@@ -241,7 +241,7 @@ impl PackageFunction {
 
   /// Name of a reflected derivation wrapper, excluding fetchers.
   #[must_use]
-  pub fn builder_name(&self, reflected: &Formals) -> Option<&str> {
+  pub fn builder_name(&self, reflected: &Parameters) -> Option<&str> {
     let name = self.path.last()?;
     (reflected.extension && !name.starts_with("fetch")).then_some(name)
   }
@@ -264,7 +264,7 @@ impl PackageFunction {
   /// Builds the argument set from source and known helper contracts.
   /// Reflected names and optionality override the source pattern.
   #[must_use]
-  pub fn parameter(&self, db: &dyn Db, reflected: Option<&Formals>) -> Type {
+  pub fn parameter(&self, db: &dyn Db, reflected: Option<&Parameters>) -> Type {
     let mut fields = BTreeMap::new();
     let mut closed = false;
     let hash = self.helper.is_some_and(|h| h.hash);
@@ -283,16 +283,16 @@ impl PackageFunction {
       // Wrappers can also remove arguments. Never resurrect them from an
       // older checkout or the parent builder's parameter pattern.
       fields.retain(|key, _| answer.fields.contains_key(key));
-      for (name, formal) in &answer.fields {
+      for (name, parameter) in &answer.fields {
         let field = fields
           .entry(name.clone())
           .or_insert_with(|| Field::of(Lazy::Type(Type::Unknown)));
-        if let Some(position) = &formal.position
+        if let Some(position) = &parameter.position
           && let Some(found) = at_position(db, position, name)
         {
           *field = found;
         }
-        field.optional = formal.optional;
+        field.optional = parameter.optional;
       }
     }
     if hash {
@@ -360,10 +360,10 @@ pub fn revision_value(map: &crate::ScopeMap, set: AttributeSet<'_, '_>, key: &st
 }
 
 // The first parameter receives final attributes, the second the caller's.
-fn extension_pattern<'a>(set: AttributeSet<'a, 'a>) -> Option<FormalSet<'a, 'a>> {
+fn extension_pattern<'a>(set: AttributeSet<'a, 'a>) -> Option<ParameterPattern<'a, 'a>> {
   let extend = callee::binding(set, "extendDrvArgs")?.value()?;
   let outer = Lambda::cast(unparenthesise(extend.syntax()))?;
-  Lambda::cast(unparenthesise(outer.body()?.syntax()))?.formal_set()
+  Lambda::cast(unparenthesise(outer.body()?.syntax()))?.parameter_pattern()
 }
 
 /// Literal names excluded from a builder extension. An absent list excludes
@@ -394,7 +394,7 @@ pub fn wrapper_argument(drv: callee::Derivation<'_>, name: &str) -> bool {
     return extension_pattern(set).is_none_or(|pattern| {
       !pattern.has_ellipsis()
         || pattern
-          .formals()
+          .parameters()
           .any(|f| f.name().is_some_and(|n| n.text() == name))
     });
   }
@@ -410,8 +410,8 @@ pub fn extension_parameter(
   let pattern = extension_pattern(set)?;
   let mut hidden = exclusions(set, "excludeFunctionArgNames")?;
   let fields = pattern
-    .formals()
-    .filter_map(|f| formal_field(file, f))
+    .parameters()
+    .filter_map(|f| parameter_field(file, f))
     .filter(|(name, _)| !hidden.contains(name))
     .collect::<Vec<_>>();
   // excludeDrvArgNames only affects the base. The wrapper can still
@@ -440,23 +440,26 @@ fn at_position(db: &dyn Db, pos: &Location, key: &str) -> Option<Field> {
   let token = parsed
     .token_at_offset(line.start() + column)
     .right_biased()?;
-  let formal = nixon::ast::Formal::cast(token.parent())?;
-  (formal.name()?.text() == key).then_some(())?;
-  formal_field(file, formal).map(|(_, field)| field)
+  let parameter = nixon::ast::Parameter::cast(token.parent())?;
+  (parameter.name()?.text() == key).then_some(())?;
+  parameter_field(file, parameter).map(|(_, field)| field)
 }
 
-fn formal_field(file: SourceFile, formal: nixon::ast::Formal<'_, '_>) -> Option<(String, Field)> {
-  let name = formal.name()?;
-  let default = formal.default();
+fn parameter_field(
+  file: SourceFile,
+  parameter: nixon::ast::Parameter<'_, '_>,
+) -> Option<(String, Field)> {
+  let name = parameter.name()?;
+  let default = parameter.default();
   let ty = default.map_or(Type::Unknown, default_type);
   Some((name.text().to_owned(), Field {
     sites: vec![Site {
       file,
-      node: formal.syntax().id(),
+      node: parameter.syntax().id(),
       name_range: name.range(),
     }],
     optional: default.is_some(),
-    doc: comments(formal.syntax()).map(|doc| Doc::Text(doc.into())),
+    doc: comments(parameter.syntax()).map(|doc| Doc::Text(doc.into())),
     ..Field::of(Lazy::Type(ty))
   }))
 }
@@ -481,10 +484,10 @@ fn source_row(db: &dyn Db, file: SourceFile, names: &'static str) -> Type {
   let (extra, keys): (Vec<_>, Vec<_>) = names
     .split_whitespace()
     .partition(|key| key.starts_with('?'));
-  let mut patterns = nodes().filter_map(FormalSet::cast).filter(|set| {
+  let mut patterns = nodes().filter_map(ParameterPattern::cast).filter(|set| {
     keys.iter().all(|key| {
       set
-        .formals()
+        .parameters()
         .any(|f| f.name().is_some_and(|n| n.text() == *key))
     })
   });
@@ -495,8 +498,8 @@ fn source_row(db: &dyn Db, file: SourceFile, names: &'static str) -> Type {
     return Type::Unknown;
   }
   let mut fields = set
-    .formals()
-    .filter_map(|f| formal_field(file, f))
+    .parameters()
+    .filter_map(|f| parameter_field(file, f))
     .filter(|(name, _)| keys.contains(&name.as_str()))
     .collect::<BTreeMap<_, _>>();
   // mapAttrs-generated arguments can lose positions. Recover defaults only
@@ -530,7 +533,7 @@ fn source_row(db: &dyn Db, file: SourceFile, names: &'static str) -> Type {
   }
   Type::attrs(
     fields,
-    set.has_ellipsis() || set.formals().count() != keys.len(),
+    set.has_ellipsis() || set.parameters().count() != keys.len(),
   )
 }
 

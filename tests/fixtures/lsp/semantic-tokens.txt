@@ -50,7 +50,7 @@ in
 
 === resolution
 //- main.nix
-{ formal ? 1 }:
+{ option ? 1 }:
 let
   fn = x: x;
   value = rec { key = value; other = key; };
@@ -59,7 +59,7 @@ let
 # ^^^^^^^^^^^^^^^^^^^^^ semantic-tokens-range
 in
   with value;
-  [ fn formal value.key key builtins.map missing other ]
+  [ fn option value.key key builtins.map missing other ]
 # ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ semantic-tokens-range
   ++ [ (x: x) { a.b = 1; inherit fn; } (true || x.y or false) ]
 #    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ semantic-tokens-range
@@ -81,7 +81,7 @@ in
 
 -- main.nix:10:3-10:55 semantic-tokens-range
 10:5 function "fn"
-10:8 parameter "formal"
+10:8 parameter "option"
 10:15 variable "value"
 10:21 property "key"
 10:25 property.withAttribute "key"

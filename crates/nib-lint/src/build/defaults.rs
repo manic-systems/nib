@@ -1,11 +1,19 @@
-//! Boolean defaults come from the selected builder's unique formal pattern.
+//! Boolean defaults come from the selected builder's unique parameter pattern.
 use nib_analysis::{
   Db,
   SourceFile,
   callee::{self, global_name},
   nixon::{
     Element,
-    ast::{AstNode as _, AttributeComponent, AttributeEntry, Binding, Expression, Formal, Select},
+    ast::{
+      AstNode as _,
+      AttributeComponent,
+      AttributeEntry,
+      Binding,
+      Expression,
+      Parameter,
+      Select,
+    },
   },
   parse,
   phase::{Phase, test_inputs},
@@ -50,8 +58,8 @@ impl Build<'_> {
     };
     let parsed = parse(self.db, site.file);
     let map = scopes(self.db, site.file);
-    let formal = Formal::cast(parsed.document().element(site.node)?.as_node()?)?;
-    let mut node = unparenthesise(formal.default()?.syntax());
+    let parameter = Parameter::cast(parsed.document().element(site.node)?.as_node()?)?;
+    let mut node = unparenthesise(parameter.default()?.syntax());
     // Follow lexical aliases with a bound for recursive let expressions.
     for _ in 0..24 {
       match global_name(&map, node) {
@@ -312,8 +320,8 @@ fn extension(db: &dyn Db, file: SourceFile) -> Option<Extension> {
                 p.components()
                   .any(|c| c.static_name().as_deref() == Some(&target))
               })
-              || Formal::cast(n)
-                .and_then(Formal::name)
+              || Parameter::cast(n)
+                .and_then(Parameter::name)
                 .is_some_and(|t| t.text() == target)
           });
       Some(Rewrite {

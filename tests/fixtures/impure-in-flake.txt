@@ -58,7 +58,7 @@ default.nix:1:9: warning[impure-in-flake]: `builtins.currentTime` fails in pure 
 -- flake.nix
 no diagnostics
 
-=== formal-default
+=== parameter-default
 //- default.nix
 { system ? builtins.currentSystem, time ? builtins.currentTime or 0 }: system
 //- flake.nix
@@ -70,7 +70,7 @@ no diagnostics
 -- flake.nix
 no diagnostics
 
-=== formal-default-search-path
+=== parameter-default-search-path
 //- default.nix
 { pkgs ? import <nixpkgs> { } }: pkgs
 //- flake.nix

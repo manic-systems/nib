@@ -195,8 +195,8 @@ impl Resolver<'_> {
         let source = self.value(local(node))?;
         self.select(source, name)
       },
-      SiteKind::Argument => bound(),
-      SiteKind::Formal { default } => {
+      SiteKind::Parameter => bound(),
+      SiteKind::NamedParameter { default } => {
         if let Some(args) = bound() {
           if default.is_some()
             && let Value::Injected(set) = args
@@ -436,7 +436,7 @@ impl Resolver<'_> {
     let parsed = parse(db, registry);
     let pkgs = syntax::body_chain(parsed.root().child_nodes().next()?)
       .filter_map(Lambda::cast)
-      .find(|l| l.argument().is_some_and(|n| n.text() == "pkgs"))?;
+      .find(|l| l.parameter().is_some_and(|n| n.text() == "pkgs"))?;
     self
       .bindings
       .push((at(registry, pkgs.syntax()), Value::injected("pkgs")));

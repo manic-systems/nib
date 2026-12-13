@@ -116,7 +116,7 @@ fn is_module_pkgs(context: &Context<'_>, subject: Node<'_, '_>) -> bool {
     return false;
   };
   let definition = scopes.definition(id);
-  if definition.kind != DefinitionKind::Formal {
+  if definition.kind != DefinitionKind::NamedParameter {
     return false;
   }
   let root = context

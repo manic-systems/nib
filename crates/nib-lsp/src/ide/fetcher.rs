@@ -1,8 +1,8 @@
 //! Build the fetcher in isolation with a placeholder hash. Rebind free
-//! names transitively in a `let`. Treat top-level formals as package
+//! names transitively in a `let`. Treat top-level parameters as package
 //! attributes and overlay arguments (`final: prev:`) as the package set.
 //! Approximate `mkDerivation (finalAttrs: { ... })` with its result set
-//! so `finalAttrs.version` works. Give up on unresolved function arguments
+//! so `finalAttrs.version` works. Give up on unresolved function parameters
 //! and names supplied by `with`.
 
 use std::{collections::BTreeMap, path::Path};
@@ -344,19 +344,19 @@ impl<'a> Closure<'a> {
       closure.bound.insert(name.clone(), (vec![id], text));
     };
     match definition.kind {
-      DefinitionKind::Formal if self.roots.contains(&function) => {
+      DefinitionKind::NamedParameter if self.roots.contains(&function) => {
         self.packages = true;
         insert(self, format!("{PACKAGES}.{name}"));
         Some(())
       },
-      DefinitionKind::LambdaArgument | DefinitionKind::LambdaAlias
+      DefinitionKind::LambdaParameter | DefinitionKind::LambdaAlias
         if self.roots.contains(&function) =>
       {
         self.packages = true;
         insert(self, PACKAGES.to_owned());
         Some(())
       },
-      DefinitionKind::LambdaArgument => {
+      DefinitionKind::LambdaParameter => {
         let body = self.fixpoint_body(function)?;
         insert(self, self.slice(body).to_owned());
         self.close(body)

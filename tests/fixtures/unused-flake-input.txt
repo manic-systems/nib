@@ -103,7 +103,7 @@ no diagnostics
 -- flake.nix
 no diagnostics
 
-=== unused-formal
+=== unused-named-parameter
 //- flake.nix
 # (not even named); `nixpkgs` is used
 {

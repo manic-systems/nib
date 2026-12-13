@@ -108,7 +108,7 @@ fn removal(
             .map(component_element)?
         }
       },
-      SiteKind::Binding { .. } | SiteKind::Argument | SiteKind::Formal { .. } => {
+      SiteKind::Binding { .. } | SiteKind::Parameter | SiteKind::NamedParameter { .. } => {
         document.element(site.node)?
       },
     };

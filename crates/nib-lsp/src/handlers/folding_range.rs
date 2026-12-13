@@ -142,7 +142,7 @@ impl Folds {
 
   fn node(&mut self, node: Node<'_, '_>) {
     let delimiters = match node.kind() {
-      SyntaxKind::AttributeSet | SyntaxKind::FormalSet | SyntaxKind::LegacyLet => {
+      SyntaxKind::AttributeSet | SyntaxKind::ParameterPattern | SyntaxKind::LegacyLet => {
         (SyntaxKind::LeftBrace, SyntaxKind::RightBrace)
       },
       SyntaxKind::List => (SyntaxKind::LeftBracket, SyntaxKind::RightBracket),

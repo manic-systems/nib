@@ -1,4 +1,4 @@
-=== bare-formals
+=== bare-parameters
 //- default.nix
 { lib, mkOption, mkEnableOption, types }: [
   (mkOption { type = types.bool; default = false; example = true; description = "Whether to enable a."; })

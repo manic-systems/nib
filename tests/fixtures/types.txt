@@ -1805,7 +1805,7 @@ self.nix is imported by self.nix (Import ./self.nix)
 //- main.nix
 {
   simple = x: { value = x; };
-  formals = { a, b ? { c = 1; }, ... }: { inherit a b; };
+  pattern = { a, b ? { c = 1; }, ... }: { inherit a b; };
   alias = args @ { a }: args;
   aliasAfter = { a }@args: a;
   applied = (x: { result = x; known = 1; }) 2;
@@ -1838,7 +1838,7 @@ result.meta
   curried :: {
     sum :: Int; # main.nix:7:22
   }; # main.nix:7:3
-  formals :: {
+  pattern :: {
       a :: Any; # main.nix:3:15
       b? :: Any; # main.nix:3:18
       ...
@@ -1989,7 +1989,7 @@ imports Import ./lib -> lib/default.nix
 lib/default.nix is imported by main.nix (Import ./lib)
 lib/default.nix is imported by marked.nix (Import ./lib)
 lib/fixed-points.nix is imported by lib/default.nix (Import ./fixed-points.nix)
-=== lib-formal
+=== lib-parameter
 //- flake.nix
 {
   inputs.nixpkgs.url = "github:NixOS/nixpkgs";
@@ -2012,13 +2012,13 @@ in
   extended = lib.nvim.option;
   whole = lib;
 #         ^^^ type
-  # Any formal named `lib`, as for `pkgs`.
+  # A pattern binding `lib` works like `pkgs`.
   nested = { lib, ... }: lib.id;
 #                        ^^^^^^ type
   # A known argument wins.
   applied = ({ lib }: lib) { lib = { custom = 1; }; };
 #           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type
-  # A plain parameter is not a formal.
+  # A simple parameter does not bind individual attributes.
   plain = lib: lib.id;
 #              ^^^^^^ type
 }
@@ -2161,7 +2161,7 @@ Any -> Any
 -- module.nix:22:16 type
 Any
 store/nixpkgs/lib/modules.nix is imported by store/nixpkgs/lib/default.nix (Import ./modules.nix)
-=== lib-formal-none
+=== lib-parameter-none
 //- flake.nix
 {
   inputs.nixpkgs.url = "github:NixOS/nixpkgs";
@@ -2298,7 +2298,7 @@ String
 {
   inputs.foo.url = "github:example/foo";
   outputs = inputs @ { self, foo, bar, ... }: {
-    fromFormal = import foo;
+    fromParameter = import foo;
     fromAlias = import inputs.bar;
     concatenated = import (bar + "/lib.nix");
     interpolated = import "${bar}/lib.nix";
@@ -2341,7 +2341,7 @@ bar = "store/bar"
         fromAlias :: {
           fromBar :: String; # store/bar/default.nix:1:3
         }; # flake.nix:5:5
-        fromFormal :: {
+        fromParameter :: {
           fromFoo :: Bool; # store/foo/default.nix:1:3
         }; # flake.nix:4:5
         fromSelf :: {
@@ -2367,7 +2367,7 @@ bar = "store/bar"
       fromAlias :: {
         fromBar :: String; # store/bar/default.nix:1:3
       }; # flake.nix:5:5
-      fromFormal :: {
+      fromParameter :: {
         fromFoo :: Bool; # store/foo/default.nix:1:3
       }; # flake.nix:4:5
       fromSelf :: {
@@ -2414,7 +2414,7 @@ store/foo/sub.nix is imported by main.nix (Import <foo/sub.nix>)
 {
   inputs.foo.url = "github:example/foo";
   outputs = inputs @ { self, foo, bar, ... }: {
-    fromFormal = import foo;
+    fromParameter = import foo;
     fromAlias = import inputs.bar;
     concatenated = import (bar + "/lib.nix");
     interpolated = import "${bar}/lib.nix";
@@ -2442,7 +2442,7 @@ store/foo/sub.nix is imported by main.nix (Import <foo/sub.nix>)
       self :: {
         concatenated :: Any; # flake.nix:6:5
         fromAlias :: Any; # flake.nix:5:5
-        fromFormal :: Any; # flake.nix:4:5
+        fromParameter :: Any; # flake.nix:4:5
         fromSelf :: {
           missingName :: Any; # main.nix:4:3
           sub :: Any; # main.nix:3:3
@@ -2456,7 +2456,7 @@ store/foo/sub.nix is imported by main.nix (Import <foo/sub.nix>)
     } -> {
       concatenated :: Any; # flake.nix:6:5
       fromAlias :: Any; # flake.nix:5:5
-      fromFormal :: Any; # flake.nix:4:5
+      fromParameter :: Any; # flake.nix:4:5
       fromSelf :: {
         missingName :: Any; # main.nix:4:3
         sub :: Any; # main.nix:3:3
@@ -2693,7 +2693,7 @@ String | Path
 //- main.nix
 {
   selects = x: x.a.b + x.c;
-  formals = { pkgs, lib, cfg ? { }, ... }: [ pkgs.hello lib.mkIf lib.types.str ];
+  pattern = { pkgs, lib, cfg ? { }, ... }: [ pkgs.hello lib.mkIf lib.types.str ];
   guarded = x: if x ? a then x.a else x.b or 1;
   dynamic = x: x.${"a"};
   alias = args@{ a, ... }: args.b;
@@ -2712,7 +2712,11 @@ x: [ x.foo.bar x.baz ]
       a :: Any;
       ...
     } -> Any; # main.nix:5:3
-  formals :: {
+  guarded :: {
+      a :: Any;
+      ...
+    } -> Any; # main.nix:4:3
+  pattern :: {
       cfg? :: Any; # main.nix:3:26
       lib :: {
         mkIf :: Any;
@@ -2728,10 +2732,6 @@ x: [ x.foo.bar x.baz ]
       }; # main.nix:3:15
       ...
     } -> [Any]; # main.nix:3:3
-  guarded :: {
-      a :: Any;
-      ...
-    } -> Any; # main.nix:4:3
   selects :: {
       a :: {
         b :: Any;
@@ -2928,7 +2928,7 @@ pins = { foo = "store/foo", bar = "store/bar" }
 #         ^^^^^^ type
   greeting = inputs.foo.lib.greeting;
 #            ^^^^^^^^^^^^^^^^^^^^^^^ type
-  # Any formal named `inputs`, as for `lib`.
+  # A pattern binding `inputs` works like `lib`.
   nested = { inputs, ... }: inputs.bar;
 #                           ^^^^^^^^^^ type
   # A known argument wins.

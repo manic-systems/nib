@@ -1,4 +1,4 @@
-//! Infer missing formals from call sites, package scopes and module
+//! Infer missing parameters from call sites, package scopes and module
 //! arguments. Keep `perSystem` arguments local to that module, including
 //! its own `_module.args`. Without evaluation, offer `pkgs` and `modulesPath`
 //! for configuration modules.
@@ -20,7 +20,7 @@ use nib_analysis::{
   types::{Type, parameter_of, reflect, type_of},
 };
 
-use super::{Input, Item, formal_item, given_names};
+use super::{Input, Item, given_names, parameter_item};
 use crate::ide;
 
 enum Module<'a> {
@@ -32,17 +32,17 @@ enum Module<'a> {
   PerSystem,
 }
 
-pub(super) fn formals(
+pub(super) fn complete(
   input: &Input<'_>,
   lambda: Lambda<'_, '_>,
   word: TextRange,
   prefix: &str,
 ) -> (Vec<Item>, bool) {
   let mut given = lambda
-    .formal_set()
+    .parameter_pattern()
     .into_iter()
-    .flat_map(nib_analysis::nixon::ast::FormalSet::formals)
-    .filter_map(nib_analysis::nixon::ast::Formal::name)
+    .flat_map(nib_analysis::nixon::ast::ParameterPattern::parameters)
+    .filter_map(nib_analysis::nixon::ast::Parameter::name)
     .filter(|name| !name.range().contains_range(word))
     .map(|name| name.text().to_owned())
     .collect::<BTreeSet<_>>();
@@ -54,7 +54,7 @@ pub(super) fn formals(
   };
   let argument = argument_type(input, lambda);
   for (name, field) in argument.fields() {
-    push(formal_item(input, name, field));
+    push(parameter_item(input, name, field));
   }
   let mut incomplete = false;
   let module = module(input, lambda);
@@ -120,7 +120,7 @@ fn module_arguments(
 }
 
 /// What an item inserted over `word` needs before and after it to keep the
-/// formals apart.
+/// parameters apart.
 fn separators(input: &Input<'_>, word: TextRange, package: bool) -> (&'static str, &'static str) {
   let text = input.parsed.text();
   let lead = if text[..word.start().as_usize()].ends_with(',') {

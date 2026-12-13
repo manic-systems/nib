@@ -11,8 +11,8 @@ use super::{
 use crate::edit::{skip_horizontal, skip_horizontal_back, span, starts_line, whole_lines};
 
 define_rule! {
-  UNUSED_FORMAL {
-    name: "unused-formal",
+  UNUSED_NAMED_PARAMETER {
+    name: "unused-named-parameter",
     summary: "Unused named parameter",
     category: DeadCode,
     origin: "deadnix",
@@ -23,12 +23,14 @@ define_rule! {
 fn check(context: &mut Context<'_>) {
   let document = context.document();
   let source = context.text();
-  for (definition, lambda) in unused_in_lambdas(context, DefinitionKind::Formal) {
+  for (definition, lambda) in unused_in_lambdas(context, DefinitionKind::NamedParameter) {
     // The alias keeps every attribute reachable.
     if lambda.at_token().is_some() || is_root_lambda(context, lambda.syntax()) {
       continue;
     }
-    let has_ellipsis = lambda.formal_set().is_some_and(FormalSet::has_ellipsis);
+    let has_ellipsis = lambda
+      .parameter_pattern()
+      .is_some_and(ParameterPattern::has_ellipsis);
     let name = definition.name.as_ref();
     // Nix always passes `self`. A closed outputs pattern must accept it.
     if !has_ellipsis
@@ -40,7 +42,7 @@ fn check(context: &mut Context<'_>) {
       continue;
     }
     let edit = node(document, definition.node())
-      .and_then(|formal| removal(context.parsed(), source, formal));
+      .and_then(|parameter| removal(context.parsed(), source, parameter));
     let diagnostic = context.report(
       definition.name_range(),
       format!("unused parameter `{name}`"),
@@ -67,17 +69,17 @@ enum Comma {
   None,
 }
 
-// Keep comments between the formal and its comma.
-fn removal(parsed: &Parsed, source: &str, formal: Node<'_, '_>) -> Option<TextEdit> {
-  let range = trimmed_range(formal);
-  let first = first_significant_token(formal)?;
-  let last = last_significant_token(formal)?;
+// Keep comments between the parameter and its comma.
+fn removal(parsed: &Parsed, source: &str, parameter: Node<'_, '_>) -> Option<TextEdit> {
+  let range = trimmed_range(parameter);
+  let first = first_significant_token(parameter)?;
+  let last = last_significant_token(parameter)?;
   let is_comma = |token: &TokenNode<'_, '_>| token.kind() == SyntaxKind::Comma;
   let before = previous_significant(first).filter(is_comma);
   let after = next_significant(last).filter(is_comma);
   let start = range.start().as_usize();
   // In the `{ a\n, b\n}` layout each line starts with the comma that
-  // belongs to its formal.
+  // belongs to its parameter.
   let leading_layout = before.is_some_and(|comma| {
     let offset = comma.range().start().as_usize();
     starts_line(source, offset) && !source[offset..start].contains('\n')

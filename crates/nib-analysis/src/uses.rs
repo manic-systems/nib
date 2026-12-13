@@ -262,7 +262,7 @@ fn path_uses(
 /// How a file's function is called at one import.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CallKind {
-  /// `callPackage ./f.nix args`, which also passes every formal its
+  /// `callPackage ./f.nix args`, which also passes every parameter its
   /// package set has.
   CallPackage,
   /// `import ./f.nix args`.
@@ -341,7 +341,7 @@ fn applied_to(node: Node<'_, '_>) -> Option<ElementId> {
   }
 }
 
-/// The key of an argument set passing a formal.
+/// The key of an argument set passing a parameter.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ArgumentKey {
   /// The trimmed range of the key's name.

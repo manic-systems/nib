@@ -22,7 +22,7 @@ define_rule! {
   }
 }
 
-// Bare names may be supplied directly by function arguments or a with.
+// Bare names may be supplied directly by function parameters or a with.
 fn library(context: &Context<'_>, node: Node<'_, '_>, module: &str, name: &str) -> bool {
   let origin = origin::of(context.db(), context.file(), node.id());
   if origin.library(module, name) {
@@ -96,7 +96,7 @@ impl<'a> Callee<'a> {
         let scope = context.scopes().scope_at(trimmed_range(node).start());
         let sibling = context.scopes().lookup(scope, "mkEnableOption");
         match &reference.resolution {
-          // Bound in the same group of bindings, such as the formals of one
+          // Bound in the same group of bindings, such as the parameters of one
           // function, so the two names travel together.
           Resolution::Definition(id)
             if sibling.is_some_and(|other| {

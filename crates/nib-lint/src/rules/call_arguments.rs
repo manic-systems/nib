@@ -43,7 +43,7 @@ fn check<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
     return;
   };
   // A curried call may be callPackage's override set, with every
-  // required formal already supplied by autoArgs.
+  // required parameter already supplied by autoArgs.
   if has_syntax_errors(context.parsed()) {
     return;
   }
@@ -89,7 +89,7 @@ fn parameter(
   }
   let lambda = nib_analysis::origin::lambda(db, file, call)?;
   let parsed = parse(db, lambda.file);
-  Lambda::cast(parsed.document().element(lambda.node)?.as_node()?)?.formal_set()?;
+  Lambda::cast(parsed.document().element(lambda.node)?.as_node()?)?.parameter_pattern()?;
   Some((parameter_type(db, lambda), None))
 }
 

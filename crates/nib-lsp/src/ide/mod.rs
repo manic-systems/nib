@@ -356,7 +356,7 @@ pub(crate) fn arguments<'a>(
   } else if let Some(function) = PackageFunction::resolve(db, file, call) {
     use crate::evaluation::SessionState;
     let (fields, pending) = match &snapshot.signatures {
-      SessionState::Ready(session) => session.formals(&function),
+      SessionState::Ready(session) => session.parameters(&function),
       SessionState::Opening => (None, true),
       SessionState::Unavailable => (None, false),
     };
@@ -373,8 +373,8 @@ pub(crate) fn arguments<'a>(
   (direct || args.builder.is_some() || args.pending).then_some((call, args))
 }
 
-/// A formal's default, including values supplied by a wrapper.
-pub(crate) fn argument_default(db: &Database, field: &Field) -> Option<String> {
+/// A parameter's default, including values supplied by a wrapper.
+pub(crate) fn parameter_default(db: &Database, field: &Field) -> Option<String> {
   let site = field.sites.first()?;
   let parsed = nib_analysis::parse(db, site.file);
   let node = parsed.document().element(site.node)?.as_node()?;
@@ -383,7 +383,7 @@ pub(crate) fn argument_default(db: &Database, field: &Field) -> Option<String> {
   {
     return Some(binding.value()?.syntax().text().trim().to_owned());
   }
-  describe::formal_default(node)
+  describe::parameter_default(node)
 }
 
 /// Returns the function a call's argument is passed to, if known: for
@@ -401,10 +401,10 @@ pub(crate) fn callee(
 }
 
 /// Resolves a key in a literal argument set to its parameter. For example,
-/// `name` in `callPackage ./x.nix { name = 1; }` refers to the formal in
+/// `name` in `callPackage ./x.nix { name = 1; }` refers to the parameter in
 /// `x.nix`.
 #[must_use]
-pub(crate) fn formal_of_key(
+pub(crate) fn parameter_for_key(
   snapshot: &crate::Snapshot,
   file: SourceFile,
   token: TokenNode<'_, '_>,
@@ -416,7 +416,7 @@ pub(crate) fn formal_of_key(
 pub(crate) struct FieldInfo {
   /// Empty if the field has no definition site.
   pub path:    PathBuf,
-  /// The first defining binding, `inherit` or formal, cut like a local
+  /// The first defining binding, `inherit` or parameter, cut like a local
   /// excerpt.
   pub excerpt: Option<String>,
   pub ty:      Option<String>,

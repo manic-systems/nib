@@ -1,4 +1,4 @@
-=== basic-formal
+=== basic-parameter
 //- default.nix
 { lib, c }: if c then { a = 1; } else { }
 //- expected.snap

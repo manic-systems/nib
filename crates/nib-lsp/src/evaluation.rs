@@ -486,7 +486,7 @@ impl Evaluations {
         }
         continue;
       };
-      session.invalidate_formals();
+      session.invalidate_parameters();
       if !affected {
         continue;
       }

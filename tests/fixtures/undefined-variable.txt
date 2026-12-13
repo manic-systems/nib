@@ -21,7 +21,7 @@ default.nix:1:17: error[undefined-variable]: undefined variable `b`
   |
 1 | { a, ... }: a + b
   |                 ^
-  = fix (unsafe): Add argument `b`
+  = fix (unsafe): Add parameter `b`
 
 -- default.nix (fixed, safe and unsafe)
 { a, b, ... }: a + b
@@ -35,7 +35,7 @@ default.nix:1:6: error[undefined-variable]: undefined variable `b`
   |
 1 | { }: b
   |      ^
-  = fix (unsafe): Add argument `b`
+  = fix (unsafe): Add parameter `b`
 
 -- default.nix (fixed, safe and unsafe)
 { b }: b
@@ -52,7 +52,7 @@ default.nix:4:9: error[undefined-variable]: undefined variable `c`
   |
 4 | a + b + c
   |         ^
-  = fix (unsafe): Add argument `c`
+  = fix (unsafe): Add parameter `c`
 
 -- default.nix (fixed, safe and unsafe)
 { a
@@ -74,7 +74,7 @@ default.nix:5:8: error[undefined-variable]: undefined variable `pkgs`
   |
 5 | lib.id pkgs
   |        ^^^^
-  = fix (unsafe): Add argument `pkgs`
+  = fix (unsafe): Add parameter `pkgs`
 
 -- default.nix (fixed, safe and unsafe)
 {
@@ -93,12 +93,12 @@ default.nix:1:12: error[undefined-variable]: undefined variable `b`
   |
 1 | { a }: [ a b b ]
   |            ^
-  = fix (unsafe): Add argument `b`
+  = fix (unsafe): Add parameter `b`
 default.nix:1:14: error[undefined-variable]: undefined variable `b`
   |
 1 | { a }: [ a b b ]
   |              ^
-  = fix (unsafe): Add argument `b`
+  = fix (unsafe): Add parameter `b`
 
 -- default.nix (fixed, safe and unsafe)
 { a, b }: [ a b b ]
@@ -112,7 +112,7 @@ default.nix:1:12: error[undefined-variable]: undefined variable `b`
   |
 1 | { a }: a + b
   |            ^
-  = fix (unsafe): Add argument `b`
+  = fix (unsafe): Add parameter `b`
 
 -- default.nix (fixed, safe and unsafe)
 { a, b }: a + b
@@ -130,12 +130,12 @@ default.nix:5:9: error[undefined-variable]: undefined variable `c`
   |
 5 | a + b + c + d
   |         ^
-  = fix (unsafe): Add argument `c`
+  = fix (unsafe): Add parameter `c`
 default.nix:5:13: error[undefined-variable]: undefined variable `d`
   |
 5 | a + b + c + d
   |             ^
-  = fix (unsafe): Add argument `d`
+  = fix (unsafe): Add parameter `d`
 
 -- default.nix (fixed, safe and unsafe)
 {
@@ -159,7 +159,7 @@ default.nix:5:9: error[undefined-variable]: undefined variable `c`
   |
 5 | a + b + c
   |         ^
-  = fix (unsafe): Add argument `c`
+  = fix (unsafe): Add parameter `c`
 
 -- default.nix (fixed, safe and unsafe)
 {
@@ -169,7 +169,7 @@ default.nix:5:9: error[undefined-variable]: undefined variable `c`
 }:
 a + b + c
 
-=== formals-and-defaults
+=== parameters-and-defaults
 //- default.nix
 { a, b ? a, ... }: a + b
 //- expected.snap
@@ -238,7 +238,7 @@ default.nix:1:58: error[undefined-variable]: undefined variable `missingSelect`
 1 | x: { ${missingKey} = x.a or missingDefault; ${"y"} = x.${missingSelect}; }
   |                                                          ^^^^^^^^^^^^^
 
-=== nib-formal-default-sees-alias
+=== nib-parameter-default-sees-alias
 //- default.nix
 args @ { a ? args.b, b ? a, ... }: a
 //- expected.snap

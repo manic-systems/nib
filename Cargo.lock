@@ -483,7 +483,7 @@ dependencies = [
 [[package]]
 name = "nixon"
 version = "0.1.0"
-source = "git+https://github.com/manic-systems/nixon?branch=nib#b293a2c49872e6f5cf323265254a8664b0899ba6"
+source = "git+https://github.com/manic-systems/nixon?branch=nib#22f5f2b773face82684eaedd22f56f493a2d037a"
 
 [[package]]
 name = "once_cell"

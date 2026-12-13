@@ -29,7 +29,7 @@ use crate::{
 pub enum Origin {
   /// A global function or a direct selection from builtins.
   Builtin(String),
-  /// A formal supplied by a caller such as callPackage, possibly selected.
+  /// A parameter supplied by a caller such as callPackage, possibly selected.
   Package(Vec<String>),
   /// A parameter of an inner lambda, with no assumed package scope.
   Parameter(Vec<String>),
@@ -187,7 +187,7 @@ fn binding<'a>(
       dotted: false,
     } => follow(id),
     SiteKind::Inherit { source: Some(id) } => Some(follow(id)?.select(name.to_owned())),
-    SiteKind::Formal { default: None } => {
+    SiteKind::NamedParameter { default: None } => {
       let root = unparenthesise(doc.root().child_nodes().next()?);
       if map.scope(definition.scope).node != root.id() {
         return Some(Origin::Parameter(vec![name.to_owned()]));

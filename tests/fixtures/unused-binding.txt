@@ -283,7 +283,7 @@ let
   d = 3;
 in d
 
-=== nib-formal-default-keeps-binding
+=== nib-parameter-default-keeps-binding
 //- default.nix
 # nib-test: eval
 let

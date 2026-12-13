@@ -84,7 +84,7 @@ default.nix:2:3: warning[list-application]: parenthesize the call to keep it in 
   (ps: [ ps.requests ]))
 ]
 
-=== formal-default-lambda
+=== parameter-default-lambda
 //- default.nix
 { f ? (x: x) }: [ f 1 ]
 //- expected.snap

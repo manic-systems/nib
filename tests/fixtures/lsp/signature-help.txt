@@ -152,7 +152,7 @@ lists.foldr (op :: a -> b -> b) (nul :: b) (list :: [a])
   | `list` with `nul` as the starting value.
   | 
 
-=== formals
+=== parameters
 //- main.nix
 let
   mkPackage =

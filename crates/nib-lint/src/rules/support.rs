@@ -76,7 +76,7 @@ pub(crate) fn unused_in_lambdas<'a>(
 }
 
 // The engine suppresses only the next line. A skipped function can
-// have unused formals farther down a multiline pattern.
+// have unused parameters farther down a multiline pattern.
 pub(crate) fn deadnix_skipped(context: &Context<'_>, node: Node<'_, '_>) -> bool {
   let source = context.text();
   let Some(first) = first_significant_token(node) else {

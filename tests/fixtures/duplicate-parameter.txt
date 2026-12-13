@@ -3,7 +3,7 @@
 a @ { a, ... }: a
 //- expected.snap
 -- default.nix
-default.nix:1:1: error[duplicate-formal]: duplicate parameter `a`
+default.nix:1:1: error[duplicate-parameter]: duplicate parameter `a`
   |
 1 | a @ { a, ... }: a
   | ^
@@ -20,7 +20,7 @@ no diagnostics
 { a, a }: a
 //- expected.snap
 -- default.nix
-default.nix:1:6: error[duplicate-formal]: duplicate parameter `a`
+default.nix:1:6: error[duplicate-parameter]: duplicate parameter `a`
   |
 1 | { a, a }: a
   |      ^
@@ -30,7 +30,7 @@ default.nix:1:6: error[duplicate-formal]: duplicate parameter `a`
 { a ? 1, a ? 2 }: a
 //- expected.snap
 -- default.nix
-default.nix:1:10: error[duplicate-formal]: duplicate parameter `a`
+default.nix:1:10: error[duplicate-parameter]: duplicate parameter `a`
   |
 1 | { a ? 1, a ? 2 }: a
   |          ^
@@ -40,7 +40,7 @@ default.nix:1:10: error[duplicate-formal]: duplicate parameter `a`
 { a, b, b, ... }: a
 //- expected.snap
 -- default.nix
-default.nix:1:9: error[duplicate-formal]: duplicate parameter `b`
+default.nix:1:9: error[duplicate-parameter]: duplicate parameter `b`
   |
 1 | { a, b, b, ... }: a
   |         ^

@@ -33,7 +33,7 @@ fn check<'a>(context: &mut Context<'a>, lambda: Lambda<'a, 'a>) {
       return;
     };
     match Expression::cast(unparenthesise(body.syntax())) {
-      Some(Expression::Lambda(inner)) if inner.simple_argument().is_some() => {
+      Some(Expression::Lambda(inner)) if inner.simple_parameter().is_some() => {
         current = inner;
       },
       _ => break unparenthesise(body.syntax()),
@@ -68,11 +68,11 @@ fn check<'a>(context: &mut Context<'a>, lambda: Lambda<'a, 'a>) {
 }
 
 fn parameter_definition(context: &Context<'_>, lambda: Lambda<'_, '_>) -> Option<DefinitionId> {
-  let name = lambda.simple_argument()?.text();
+  let name = lambda.simple_parameter()?.text();
   let id = lambda.syntax().id();
   let scopes = context.scopes();
   let definition = scopes.definition(scopes.scope(scopes.scope_of_node(id)?).get(name)?);
-  (definition.kind == DefinitionKind::LambdaArgument && definition.first_site().node == id)
+  (definition.kind == DefinitionKind::LambdaParameter && definition.first_site().node == id)
     .then_some(definition.id)
 }
 

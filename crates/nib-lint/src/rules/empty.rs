@@ -37,7 +37,7 @@ define_rule! {
 define_rule! {
   EMPTY_PATTERN {
     name: "empty-pattern",
-    summary: "Empty argument pattern",
+    summary: "Empty parameter pattern",
     category: Style,
     default: Off(Warning),
     origin: "statix W10",
@@ -137,16 +137,17 @@ fn is_empty_list(node: Node<'_, '_>) -> bool {
 }
 
 fn empty_pattern<'a>(context: &mut Context<'a>, lambda: Lambda<'a, 'a>) {
-  let Some(formals) = lambda.formal_set() else {
+  let Some(pattern) = lambda.parameter_pattern() else {
     return;
   };
-  if lambda.at_token().is_some() || formals.formals().next().is_some() || !formals.has_ellipsis() {
+  if lambda.at_token().is_some() || pattern.parameters().next().is_some() || !pattern.has_ellipsis()
+  {
     return;
   }
   if lambda.body().is_some_and(looks_like_module) {
     return;
   }
-  let pattern = formals.syntax();
+  let pattern = pattern.syntax();
   // `_` would shadow any `_` the body uses.
   let uses_underscore = context
     .scopes()

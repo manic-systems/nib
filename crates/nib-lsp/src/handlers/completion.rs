@@ -2,8 +2,8 @@
 //! context from the preceding significant token and its parent. Inspect
 //! raw text for unfinished paths such as `./` that do not lex as paths.
 
-mod formals;
 mod packages;
+mod parameters;
 mod shell;
 
 use std::{
@@ -263,7 +263,7 @@ enum Context<'doc> {
     set:  Node<'doc, 'doc>,
     path: Node<'doc, 'doc>,
   },
-  Formals {
+  Parameters {
     lambda: Lambda<'doc, 'doc>,
   },
   /// A position where any name would be new: aliases, after `...`.
@@ -355,8 +355,8 @@ fn complete(input: &Input<'_>, space: bool) -> Option<Found> {
       items
     },
     Context::Inherit { inherit } => inherited(input, inherit, range),
-    Context::Formals { lambda } => {
-      let (items, cut) = formals::formals(input, lambda, range, prefix);
+    Context::Parameters { lambda } => {
+      let (items, cut) = parameters::complete(input, lambda, range, prefix);
       incomplete = cut;
       items
     },
@@ -448,11 +448,11 @@ fn context<'a>(before: Option<TokenNode<'a, 'a>>) -> Context<'a> {
         in_let: true,
       }
     },
-    SyntaxKind::Comma if parent.kind() == SyntaxKind::FormalSet => formals_context(parent),
+    SyntaxKind::Comma if parent.kind() == SyntaxKind::ParameterPattern => parameter_context(parent),
     SyntaxKind::Comma | SyntaxKind::At | SyntaxKind::Ellipsis => Context::Nothing,
-    // A lambda's argument name, before its `:`.
+    // A parameter name before the lambda's `:`.
     SyntaxKind::Identifier
-      if parent.kind() == SyntaxKind::Formal
+      if parent.kind() == SyntaxKind::Parameter
         || (parent.kind() == SyntaxKind::Lambda
           && parent
             .token(SyntaxKind::Colon)
@@ -517,17 +517,17 @@ fn entry_context<'a>(container: Node<'a, 'a>) -> Context<'a> {
         in_let: false,
       }
     },
-    SyntaxKind::FormalSet => formals_context(container),
+    SyntaxKind::ParameterPattern => parameter_context(container),
     // `with x;`, `assert x;` and recovered syntax.
     _ => Context::Expression,
   }
 }
 
-fn formals_context<'a>(formals: Node<'a, 'a>) -> Context<'a> {
-  formals
+fn parameter_context<'a>(pattern: Node<'a, 'a>) -> Context<'a> {
+  pattern
     .parent()
     .and_then(Lambda::cast)
-    .map_or(Context::Nothing, |lambda| Context::Formals { lambda })
+    .map_or(Context::Nothing, |lambda| Context::Parameters { lambda })
 }
 
 /// Returns whether the typed `prefix` matches `label`: the first
@@ -585,17 +585,17 @@ fn lexical(input: &Input<'_>, scope: ScopeId, seen: &mut HashSet<String>) -> Vec
       let kind = match definition.kind {
         DefinitionKind::Rec => lsp::CompletionItemKind::Field,
         DefinitionKind::Let | DefinitionKind::LegacyLet => lsp::CompletionItemKind::Variable,
-        DefinitionKind::LambdaArgument | DefinitionKind::LambdaAlias | DefinitionKind::Formal => {
-          lsp::CompletionItemKind::TypeParameter
-        },
+        DefinitionKind::LambdaParameter
+        | DefinitionKind::LambdaAlias
+        | DefinitionKind::NamedParameter => lsp::CompletionItemKind::TypeParameter,
       };
       let mut detail = describe::kind_label(definition).to_owned();
       let site = definition.first_site();
       let site_node = document
         .element(site.node)
         .and_then(nib_analysis::nixon::Element::as_node);
-      if let nib_analysis::scope::SiteKind::Formal { default: Some(_) } = site.kind
-        && let Some(default) = site_node.and_then(describe::formal_default)
+      if let nib_analysis::scope::SiteKind::NamedParameter { default: Some(_) } = site.kind
+        && let Some(default) = site_node.and_then(describe::parameter_default)
       {
         detail = format!("{detail}, default `{default}`");
       }
@@ -882,7 +882,7 @@ fn binding(
     if (name == "tag" && excludes("rev")) || (name == "rev" && excludes("tag")) {
       continue;
     }
-    let mut item = formal_item(input, name, field);
+    let mut item = parameter_item(input, name, field);
     if args.package {
       item.group = u8::from(field.optional);
       if snippet && nib_analysis::syntax::is_identifier(name) {
@@ -928,13 +928,13 @@ fn binding(
   (items, pending)
 }
 
-fn formal_item(input: &Input<'_>, name: &str, field: &Field) -> Item {
-  let default = ide::argument_default(input.db, field);
+fn parameter_item(input: &Input<'_>, name: &str, field: &Field) -> Item {
+  let default = ide::parameter_default(input.db, field);
   let info = FieldInfo::of(input.db, field);
   let detail = match (default, field.optional) {
     (Some(default), _) => format!("optional, default `{default}`"),
-    (None, true) => "optional formal".to_owned(),
-    (None, false) => "formal".to_owned(),
+    (None, true) => "optional parameter".to_owned(),
+    (None, false) => "parameter".to_owned(),
   };
   let detail = info
     .short

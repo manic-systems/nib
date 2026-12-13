@@ -103,7 +103,7 @@ fn merge(
       && match &reference.resolution {
         Resolution::Definition(definition) => {
           // Only a definition nested inside an outer binding, such as a
-          // function argument there, keeps the reference out of reach.
+          // function parameter there, keeps the reference out of reach.
           let scope = scopes.definition(*definition).scope;
           !scopes
             .ancestors(scope)

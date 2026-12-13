@@ -11,7 +11,7 @@ use std::{
   thread,
 };
 
-use nib_analysis::arguments::{Formals, PackageFunction};
+use nib_analysis::arguments::{PackageFunction, Parameters};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
@@ -92,15 +92,15 @@ struct Job {
   task:    Task,
 }
 
-const FORMALS: &str = "formals";
+const PARAMETERS: &str = "parameters";
 
 #[derive(Default)]
 struct State {
   // Unlike configuration queries these don't depend on a chosen target.
-  formals: HashMap<String, (Option<Arc<Formals>>, bool)>,
-  pending: VecDeque<Job>,
-  running: Option<(String, String, Cancel)>,
-  stop:    bool,
+  parameters: HashMap<String, (Option<Arc<Parameters>>, bool)>,
+  pending:    VecDeque<Job>,
+  running:    Option<(String, String, Cancel)>,
+  stop:       bool,
 }
 
 struct Shared {
@@ -299,28 +299,28 @@ impl Session {
   /// Queues misses without reading files on the caller's thread. With 16
   /// jobs already queued, returns `(None, true)` for the caller to retry.
   #[must_use]
-  pub fn formals(&self, function: &PackageFunction) -> (Option<Arc<Formals>>, bool) {
+  pub fn parameters(&self, function: &PackageFunction) -> (Option<Arc<Parameters>>, bool) {
     let id = function.path.join(".");
-    let key = format!("{FORMALS}\n{}\n{id}", function.root.display());
+    let key = format!("{PARAMETERS}\n{}\n{id}", function.root.display());
     let mut state = lock(&self.shared.state);
-    if let Some(answer) = state.formals.get(&key) {
+    if let Some(answer) = state.parameters.get(&key) {
       return answer.clone();
     }
     if state.stop || state.pending.len() >= 16 {
       return (None, !state.stop);
     }
-    state.formals.insert(key.clone(), (None, true));
+    state.parameters.insert(key.clone(), (None, true));
     let (root, path) = (function.root.clone(), function.path.clone());
     let job = Job {
       key: key.clone(),
       depends: String::new(),
-      kind: FORMALS,
+      kind: PARAMETERS,
       id,
       task: Box::new(move |shared, run| {
-        let publish = |value: Option<Formals>, pending| {
+        let publish = |value: Option<Parameters>, pending| {
           let mut state = lock(&shared.state);
           if !run.cancel.is_cancelled()
-            && let Some(answer) = state.formals.get_mut(&key)
+            && let Some(answer) = state.parameters.get_mut(&key)
           {
             *answer = (value.map(Arc::new), pending);
           }
@@ -344,17 +344,17 @@ impl Session {
   }
 
   /// Cancels pending signature lookups and clears their in-memory results.
-  pub fn invalidate_formals(&self) {
+  pub fn invalidate_parameters(&self) {
     let mut state = lock(&self.shared.state);
     // A new request can reuse the key before the old process exits.
     // Cancel under the publication lock so its late result is discarded.
     if let Some((key, _, cancel)) = &state.running
-      && state.formals.contains_key(key)
+      && state.parameters.contains_key(key)
     {
       cancel.cancel();
     }
-    state.pending.retain(|job| job.kind != FORMALS);
-    state.formals.clear();
+    state.pending.retain(|job| job.kind != PARAMETERS);
+    state.parameters.clear();
   }
 
   /// Discards queued work and cancels the worker's current evaluation.
@@ -495,7 +495,7 @@ fn work(shared: &Shared) {
     };
     let (job, cancel) = job;
     let run = Run {
-      limits: if job.kind == FORMALS {
+      limits: if job.kind == PARAMETERS {
         shared.light
       } else {
         shared.heavy
@@ -506,7 +506,7 @@ fn work(shared: &Shared) {
     lock(&shared.state).running = None;
     // A cancelled run was superseded; the run replacing it reports.
     let cancelled = run.cancel.is_cancelled();
-    if !cancelled && job.kind != FORMALS {
+    if !cancelled && job.kind != PARAMETERS {
       let _ = shared.events.send(Event {
         kind: job.kind,
         identity: job.id,

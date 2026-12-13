@@ -27,7 +27,7 @@ syntax_rules! {
   CONFLICTING_ATTRIBUTE
     "conflicting-attribute"
     "Conflicting attribute definitions";
-  DUPLICATE_FORMAL "duplicate-formal" "Duplicate parameter";
+  DUPLICATE_PARAMETER "duplicate-parameter" "Duplicate parameter";
   DYNAMIC_ATTRIBUTE_IN_LET "dynamic-attribute-in-let" "Dynamic `let` binding";
   DYNAMIC_ATTRIBUTE_IN_INHERIT
     "dynamic-attribute-in-inherit"
@@ -90,7 +90,7 @@ const fn rule_for(kind: DiagnosticKind) -> Option<&'static str> {
   Some(match kind {
     DiagnosticKind::DuplicateAttribute => "duplicate-attribute",
     DiagnosticKind::ConflictingAttribute => "conflicting-attribute",
-    DiagnosticKind::DuplicateFormal => "duplicate-formal",
+    DiagnosticKind::DuplicateParameter => "duplicate-parameter",
     DiagnosticKind::DynamicAttributeInLet => "dynamic-attribute-in-let",
     DiagnosticKind::DynamicAttributeInInherit => "dynamic-attribute-in-inherit",
     DiagnosticKind::IntegerOverflow | DiagnosticKind::FloatOutOfRange => "number-out-of-range",
@@ -139,7 +139,7 @@ fn message(diagnostic: nixon::Diagnostic, text: &str) -> String {
     (DiagnosticKind::TrailingSlashPath, _) => {
       format!("path `{text}` ends with a slash")
     },
-    (DiagnosticKind::DuplicateFormal, _) => {
+    (DiagnosticKind::DuplicateParameter, _) => {
       format!("duplicate parameter `{text}`")
     },
     (DiagnosticKind::DuplicateAttribute, _) => {
