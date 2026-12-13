@@ -12,6 +12,7 @@ use nib_analysis::{
   Inputs,
   config::{self, Config, EvalSection},
   line_index,
+  resolve::normalise,
   types::Reflection,
   workspace,
 };
@@ -303,12 +304,13 @@ fn database(inputs: &[Input], setup: &Setup<'_>) -> (Database, Vec<nib_analysis:
   db.set_builtins(setup.builtins.names(), setup.builtins.impure_names());
   db.set_inputs(setup.names.clone());
   db.set_reflection(setup.reflection.clone());
-  let files = inputs
+  // Use the same paths as import resolution, keeping the original paths for I/O.
+  let files: Vec<_> = inputs
     .iter()
-    .map(|input| db.set_file(input.path.clone(), Arc::clone(&input.text)))
+    .map(|input| db.set_file(normalise(&input.path), Arc::clone(&input.text)))
     .collect();
   // Restrict reverse import searches to the files being checked.
-  db.set_workspace(inputs.iter().map(|input| input.path.clone()));
+  db.set_workspace(files.iter().map(|file| file.path(&db).clone()));
   (db, files)
 }
 
@@ -357,7 +359,10 @@ fn fix(
       continue;
     }
     let outcome = fix_to_fixpoint(&mut db, files[index], lint, mode);
-    db.set_file(inputs[index].path.clone(), Arc::clone(&inputs[index].text));
+    db.set_file(
+      files[index].path(&db).clone(),
+      Arc::clone(&inputs[index].text),
+    );
     if outcome.status != FixpointStatus::Converged {
       eprintln!(
         "nib: {}: partial fixes kept ({:?} after {} rounds)",

@@ -111,7 +111,11 @@ pub fn is_ignored(db: &dyn Db, root: &Path, path: &Path, is_dir: bool) -> bool {
       continue;
     }
     let rules = ignore_rules(db, db.load(&file));
-    let decision = rules.matcher.matched_path_or_any_parents(path, is_dir);
+    // The matcher strips a byte prefix, whereas Path also accepts embedded `./`.
+    let Ok(candidate) = path.strip_prefix(rules.matcher.path()) else {
+      continue;
+    };
+    let decision = rules.matcher.matched_path_or_any_parents(candidate, is_dir);
     if !decision.is_none() {
       ignored = decision.is_ignore();
     }
