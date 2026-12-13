@@ -46,3 +46,25 @@ default.nix:9:7: warning[unqualified-lib-function]: use `lib.options.mkOption`
   d = pkgs.lib.mkIf;
 }
 
+=== inherited-clean-source
+//- default.nix
+{ lib }:
+let
+  inherit (lib) cleanSource;
+in
+[ (cleanSource ./src) (cleanSource ./tests) ]
+//- expected.snap
+-- default.nix
+default.nix:3:17: warning[unqualified-lib-function]: inherit from `lib.sources`
+  |
+3 |   inherit (lib) cleanSource;
+  |                 ^^^^^^^^^^^
+  = fix (unsafe): Inherit from `lib.sources`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib }:
+let
+  inherit (lib.sources) cleanSource;
+in
+[ (cleanSource ./src) (cleanSource ./tests) ]
+
