@@ -75,7 +75,11 @@ fn describe(name: &str) -> String {
 fn impure_name<'a>(scopes: &ScopeMap, node: Node<'a, 'a>) -> Option<String> {
   if let Some(literal) = Literal::cast(node) {
     if literal.kind() == Some(SyntaxKind::SearchPath) {
-      return literal.token().map(|token| token.text().to_owned());
+      // Nix serves this one from its built-in files, without `NIX_PATH`.
+      return literal
+        .token()
+        .map(|token| token.text().to_owned())
+        .filter(|name| name != "<nix/fetchurl.nix>");
     }
     let name = global_name(scopes, node)?;
     return IMPURE
