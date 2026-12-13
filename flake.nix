@@ -29,23 +29,15 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           fenixPackages = fenix.packages.${system};
-          toolchain = fenixPackages.stable.withComponents [
-            "cargo"
-            "clippy"
-            "rust-src"
-            "rustc"
-            "rust-analyzer"
-          ];
-          inherit (fenixPackages.latest) rustfmt;
-          craneLib = ((crane.mkLib pkgs).overrideToolchain toolchain).overrideScope (
+          craneLib = (crane.mkLib pkgs).overrideScope (
             _: _: {
-              inherit rustfmt;
+              inherit (fenixPackages.stable) cargo rustc clippy;
+              inherit (fenixPackages.latest) rustfmt;
             }
           );
         in
         {
-          inherit pkgs craneLib;
-          inherit toolchain rustfmt;
+          inherit pkgs craneLib fenixPackages;
           package = pkgs.callPackage ./nix/package.nix { inherit craneLib; };
         }
       );
@@ -54,8 +46,7 @@
       packages = forEachSystem (
         system:
         let
-          inherit (perSystem.${system}) pkgs package;
-          fenixPackages = fenix.packages.${system};
+          inherit (perSystem.${system}) pkgs package fenixPackages;
           wasmToolchain = fenixPackages.combine [
             fenixPackages.stable.cargo
             fenixPackages.stable.rustc
@@ -131,7 +122,7 @@
 
       devShells = forEachSystem (system: {
         default = perSystem.${system}.pkgs.callPackage ./nix/shell.nix {
-          inherit (perSystem.${system}) package toolchain rustfmt;
+          inherit (perSystem.${system}) package fenixPackages;
         };
       });
 

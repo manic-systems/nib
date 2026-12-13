@@ -1,8 +1,7 @@
 {
   mkShell,
   package,
-  toolchain,
-  rustfmt,
+  fenixPackages,
   cargo-deny,
   taplo,
   cargo-nextest,
@@ -13,8 +12,9 @@ mkShell {
   strictDeps = true;
   inputsFrom = [ package ];
   nativeBuildInputs = [
-    rustfmt
-    toolchain
+    fenixPackages.latest.rustfmt
+    fenixPackages.stable.clippy
+    fenixPackages.stable.rust-analyzer
     cargo-deny
     taplo
     cargo-nextest
@@ -22,5 +22,5 @@ mkShell {
     sqlite
   ];
 
-  env.RUST_SRC_PATH = "${toolchain}/lib/rustlib/src/rust/library";
+  env.RUST_SRC_PATH = "${fenixPackages.stable.rust-src}/lib/rustlib/src/rust/library";
 }
