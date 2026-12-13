@@ -1,0 +1,27 @@
+[package]
+name                   = "nib"
+description.workspace  = true
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish                = false
+
+[dependencies]
+flub.workspace         = true
+misstep.workspace      = true
+nib-analysis.workspace = true
+nib-eval.workspace     = true
+nib-lint.workspace     = true
+nib-lsp.workspace      = true
+pound.workspace        = true
+serde.workspace        = true
+serde_json.workspace   = true
+
+[dev-dependencies]
+gen-lsp-types.workspace = true
+nib-test.workspace      = true
+
+[lints]
+workspace = true

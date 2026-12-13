@@ -1,0 +1,21 @@
+
+discovery:
+source: NixPath
+nix: Disabled
+inputs:
+  extra: <root>/pinned/nixpkgs
+  nixpkgs: <root>/pinned/nixpkgs
+nested:
+lookup path:
+  nixpkgs=<root>/pinned/nixpkgs
+  extra=<root>/pinned/nixpkgs
+unresolved:
+  home-manager=flake:home-manager: Remote { entry: "home-manager=flake:home-manager" }
+  locked=flake:locked: Remote { entry: "locked=flake:locked" }
+  global=flake:unknown: Remote { entry: "global=flake:unknown" }
+  branch=flake:nixpkgs/nixos-unstable: Remote { entry: "branch=flake:nixpkgs/nixos-unstable" }
+warnings:
+<nixpkgs>: <root>/pinned/nixpkgs
+<nixpkgs/default.nix>: <root>/pinned/nixpkgs/default.nix
+<extra>: <root>/pinned/nixpkgs
+<sub/flake.nix>: not found

@@ -1,0 +1,108 @@
+=== among-others
+//- default.nix
+let
+  b = 1;
+  a = a;
+in b
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[self-reference]: infinite recursion in `a`
+  |
+3 |   a = a;
+  |   ^^^^^^
+  = note: use `inherit a;` for the outer binding
+
+=== dotted-path
+//- default.nix
+# nib-test: eval
+let a.b = a; in a.b.b ? b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== function-application-lazy
+//- default.nix
+let f = x: { self = x; }; in let a = f a; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inherit
+//- default.nix
+# nib-test: eval
+let a = 1; in { inherit a; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== let-simple
+//- default.nix
+let a = a; in a
+//- expected.snap
+-- default.nix
+default.nix:1:5: warning[self-reference]: infinite recursion in `a`
+  |
+1 | let a = a; in a
+  |     ^^^^^^
+  = note: use `inherit a;` for the outer binding
+
+=== nonrec-attrset
+//- default.nix
+# nib-test: eval
+let a = 1; in { a = a; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== parenthesized
+//- default.nix
+let a = (a); in a
+//- expected.snap
+-- default.nix
+default.nix:1:5: warning[self-reference]: infinite recursion in `a`
+  |
+1 | let a = (a); in a
+  |     ^^^^^^^^
+  = note: use `inherit a;` for the outer binding
+
+=== rec-simple
+//- default.nix
+rec { a = a; }
+//- expected.snap
+-- default.nix
+default.nix:1:7: warning[self-reference]: infinite recursion in `a`
+  |
+1 | rec { a = a; }
+  |       ^^^^^^
+  = note: use `inherit a;` for the outer binding
+
+=== recursive-function
+//- default.nix
+# nib-test: eval
+let go = n: if n == 0 then 0 else go (n - 1); in go 3
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== select
+//- default.nix
+let a = a.b; in a
+//- expected.snap
+-- default.nix
+default.nix:1:5: warning[self-reference]: infinite recursion in `a`
+  |
+1 | let a = a.b; in a
+  |     ^^^^^^^^
+  = note: alias the outer `a` before selecting from it
+
+=== select-default
+//- default.nix
+let a = a.b or 1; in a
+//- expected.snap
+-- default.nix
+default.nix:1:5: warning[self-reference]: infinite recursion in `a`
+  |
+1 | let a = a.b or 1; in a
+  |     ^^^^^^^^^^^^^
+  = note: alias the outer `a` before selecting from it
+

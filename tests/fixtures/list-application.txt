@@ -1,0 +1,176 @@
+=== as-argument
+//- default.nix
+let f = x: x; in builtins.length [ f 1 ]
+//- expected.snap
+-- default.nix
+default.nix:1:36: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | let f = x: x; in builtins.length [ f 1 ]
+  |                                    ^^^
+  = fix (unsafe): Parenthesize call
+
+-- default.nix (fixed, safe and unsafe)
+let f = x: x; in builtins.length [ (f 1) ]
+
+=== bound-function-then-function
+//- default.nix
+let f = x: x; g = y: y; in [ f g 1 ]
+//- expected.snap
+-- default.nix
+default.nix:1:32: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | let f = x: x; g = y: y; in [ f g 1 ]
+  |                                ^^^
+  = fix (unsafe): Parenthesize call
+
+-- default.nix (fixed, safe and unsafe)
+let f = x: x; g = y: y; in [ (f (g 1)) ]
+
+=== chained-pairs
+//- default.nix
+let f = x: x; in [ f g (x: x) ]
+//- expected.snap
+-- default.nix
+default.nix:1:20: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | let f = x: x; in [ f g (x: x) ]
+  |                    ^^^
+  = fix (unsafe): Parenthesize call
+default.nix:1:22: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | let f = x: x; in [ f g (x: x) ]
+  |                      ^^^^^^^^
+
+-- default.nix (fixed, safe and unsafe)
+let f = x: x; in [ ((f g) (x: x)) ]
+
+=== classic-python-with-packages
+//- default.nix
+[ pkgs.python3.withPackages (ps: [ ps.requests ]) ]
+//- expected.snap
+-- default.nix
+default.nix:1:3: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | [ pkgs.python3.withPackages (ps: [ ps.requests ]) ]
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Parenthesize call
+
+-- default.nix (fixed, safe and unsafe)
+[ (pkgs.python3.withPackages (ps: [ ps.requests ])) ]
+
+=== comment-between
+//- default.nix
+[
+  pkgs.python3.withPackages
+  # the package selector
+  (ps: [ ps.requests ])
+]
+//- expected.snap
+-- default.nix
+default.nix:2:3: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+2 |   pkgs.python3.withPackages
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^
+3 |   # the package selector
+  |   ^^^^^^^^^^^^^^^^^^^^^^
+4 |   (ps: [ ps.requests ])
+  |   ^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Parenthesize call
+
+-- default.nix (fixed, safe and unsafe)
+[
+  (pkgs.python3.withPackages
+  # the package selector
+  (ps: [ ps.requests ]))
+]
+
+=== formal-default-lambda
+//- default.nix
+{ f ? (x: x) }: [ f 1 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== lambda-last
+//- default.nix
+let f = x: x; in [ 1 f ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== lambda-literal-element
+//- default.nix
+[ (x: x) 1 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== let-bound-lambda
+//- default.nix
+let f = x: x; in [ f 1 ]
+//- expected.snap
+-- default.nix
+default.nix:1:20: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | let f = x: x; in [ f 1 ]
+  |                    ^^^
+  = fix (unsafe): Parenthesize call
+
+-- default.nix (fixed, safe and unsafe)
+let f = x: x; in [ (f 1) ]
+
+=== multiple-in-one-list
+//- default.nix
+[ pkgs.a (x: x) pkgs.b (y: y) ]
+//- expected.snap
+-- default.nix
+default.nix:1:3: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | [ pkgs.a (x: x) pkgs.b (y: y) ]
+  |   ^^^^^^^^^^^^^
+  = fix (unsafe): Parenthesize call
+default.nix:1:17: warning[list-application]: parenthesize the call to keep it in one list item
+  |
+1 | [ pkgs.a (x: x) pkgs.b (y: y) ]
+  |                 ^^^^^^^^^^^^^
+  = fix (unsafe): Parenthesize call
+
+-- default.nix (fixed, safe and unsafe)
+[ (pkgs.a (x: x)) (pkgs.b (y: y)) ]
+
+=== parenthesized-application
+//- default.nix
+let f = x: x; in [ (f 1) (f 2) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== plain-values
+//- default.nix
+# nib-test: eval
+[ 1 "two" [ 3 ] { four = 4; } null ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== string-before-lambda
+//- default.nix
+[ "s" (x: x) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== two-parenthesized-lambdas
+//- default.nix
+[ (x: x) (y: y) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== unknown-names
+//- default.nix
+[ foo bar ]
+//- expected.snap
+-- default.nix
+no diagnostics
+

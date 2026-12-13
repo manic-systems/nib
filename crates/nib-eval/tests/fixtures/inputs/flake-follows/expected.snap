@@ -1,0 +1,43 @@
+flake.lock version 7:
+  self: local <root> (flake)
+    files -> files
+    flake-compat_dedupe -> flake-compat_dedupe
+    git-hooks -> git-hooks
+    gitignore_dedupe -> gitignore_dedupe
+    make-shell -> make-shell
+    nixpkgs_dedupe -> nixpkgs_dedupe
+    treefmt -> treefmt
+  files: store /nix/store/5apz09012z6a10zfxjqfgd2kwbq76xdi-source (flake)
+  flake-compat_dedupe: store /nix/store/b0my5vy8pzfzjqrr3g58j0w6md9jf3ch-source (flake)
+  git-hooks: store /nix/store/ma0g75h5nxbxzc6dzjzph12qz8g9qqfb-source (flake)
+    flake-compat -> flake-compat_dedupe
+    gitignore -> gitignore_dedupe
+    nixpkgs -> nixpkgs_dedupe
+  gitignore_dedupe: store /nix/store/g5v3sgqy6a0fsmas7mnapc196flrplix-source (flake)
+    nixpkgs -> nixpkgs_dedupe
+  make-shell: store /nix/store/bv9qz2vw6amni2wgcrfhv8ixrvyw4g0w-source (flake)
+    flake-compat -> flake-compat_dedupe
+  nixpkgs_dedupe: store /nix/store/1sdxl91z4didx5kp75b1ig0r2iqhmkbi-source (flake)
+  treefmt: store /nix/store/igs2byc10mdjvra2847ril0f1w44b6vz-source (flake)
+    nixpkgs -> nixpkgs_dedupe
+
+discovery:
+source: Flake
+nix: Disabled
+inputs:
+  self: <root>
+nested:
+lookup path:
+unresolved:
+  files: NotFetched { store_path: "<store>/ivjbsjwh2qpckplf3ac6ly3lj9wa3s7c-source" }
+  flake-compat_dedupe: NotFetched { store_path: "<store>/jck2vywm74cvl98jd7kvc1367iyrkd85-source" }
+  git-hooks: NotFetched { store_path: "<store>/x8ji2cgvlwyznvr0821jpwknrwayr189-source" }
+  gitignore_dedupe: NotFetched { store_path: "<store>/788mf1qxh3yd7095iqlr6z4sdn8i6lfm-source" }
+  make-shell: NotFetched { store_path: "<store>/xbxvdkljlj0avr338mgrkdgykg89vm55-source" }
+  nixpkgs_dedupe: NotFetched { store_path: "<store>/cg42wsklcv761zr1csyyakqdlyqxa1y8-source" }
+  treefmt: NotFetched { store_path: "<store>/g9asij9dp30lxd570086d6d48dwy2wc7-source" }
+warnings:
+<nixpkgs>: not found
+<nixpkgs/default.nix>: not found
+<extra>: not found
+<sub/flake.nix>: not found

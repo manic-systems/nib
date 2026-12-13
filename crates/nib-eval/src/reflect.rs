@@ -1,0 +1,737 @@
+//! Configuration data shared by the editor and `nib check --eval`.
+//!
+//! [`Evaluation`] derives types lazily from available answers. A missing
+//! name in stale data is inconclusive. Diagnostics without a workspace
+//! position fall back to files named in the message or the entry file.
+
+use std::{
+  collections::{BTreeMap, HashMap},
+  path::{Path, PathBuf},
+  sync::{Arc, Mutex, mpsc},
+};
+
+use nib_analysis::{
+  config::EvalSection,
+  types::{Field, Lazy, ModuleArguments, Name, Problem, Reflection, Root, Severity, Type},
+};
+
+use crate::{
+  Cache,
+  Cancel,
+  Discovery,
+  EvalError,
+  EvalFailure,
+  Limits,
+  NixCli,
+  lock,
+  query::{
+    ConfigurationsQuery,
+    DiagnosticsQuery,
+    ModuleArgumentsQuery,
+    ModuleGraphQuery,
+    OptionTreeQuery,
+    PackageNamesQuery,
+    diagnostics::{Check, Diagnostics, mentioned},
+    graph::ModuleGraph,
+    options::{OptionInfo, Status, TypeShape, is_placeholder},
+  },
+  session::{Cached, Event, Query, Session},
+  target::{Target, host_name},
+  workspace::{Workspace, WorkspaceKind},
+};
+
+/// Opens a workspace session and returns its event receiver.
+///
+/// Plain workspaces use the discovered lookup path.
+///
+/// # Errors
+///
+/// Fails if the configured binary cannot be resolved.
+///
+/// # Panics
+///
+/// Panics if the session worker cannot start.
+pub fn open(
+  root: &Path,
+  section: &EvalSection,
+  inputs: Option<&Discovery>,
+  cache: Option<Cache>,
+) -> Result<(Session, mpsc::Receiver<Event>), EvalError> {
+  let light = Limits::from_config(section);
+  let backend = NixCli::new(&section.binary, light)?;
+  let workspace = Workspace::open(
+    root,
+    section,
+    inputs.map_or(&[], |d| d.lookup_path.as_slice()),
+    inputs.and_then(|d| d.flake.as_ref()),
+  );
+  Ok(Session::new(
+    backend,
+    workspace,
+    cache,
+    light,
+    Limits::heavy(section),
+  ))
+}
+
+/// Selects a configuration using [`crate::target::choose`].
+///
+/// Returns `None` when nothing matches.
+///
+/// # Errors
+///
+/// Fails if listing configurations fails or is cancelled.
+pub fn target(
+  session: &Session,
+  section: &EvalSection,
+  cancel: &Cancel,
+) -> Result<Option<Target>, EvalError> {
+  let query = ConfigurationsQuery {
+    configured: section.configuration.clone(),
+    host:       host_name(),
+    user:       std::env::var("USER").ok(),
+  };
+  let found = session.run(query, cancel)?;
+  Ok(
+    found
+      .chosen()
+      .cloned()
+      .map(|configuration| Target::new(session.workspace(), configuration)),
+  )
+}
+
+struct Feed {
+  kind:    &'static str,
+  what:    &'static str,
+  rebuild: bool,
+  cached:  fn(&Session, &Target, &mut Answers),
+  refresh: fn(&Session, &Target),
+  run:     fn(&Session, &Target, &Cancel, &mut Answers) -> Result<(), String>,
+}
+
+// Declaration order is refresh order. Queue cheap queries first.
+macro_rules! answers {
+  ($(
+    $(#[$doc:meta])*
+    $field:ident: $query:ty = $make:expr, $what:literal, rebuild = $rebuild:literal;
+  )*) => {
+    /// The answers about one configuration, each fresh or stale, or missing.
+    #[derive(Clone, Debug, Default)]
+    pub struct Answers {
+      $($(#[$doc])* pub $field: Option<Cached<<$query as Query>::Output>>,)*
+    }
+
+    const FEEDS: &[Feed] = &[$(Feed {
+      kind:    <$query as Query>::KIND,
+      what:    $what,
+      rebuild: $rebuild,
+      cached:  |session, target, answers| {
+        answers.$field = session.cached(&$make(session, target));
+      },
+      refresh: |session, target| session.refresh($make(session, target)),
+      run:     |session, target, cancel, answers| {
+        let value = session
+          .run($make(session, target), cancel)
+          .map_err(|error| crate::error_chain(&error))?;
+        answers.$field = Some(Cached { value, fresh: true });
+        Ok(())
+      },
+    },)*];
+  };
+}
+
+answers! {
+  graph: ModuleGraphQuery = |_: &Session, target: &Target| {
+    ModuleGraphQuery { target: target.clone() }
+  }, "the module graph", rebuild = false;
+  packages: PackageNamesQuery = |_: &Session, target: &Target| {
+    PackageNamesQuery { target: target.clone() }
+  }, "the package names", rebuild = false;
+  options: OptionTreeQuery = tree_query, "the option tree", rebuild = false;
+  /// The names passed to modules.
+  arguments: ModuleArgumentsQuery = |_: &Session, target: &Target| {
+    ModuleArgumentsQuery { target: target.clone() }
+  }, "the module arguments", rebuild = false;
+  /// What a rebuild reports.
+  diagnostics: DiagnosticsQuery = |_: &Session, target: &Target| {
+    DiagnosticsQuery { target: target.clone() }
+  }, "the rebuild", rebuild = true;
+}
+
+impl Answers {
+  /// Marks a missing graph unavailable so analysis can recognise modules by
+  /// shape.
+  ///
+  /// Preserves an existing graph, even if stale.
+  pub fn graph_failed(&mut self) {
+    if self.graph.is_none() {
+      self.graph = Some(Cached {
+        value: Arc::new(ModuleGraph::Unavailable),
+        fresh: false,
+      });
+    }
+  }
+}
+
+/// Whether a refresh of this query kind can change [`Answers`].
+#[must_use]
+pub fn feeds(kind: &str) -> bool {
+  FEEDS.iter().any(|feed| feed.kind == kind)
+}
+
+fn tree_query(session: &Session, target: &Target) -> OptionTreeQuery {
+  let mut query = OptionTreeQuery {
+    target:   target.clone(),
+    excluded: Vec::new(),
+  };
+  // The exclusions of the last tree spare the retries they cost.
+  if let Some(stale) = session.cached(&query) {
+    query.excluded.clone_from(&stale.value.excluded);
+  }
+  query
+}
+
+/// Returns the answers stored for `target`, without evaluating.
+#[must_use]
+pub fn cached(session: &Session, target: &Target) -> Answers {
+  let mut answers = Answers::default();
+  for feed in FEEDS {
+    (feed.cached)(session, target, &mut answers);
+  }
+  answers
+}
+
+/// Queues stale or missing answers, including diagnostics only for `rebuild`.
+pub fn refresh(session: &Session, target: &Target, rebuild: bool) {
+  for feed in FEEDS.iter().filter(|feed| rebuild || !feed.rebuild) {
+    (feed.refresh)(session, target);
+  }
+}
+
+/// Collects answers other than rebuild diagnostics and reports each failure.
+#[must_use]
+pub fn run(session: &Session, target: &Target, cancel: &Cancel) -> (Answers, Vec<String>) {
+  let mut answers = Answers::default();
+  let mut errors = Vec::new();
+  for feed in FEEDS.iter().filter(|feed| !feed.rebuild) {
+    if let Err(message) = (feed.run)(session, target, cancel, &mut answers) {
+      errors.push(format!("{}: {message}", feed.what));
+    }
+  }
+  // Only a failure leaves the graph out.
+  answers.graph_failed();
+  (answers, errors)
+}
+
+#[derive(Debug, Default)]
+struct Node {
+  // Index into the option tree.
+  option:   Option<usize>,
+  children: BTreeMap<String, Self>,
+}
+
+impl Node {
+  fn child(&self, segment: &str) -> Option<&Self> {
+    self
+      .children
+      .get(segment)
+      .or_else(|| self.placeholder().map(|(_, child)| child))
+  }
+
+  fn placeholder(&self) -> Option<(&String, &Self)> {
+    self.children.iter().find(|(name, _)| is_placeholder(name))
+  }
+
+  fn names(&self) -> impl Iterator<Item = &String> {
+    self.children.keys().filter(|name| !is_placeholder(name))
+  }
+}
+
+enum Step<'a> {
+  Node(&'a Node),
+  // The remaining path is inside a value whose attributes are unchecked.
+  Unchecked,
+  Missing,
+}
+
+#[derive(Default)]
+struct Index<T> {
+  data:  T,
+  types: Mutex<HashMap<Vec<String>, Option<Type>>>,
+}
+
+// A refresh can change freshness independently of the actual data.
+fn unchanged<T: PartialEq>(old: Option<&Cached<T>>, new: Option<&Cached<T>>) -> bool {
+  match (old, new) {
+    (Some(a), Some(b)) => Arc::ptr_eq(&a.value, &b.value) || a.value == b.value,
+    (None, None) => true,
+    _ => false,
+  }
+}
+
+/// The reflection of one evaluated configuration.
+#[derive(Clone, Default)]
+pub struct Evaluation {
+  answers:  Answers,
+  options:  Arc<Index<Node>>,
+  problems: Arc<HashMap<PathBuf, Vec<Problem>>>,
+  packages: Arc<Index<Option<Arc<[String]>>>>,
+}
+
+impl Evaluation {
+  /// Builds a reflection from partial answers, using `entry` for unplaced
+  /// reports.
+  #[must_use]
+  pub fn new(answers: Answers, root: &Path, entry: &Path) -> Self {
+    let mut evaluation = Self::default();
+    evaluation.update(answers, root, entry);
+    evaluation
+  }
+
+  /// Refreshes the same workspace and entry, retaining indexes and types
+  /// for answers that did not change.
+  pub fn update(&mut self, answers: Answers, root: &Path, entry: &Path) {
+    if !unchanged(self.answers.options.as_ref(), answers.options.as_ref()) {
+      let mut index = Index::<Node>::default();
+      if let Some(tree) = &answers.options {
+        for (i, option) in tree.value.options.iter().enumerate() {
+          let mut node = &mut index.data;
+          for segment in &option.path {
+            node = node.children.entry(segment.clone()).or_default();
+          }
+          node.option = Some(i);
+        }
+      }
+      self.options = Arc::new(index);
+    }
+    if !unchanged(
+      self.answers.diagnostics.as_ref(),
+      answers.diagnostics.as_ref(),
+    ) {
+      self.problems = Arc::new(
+        answers
+          .diagnostics
+          .as_ref()
+          .map_or_else(HashMap::new, |diagnostics| {
+            place(&diagnostics.value, root, entry)
+          }),
+      );
+    }
+    if !unchanged(self.answers.packages.as_ref(), answers.packages.as_ref()) {
+      let names = answers.packages.as_ref().map(|packages| {
+        packages
+          .value
+          .names
+          .iter()
+          .map(|package| package.name.clone())
+          .collect()
+      });
+      self.packages = Arc::new(Index {
+        data: names,
+        ..Index::default()
+      });
+    }
+    self.answers = answers;
+  }
+
+  /// Returns the answers it was built from.
+  #[must_use]
+  pub const fn answers(&self) -> &Answers {
+    &self.answers
+  }
+
+  /// Returns the option at `path` of the tree, placeholders matching any
+  /// name.
+  #[must_use]
+  pub fn option(&self, path: &[String]) -> Option<&OptionInfo> {
+    match self.find(path) {
+      Step::Node(node) => self.info(node.option?),
+      Step::Unchecked | Step::Missing => None,
+    }
+  }
+
+  fn info(&self, index: usize) -> Option<&OptionInfo> {
+    self.answers.options.as_ref()?.value.options.get(index)
+  }
+
+  fn find(&self, path: &[String]) -> Step<'_> {
+    let mut node = &self.options.data;
+    let mut open = false;
+    for segment in path {
+      if let Some(info) = node.option.and_then(|index| self.info(index)) {
+        if node.children.is_empty()
+          || info.truncated
+          || info.incomplete
+          || info.status != Status::Current
+        {
+          return Step::Unchecked;
+        }
+        open = freeform(&info.shape);
+      }
+      match node.child(segment) {
+        Some(child) => node = child,
+        None if open => return Step::Unchecked,
+        None => return Step::Missing,
+      }
+    }
+    Step::Node(node)
+  }
+
+  fn config_type(&self, path: &[String]) -> Option<Type> {
+    let Step::Node(node) = self.find(path) else {
+      return None;
+    };
+    let Some(info) = node.option.and_then(|index| self.info(index)) else {
+      return Some(self.set_type(path, node));
+    };
+    Some(self.value_type(path, node, &info.shape))
+  }
+
+  fn set_type(&self, path: &[String], node: &Node) -> Type {
+    let fields = node.names().map(|name| {
+      let child = node.children.get(name);
+      let mut field = Field::of(Lazy::Reflect(
+        Root::Config,
+        path.iter().chain([name]).cloned().collect(),
+      ));
+      field.doc = child
+        .and_then(|child| self.info(child.option?))
+        .map(|info| nib_analysis::types::Doc::Text(option_doc(info).into()));
+      (name.clone(), field)
+    });
+    // Open, so that a stale tree never makes a set look closed.
+    Type::attrs(fields, true)
+  }
+
+  fn value_type(&self, path: &[String], node: &Node, shape: &TypeShape) -> Type {
+    // The values of a list or set are described below its placeholder,
+    // nested again for a list or set of them.
+    let element_type = |element: &TypeShape| {
+      node.placeholder().map_or_else(
+        || self.value_type(path, node, element),
+        |(placeholder, child)| {
+          let mut inner = path.to_vec();
+          inner.push(placeholder.clone());
+          self.value_type(&inner, child, element)
+        },
+      )
+    };
+    match shape {
+      TypeShape::Bool => Type::Bool,
+      TypeShape::Int => Type::Int,
+      TypeShape::Float => Type::number(),
+      TypeShape::String => Type::String,
+      TypeShape::Path => Type::union([Type::Path, Type::String]),
+      TypeShape::Package => Type::any_attrs(),
+      TypeShape::Enum { values } => {
+        Type::union(values.iter().map(|value| {
+          match value {
+            serde_json::Value::String(_) => Type::String,
+            serde_json::Value::Bool(_) => Type::Bool,
+            serde_json::Value::Number(number) if number.is_f64() => Type::Float,
+            serde_json::Value::Number(_) => Type::Int,
+            serde_json::Value::Null => Type::Null,
+            _ => Type::Unknown,
+          }
+        }))
+      },
+      TypeShape::ListOf { element } => Type::List(Arc::new(element_type(element))),
+      TypeShape::AttrsOf { element } => {
+        Type::Attrs(Arc::new(nib_analysis::types::Attrs {
+          fields: BTreeMap::new(),
+          rest:   nib_analysis::types::Rest::Values(element_type(element)),
+        }))
+      },
+      TypeShape::NullOr { element } => {
+        Type::union([Type::Null, self.value_type(path, node, element)])
+      },
+      TypeShape::Either { alternatives } => {
+        Type::union(
+          alternatives
+            .iter()
+            .map(|alternative| self.value_type(path, node, alternative)),
+        )
+      },
+      TypeShape::Submodule { .. } => self.set_type(path, node),
+      TypeShape::Function | TypeShape::Anything | TypeShape::Unknown { .. } => Type::Unknown,
+    }
+  }
+
+  fn packages_type(&self, path: &[String]) -> Option<Type> {
+    let names = self.packages.data.as_ref()?;
+    match path {
+      [] => {
+        Some(Type::attrs(
+          names.iter().map(|name| {
+            let lazy = Lazy::Reflect(Root::Packages, Arc::from([name.clone()]));
+            (name.clone(), Field::of(lazy))
+          }),
+          true,
+        ))
+      },
+      [name] => self.package(name).is_some().then(Type::any_attrs),
+      _ => None,
+    }
+  }
+
+  fn package(&self, name: &str) -> Option<&crate::query::packages::PackageName> {
+    let packages = &self.answers.packages.as_ref()?.value.names;
+    let index = packages
+      .binary_search_by(|package| package.name.as_str().cmp(name))
+      .ok()?;
+    packages.get(index)
+  }
+}
+
+impl Reflection for Evaluation {
+  fn reflect(&self, root: Root, path: &[String]) -> Option<Type> {
+    let types = match root {
+      Root::Config => &self.options.types,
+      Root::Packages => &self.packages.types,
+    };
+    if let Some(known) = lock(types).get(path) {
+      return known.clone();
+    }
+    let ty = match root {
+      Root::Config => self.config_type(path),
+      Root::Packages => self.packages_type(path),
+    };
+    lock(types).insert(path.to_vec(), ty.clone());
+    ty
+  }
+
+  fn name(&self, root: Root, path: &[String]) -> Option<Name> {
+    match root {
+      Root::Config => {
+        let tree = self.answers.options.as_ref()?;
+        match self.find(path) {
+          Step::Node(node) => {
+            let Some(info) = node.option.and_then(|index| self.info(index)) else {
+              return Some(Name::Namespace);
+            };
+            Some(match &info.status {
+              Status::Current => {
+                Name::Option {
+                  renamed_to: None,
+                  removed:    None,
+                }
+              },
+              Status::Renamed { to } => {
+                Name::Option {
+                  renamed_to: Some(to.clone()),
+                  removed:    None,
+                }
+              },
+              Status::Removed { message } => {
+                Name::Option {
+                  renamed_to: None,
+                  removed:    Some(message.clone()),
+                }
+              },
+            })
+          },
+          Step::Unchecked => Some(Name::Unchecked),
+          Step::Missing => tree.fresh.then_some(Name::Missing),
+        }
+      },
+      Root::Packages => {
+        let packages = self.answers.packages.as_ref()?;
+        match path {
+          [] => Some(Name::Namespace),
+          [name] => {
+            self.package(name).map_or_else(
+              || packages.fresh.then_some(Name::Missing),
+              |package| {
+                Some(Name::Package {
+                  alias:    package.alias == Some(true),
+                  alias_of: if packages.fresh {
+                    package.alias_of.clone()
+                  } else {
+                    None
+                  },
+                })
+              },
+            )
+          },
+          _ => Some(Name::Unchecked),
+        }
+      },
+    }
+  }
+
+  fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
+    match root {
+      Root::Config => {
+        match self.find(path) {
+          Step::Node(node) => Some(node.names().cloned().collect()),
+          Step::Unchecked | Step::Missing => None,
+        }
+      },
+      Root::Packages => path.is_empty().then(|| self.packages.data.clone())?,
+    }
+  }
+
+  fn in_module_graph(&self, file: &Path) -> Option<bool> {
+    match self.answers.graph.as_ref().map(|graph| &*graph.value) {
+      // The graph not yet evaluated makes no file a module.
+      None => Some(false),
+      Some(graph @ ModuleGraph::Available { .. }) => {
+        Some(same_file(file, |file| graph.contains(file).then_some(())).is_some())
+      },
+      Some(ModuleGraph::Unavailable) => None,
+    }
+  }
+
+  fn module_arguments(&self, _file: &Path) -> Option<ModuleArguments> {
+    let arguments = &self.answers.arguments.as_ref()?.value;
+    Some(ModuleArguments {
+      args:    arguments.args.iter().cloned().collect(),
+      special: arguments.special.iter().cloned().collect(),
+    })
+  }
+
+  fn problems(&self, file: &Path) -> Vec<Problem> {
+    same_file(file, |file| self.problems.get(file).cloned()).unwrap_or_default()
+  }
+}
+
+// Editors may open a symlink while Nix reports the canonical path.
+fn same_file<T>(file: &Path, find: impl Fn(&Path) -> Option<T>) -> Option<T> {
+  find(file).or_else(|| find(&file.canonicalize().ok()?))
+}
+
+fn freeform(shape: &TypeShape) -> bool {
+  match shape {
+    TypeShape::Submodule { freeform } => freeform.is_some(),
+    TypeShape::AttrsOf { element }
+    | TypeShape::ListOf { element }
+    | TypeShape::NullOr { element } => freeform(element),
+    TypeShape::Either { alternatives } => alternatives.iter().any(freeform),
+    _ => false,
+  }
+}
+
+/// Describes an option in Markdown.
+#[must_use]
+pub fn option_doc(info: &OptionInfo) -> String {
+  let mut parts = vec![format!("option `{}`", info.name())];
+  if let Some(type_name) = &info.type_name {
+    parts.push(format!("option type: {type_name}"));
+  }
+  match &info.status {
+    Status::Current => {},
+    Status::Renamed { to } => parts.push(format!("renamed to `{to}`")),
+    Status::Removed { message } => parts.push(format!("removed: {message}")),
+  }
+  if let Some(description) = &info.description {
+    parts.push(description.trim().to_owned());
+  }
+  if let Some(default) = &info.default {
+    parts.push(format!("default: `{default}`"));
+  }
+  if let Some(example) = &info.example {
+    parts.push(format!("example: `{example}`"));
+  }
+  for declaration in &info.declarations {
+    let file = declaration.file.display();
+    parts.push(declaration.line.map_or_else(
+      || format!("declared in `{file}`"),
+      |line| format!("declared in `{file}:{line}`"),
+    ));
+  }
+  parts.join("\n\n")
+}
+
+/// Returns the fallback diagnostic location, `flake.nix` or the configured
+/// file.
+#[must_use]
+pub fn entry_file(workspace: &Workspace, target: &Target) -> PathBuf {
+  match &workspace.kind {
+    WorkspaceKind::Flake(_) => workspace.root.join("flake.nix"),
+    WorkspaceKind::Plain => {
+      let file = workspace.root.join(&target.configuration.name);
+      if file.is_file() {
+        file
+      } else {
+        workspace.root.join("default.nix")
+      }
+    },
+  }
+}
+
+fn place(diagnostics: &Diagnostics, root: &Path, entry: &Path) -> HashMap<PathBuf, Vec<Problem>> {
+  let mut placed: HashMap<PathBuf, Vec<Problem>> = HashMap::new();
+  let mut add = |files: Vec<PathBuf>, problem: Problem| {
+    let files = if files.is_empty() {
+      vec![entry.to_owned()]
+    } else {
+      files
+    };
+    for file in files {
+      placed.entry(file).or_default().push(problem.clone());
+    }
+  };
+  for failure in diagnostics.failures() {
+    let (files, position) = failure_place(failure, root);
+    // A syntax error in the workspace is the `syntax` rule's, which reads
+    // the text as it is now rather than as it was saved.
+    if position.is_some() && failure.message.starts_with("syntax error") {
+      continue;
+    }
+    let source = position.and_then(|_| diagnostics.sources.get(files.first()?).copied());
+    add(files, Problem {
+      severity: Severity::Error,
+      message: failure.message.clone(),
+      position,
+      source,
+    });
+  }
+  let checks = diagnostics
+    .assertions
+    .iter()
+    .map(|check| (check, Severity::Error))
+    .chain(
+      diagnostics
+        .warnings
+        .iter()
+        .map(|check| (check, Severity::Warning)),
+    );
+  for (check, severity) in checks {
+    add(check_files(check, root), Problem {
+      severity,
+      message: check.message.trim().to_owned(),
+      position: None,
+      source: None,
+    });
+  }
+  placed
+}
+
+// Prefer the innermost workspace position over files named in the message.
+fn failure_place(failure: &EvalFailure, root: &Path) -> (Vec<PathBuf>, Option<(u32, u32)>) {
+  let inside = failure
+    .position
+    .iter()
+    .chain(
+      failure
+        .trace
+        .iter()
+        .filter_map(|frame| frame.position.as_ref()),
+    )
+    .find(|position| position.file.starts_with(root));
+  if let Some(position) = inside {
+    return (
+      vec![position.file.clone()],
+      Some((position.line, position.column)),
+    );
+  }
+  (mentioned(&failure.message, root), None)
+}
+
+// A defining module in the workspace takes priority over mentioned files.
+fn check_files(check: &Check, root: &Path) -> Vec<PathBuf> {
+  match &check.file {
+    Some(file) if file.starts_with(root) => vec![file.clone()],
+    _ => check.mentioned.clone(),
+  }
+}

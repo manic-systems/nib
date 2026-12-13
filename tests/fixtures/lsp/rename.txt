@@ -1,0 +1,657 @@
+=== attribute-key
+//- main.nix
+let
+  set = { key = 1; inherit (builtins) map; };
+#         ^ prepare-rename
+#                                     ^ prepare-rename
+#                  ^ prepare-rename
+in
+  set.key
+#     ^ rename other
+#  ^ prepare-rename
+#    ^ prepare-rename
+//- expected.snap
+-- main.nix:2:11-2:12 prepare-rename
+2:11-2:14 placeholder "key"
+  2 |   set = { key = 1; inherit (builtins) map; };
+    |           ^^^
+
+-- main.nix:2:39-2:40 prepare-rename
+2:39-2:42 placeholder "map"
+  2 |   set = { key = 1; inherit (builtins) map; };
+    |                                       ^^^
+
+-- main.nix:2:20-2:21 prepare-rename
+cannot rename here
+
+-- main.nix:7:7-7:8 rename other
+2 edits:
+  let
+    set = { other = 1; inherit (builtins) map; };
+  in
+    set.other
+
+-- main.nix:7:4-7:5 prepare-rename
+7:3-7:6 placeholder "set"
+  7 |   set.key
+    |   ^^^
+
+-- main.nix:7:6-7:7 prepare-rename
+7:3-7:6 placeholder "set"
+  7 |   set.key
+    |   ^^^
+
+=== blocked-by-unknown-use
+//- lib.nix
+{ greet = "hi"; }
+# ^ rename welcome
+//- main.nix
+let
+  lib = import ./lib.nix;
+  show = set: set.greet;
+in
+show lib
+//- expected.snap
+-- lib.nix:1:3-1:4 rename welcome
+error -32803: cannot resolve a possible reference to `greet` at main.nix:3
+
+=== call-package
+//- hello.nix
+{ stdenv, greeting ? "hello" }:
+#           ^ rename salutation
+#  ^ rename compiler
+stdenv.mkDerivation { name = greeting; }
+//- main.nix
+{ callPackage }:
+{
+  hello = callPackage ./hello.nix { greeting = "hi"; };
+#                                    ^ rename welcome
+  plain = import ./hello.nix { stdenv = null; inherit greeting; };
+  greeting = "hey";
+}
+//- expected.snap
+-- hello.nix:1:13-1:14 rename salutation
+2 edits:
+  { stdenv, salutation ? "hello" }:
+  stdenv.mkDerivation { name = salutation; }
+main.nix: 2 edits:
+  { callPackage }:
+  {
+    hello = callPackage ./hello.nix { salutation = "hi"; };
+    plain = import ./hello.nix { stdenv = null; salutation = greeting; };
+    greeting = "hey";
+  }
+
+-- hello.nix:1:4-1:5 rename compiler
+error -32803: `callPackage` supplies `stdenv` automatically at main.nix:3
+
+-- main.nix:3:38-3:39 rename welcome
+2 edits:
+  { callPackage }:
+  {
+    hello = callPackage ./hello.nix { welcome = "hi"; };
+    plain = import ./hello.nix { stdenv = null; welcome = greeting; };
+    greeting = "hey";
+  }
+hello.nix: 2 edits:
+  { stdenv, welcome ? "hello" }:
+  stdenv.mkDerivation { name = welcome; }
+
+=== capture-inner
+//- main.nix
+let
+  x = 1;
+# ^ rename y
+in
+  let y = 2; in x
+//- expected.snap
+-- main.nix:2:3-2:4 rename y
+error -32803: `x` on line 5 would resolve to `y` on line 5
+
+=== capture-outer
+//- main.nix
+let
+  y = 1;
+in
+  [
+    (let x = 2; in x + y)
+#        ^ rename y
+    (let x = 2; in x + builtins.length [ ])
+#        ^ rename builtins
+    (with { w = 1; }; let x = 2; in x + w)
+#                         ^ rename w
+    (let x = 2; in x + undefined)
+#        ^ rename undefined
+    (let x = 2; in let y = 3; in y + x)
+#        ^ rename y
+  ]
+//- expected.snap
+-- main.nix:5:10-5:11 rename y
+error -32803: renaming would capture `y` on line 5 (currently the outer binding)
+
+-- main.nix:7:10-7:11 rename builtins
+error -32803: renaming would capture `builtins` on line 7 (currently the builtin)
+
+-- main.nix:9:27-9:28 rename w
+error -32803: renaming would capture `w` on line 9 (currently a `with` attribute)
+
+-- main.nix:11:10-11:11 rename undefined
+error -32803: renaming would capture `undefined` on line 11 (currently an undefined name)
+
+-- main.nix:13:10-13:11 rename y
+error -32803: `x` on line 13 would resolve to `y` on line 13
+
+=== cross-file
+//- lib.nix
+{
+  greet = name: "hi ${name}";
+# ^ rename welcome
+# ^ prepare-rename
+  version = "1.0";
+# ^ rename "release name"
+}
+//- main.nix
+let
+  lib = import ./lib.nix;
+  inherit (import ./lib.nix) version;
+  tools = import ./pkgs { };
+in
+{
+  a = lib.greet "x";
+  b = (import ./lib.nix).greet;
+  c = lib ? greet;
+  d = "→ ünï ${lib.greet "ö"}";
+  e = tools.tool;
+#           ^ rename gadget
+  f = version;
+  g = lib.version;
+#          ^ rename greet
+}
+//- pkgs/default.nix
+{ }:
+{
+  tool = (import ../lib.nix).greet;
+}
+//- expected.snap
+-- lib.nix:2:3-2:4 rename welcome
+1 edits:
+  {
+    welcome = name: "hi ${name}";
+    version = "1.0";
+  }
+main.nix: 4 edits:
+  let
+    lib = import ./lib.nix;
+    inherit (import ./lib.nix) version;
+    tools = import ./pkgs { };
+  in
+  {
+    a = lib.welcome "x";
+    b = (import ./lib.nix).welcome;
+    c = lib ? welcome;
+    d = "→ ünï ${lib.welcome "ö"}";
+    e = tools.tool;
+    f = version;
+    g = lib.version;
+  }
+pkgs/default.nix: 1 edits:
+  { }:
+  {
+    tool = (import ../lib.nix).welcome;
+  }
+
+-- lib.nix:2:3-2:4 prepare-rename
+2:3-2:8 placeholder "greet"
+  2 |   greet = name: "hi ${name}";
+    |   ^^^^^
+
+-- lib.nix:5:3-5:4 rename "release name"
+1 edits:
+  {
+    greet = name: "hi ${name}";
+    "release name" = "1.0";
+  }
+main.nix: 2 edits:
+  let
+    lib = import ./lib.nix;
+    version = (import ./lib.nix)."release name";
+    tools = import ./pkgs { };
+  in
+  {
+    a = lib.greet "x";
+    b = (import ./lib.nix).greet;
+    c = lib ? greet;
+    d = "→ ünï ${lib.greet "ö"}";
+    e = tools.tool;
+    f = version;
+    g = lib."release name";
+  }
+
+-- main.nix:11:13-11:14 rename gadget
+1 edits:
+  let
+    lib = import ./lib.nix;
+    inherit (import ./lib.nix) version;
+    tools = import ./pkgs { };
+  in
+  {
+    a = lib.greet "x";
+    b = (import ./lib.nix).greet;
+    c = lib ? greet;
+    d = "→ ünï ${lib.greet "ö"}";
+    e = tools.gadget;
+    f = version;
+    g = lib.version;
+  }
+pkgs/default.nix: 1 edits:
+  { }:
+  {
+    gadget = (import ../lib.nix).greet;
+  }
+
+-- main.nix:14:12-14:13 rename greet
+error -32803: attribute `greet` already exists at lib.nix:2
+
+=== exported-unimported
+//- default.nix
+{
+  package = 1;
+# ^ prepare-rename
+# ^ rename thing
+  local = let set = { key = 1; }; in set.key;
+#                     ^ rename other
+}
+//- expected.snap
+-- default.nix:2:3-2:4 prepare-rename
+error -32803: cannot track uses of `package`. No static imports of default.nix
+
+-- default.nix:2:3-2:4 rename thing
+error -32803: cannot track uses of `package`. No static imports of default.nix
+
+-- default.nix:5:23-5:24 rename other
+2 edits:
+  {
+    package = 1;
+    local = let set = { other = 1; }; in set.other;
+  }
+
+=== formals
+//- main.nix
+{ a ? b, b ? 1, ... }@args:
+# ^ rename first
+#        ^ rename second
+#                     ^ rename all
+  a + b + args.b
+//- expected.snap
+-- main.nix:1:3-1:4 rename first
+2 edits:
+  { first ? b, b ? 1, ... }@args:
+    first + b + args.b
+
+-- main.nix:1:10-1:11 rename second
+3 edits:
+  { a ? second, second ? 1, ... }@args:
+    a + second + args.b
+
+-- main.nix:1:23-1:24 rename all
+2 edits:
+  { a ? b, b ? 1, ... }@all:
+    a + b + all.b
+
+=== inherit-capture
+//- main.nix
+let
+  x = 1;
+# ^ rename y
+in
+  let
+    y = 3;
+    inherit x;
+  in
+    x + y
+//- expected.snap
+-- main.nix:2:3-2:4 rename y
+error -32803: `x` on line 7 would resolve to `y` on line 6
+
+=== inherit-reference
+//- main.nix
+let
+  x = 1;
+# ^ rename y
+in
+  let
+    inherit x;
+    z = 2;
+  in
+    { inherit x z; a = { inherit z x; }; }
+//- expected.snap
+-- main.nix:2:3-2:4 rename y
+2 edits:
+  let
+    y = 1;
+  in
+    let
+      x = y;
+      z = 2;
+    in
+      { inherit x z; a = { inherit z x; }; }
+
+=== inherit-site
+//- main.nix
+let
+  x = 1;
+  z = 2;
+in
+  [
+    (let inherit x; in x)
+#                      ^ rename y
+    (let inherit x z; in x + z)
+#                        ^ rename y
+    (rec { inherit x; b = x; })
+#                         ^ rename y
+  ]
+//- expected.snap
+-- main.nix:6:24-6:25 rename y
+2 edits:
+  let
+    x = 1;
+    z = 2;
+  in
+    [
+      (let y = x; in y)
+      (let inherit x z; in x + z)
+      (rec { inherit x; b = x; })
+    ]
+
+-- main.nix:8:26-8:27 rename y
+3 edits:
+  let
+    x = 1;
+    z = 2;
+  in
+    [
+      (let inherit x; in x)
+      (let inherit z; y = x; in y + z)
+      (rec { inherit x; b = x; })
+    ]
+
+-- main.nix:10:27-10:28 rename y
+2 edits:
+  let
+    x = 1;
+    z = 2;
+  in
+    [
+      (let inherit x; in x)
+      (let inherit x z; in x + z)
+      (rec { y = x; b = y; })
+    ]
+
+=== inherit-source
+//- main.nix
+let
+  s = { x = 1; z = 2; };
+in
+  [
+    (let inherit (s) x; in x)
+#                          ^ rename y
+    (let inherit (s) x z; in x + z)
+#                            ^ rename y
+    (let t = s; inherit (t) x z; in x)
+#                                   ^ rename y
+    (let t = s; inherit (t) x z; in x)
+#        ^ rename u
+  ]
+//- expected.snap
+-- main.nix:5:28-5:29 rename y
+3 edits:
+  let
+    s = { x = 1; z = 2; };
+  in
+    [
+      (let y = (s).x; in y)
+      (let inherit (s) x z; in x + z)
+      (let t = s; inherit (t) x z; in x)
+      (let t = s; inherit (t) x z; in x)
+    ]
+
+-- main.nix:7:30-7:31 rename y
+3 edits:
+  let
+    s = { x = 1; z = 2; };
+  in
+    [
+      (let inherit (s) x; in x)
+      (let inherit (s) z; y = (s).x; in y + z)
+      (let t = s; inherit (t) x z; in x)
+      (let t = s; inherit (t) x z; in x)
+    ]
+
+-- main.nix:9:37-9:38 rename y
+3 edits:
+  let
+    s = { x = 1; z = 2; };
+  in
+    [
+      (let inherit (s) x; in x)
+      (let inherit (s) x z; in x + z)
+      (let t = s; inherit (t) z; y = (t).x; in y)
+      (let t = s; inherit (t) x z; in x)
+    ]
+
+-- main.nix:11:10-11:11 rename u
+2 edits:
+  let
+    s = { x = 1; z = 2; };
+  in
+    [
+      (let inherit (s) x; in x)
+      (let inherit (s) x z; in x + z)
+      (let t = s; inherit (t) x z; in x)
+      (let u = s; inherit (u) x z; in x)
+    ]
+
+=== invalid-name
+//- main.nix
+let
+  used = 1;
+# ^ rename 1x
+# ^ rename in
+# ^ rename "a b"
+# ^ rename "fine"
+# ^ rename "a${b}"
+  unused = 2;
+# ^ rename "a b"
+in
+  used
+//- expected.snap
+-- main.nix:2:3-2:4 rename 1x
+error -32803: invalid identifier `1x`. Quote it for an attribute name
+
+-- main.nix:2:3-2:4 rename in
+error -32803: `in` is a keyword
+
+-- main.nix:2:3-2:4 rename "a b"
+error -32803: referenced bindings require an identifier, got "a b"
+
+-- main.nix:2:3-2:4 rename "fine"
+2 edits:
+  let
+    fine = 1;
+    unused = 2;
+  in
+    fine
+
+-- main.nix:2:3-2:4 rename "a${b}"
+error -32803: "a${b}" is not a plain Nix string
+
+-- main.nix:8:3-8:4 rename "a b"
+1 edits:
+  let
+    used = 1;
+    "a b" = 2;
+  in
+    used
+
+=== lambda
+//- main.nix
+x: [ x (x: x) (y: y) ]
+#^ rename y
+#       ^ rename z
+//- expected.snap
+-- main.nix:1:2-1:3 rename y
+2 edits:
+  y: [ y (x: x) (y: y) ]
+
+-- main.nix:1:9-1:10 rename z
+2 edits:
+  x: [ x (z: z) (y: y) ]
+
+=== let-binding
+//- main.nix
+let
+  value = 1;
+# ^ prepare-rename
+  double = value + value;
+#          ^ rename amount
+in
+  double
+//- expected.snap
+-- main.nix:2:3-2:4 prepare-rename
+2:3-2:8 placeholder "value"
+  2 |   value = 1;
+    |   ^^^^^
+
+-- main.nix:4:12-4:13 rename amount
+3 edits:
+  let
+    amount = 1;
+    double = amount + amount;
+  in
+    double
+
+=== merged-sites
+//- main.nix
+let
+  a.x = 1;
+  a.y = a.x;
+#       ^ rename set
+in
+  a
+//- expected.snap
+-- main.nix:3:9-3:10 rename set
+4 edits:
+  let
+    set.x = 1;
+    set.y = set.x;
+  in
+    set
+
+=== non-ascii
+//- main.nix
+let
+  x = 1;
+in
+  { "ü😀ü" = x; "😀" = x; }
+#           ^ rename y
+#           ^ prepare-rename
+//- expected.snap
+-- main.nix:4:13-4:14 rename y
+3 edits:
+  let
+    y = 1;
+  in
+    { "ü😀ü" = y; "😀" = y; }
+
+-- main.nix:4:13-4:14 prepare-rename
+4:13-4:14 placeholder "x"
+  4 |   { "ü😀ü" = x; "😀" = x; }
+    |             ^
+
+=== nothing
+//- main.nix
+let
+  # value is one
+#   ^ prepare-rename
+  value = 1;
+in
+  value   +   value
+#        ^ prepare-rename
+#           ^ rename other
+//- expected.snap
+-- main.nix:2:5-2:6 prepare-rename
+cannot rename here
+
+-- main.nix:6:10-6:11 prepare-rename
+cannot rename here
+
+-- main.nix:6:13-6:14 rename other
+error -32803: no variable to rename
+
+=== rec
+//- main.nix
+rec {
+  a = 1;
+# ^ rename first
+  b = a + c.a;
+  c = { a = a; };
+}
+//- expected.snap
+-- main.nix:2:3-2:4 rename first
+3 edits:
+  rec {
+    first = 1;
+    b = first + c.a;
+    c = { a = first; };
+  }
+
+=== same-scope
+//- main.nix
+let
+  a = 1;
+# ^ rename b
+  b = 2;
+in
+  ({ a, b }: a + b) { inherit a b; }
+#    ^ rename b
+//- expected.snap
+-- main.nix:2:3-2:4 rename b
+error -32803: `b` already bound in this `let` on line 4
+
+-- main.nix:6:6-6:7 rename b
+error -32803: `b` already bound in this function on line 6
+
+=== unbound
+//- main.nix
+with { a = 1; };
+[
+  a
+# ^ prepare-rename
+# ^ rename b
+  builtins
+# ^ prepare-rename
+  missing
+# ^ rename found
+]
+//- unbound.nix
+let
+  x = 1;
+in
+  x + missing
+#     ^ rename found
+//- expected.snap
+-- main.nix:3:3-3:4 prepare-rename
+error -32803: cannot rename `a` through `with`
+
+-- main.nix:3:3-3:4 rename b
+error -32803: cannot rename `a` through `with`
+
+-- main.nix:6:3-6:4 prepare-rename
+error -32803: `builtins` is a builtin
+
+-- main.nix:8:3-8:4 rename found
+error -32803: cannot rename `missing` through `with`
+
+-- unbound.nix:4:7-4:8 rename found
+error -32803: `missing` is not defined
+

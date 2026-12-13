@@ -1,0 +1,362 @@
+=== case-and-plural
+//- default.nix
+{ stdenv, pkg-config, zlib }:
+stdenv.mkDerivation {
+  pname = "hello";
+  version = "1.0";
+  buildinputs = [ zlib ];
+  nativeBuildInput = [ pkg-config ];
+  postinstall = "echo done";
+  propagatedBuildInputss = [ ];
+  doCheck = true;
+  strcitDeps = true;
+}
+//- expected.snap
+-- default.nix
+default.nix:5:3: warning[mkderivation-typo]: unknown argument `buildinputs`. Did you mean `buildInputs`?
+  |
+5 |   buildinputs = [ zlib ];
+  |   ^^^^^^^^^^^
+  = fix (unsafe): Rename to `buildInputs`
+default.nix:6:3: warning[mkderivation-typo]: unknown argument `nativeBuildInput`. Did you mean `nativeBuildInputs`?
+  |
+6 |   nativeBuildInput = [ pkg-config ];
+  |   ^^^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `nativeBuildInputs`
+default.nix:7:3: warning[mkderivation-typo]: unknown argument `postinstall`. Did you mean `postInstall`?
+  |
+7 |   postinstall = "echo done";
+  |   ^^^^^^^^^^^
+  = fix (unsafe): Rename to `postInstall`
+default.nix:8:3: warning[mkderivation-typo]: unknown argument `propagatedBuildInputss`. Did you mean `propagatedBuildInputs`?
+  |
+8 |   propagatedBuildInputss = [ ];
+  |   ^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `propagatedBuildInputs`
+default.nix:10:3: warning[mkderivation-typo]: unknown argument `strcitDeps`. Did you mean `strictDeps`?
+   |
+10 |   strcitDeps = true;
+   |   ^^^^^^^^^^
+  = fix (unsafe): Rename to `strictDeps`
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, pkg-config, zlib }:
+stdenv.mkDerivation {
+  pname = "hello";
+  version = "1.0";
+  buildInputs = [ zlib ];
+  nativeBuildInputs = [ pkg-config ];
+  postInstall = "echo done";
+  propagatedBuildInputs = [ ];
+  doCheck = true;
+  strictDeps = true;
+}
+
+=== custom-function
+//- default.nix
+let
+  mkDerivation = attrs: attrs.buildinputs;
+in
+mkDerivation { buildinputs = [ ]; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== custom-names
+//- default.nix
+{ stdenv }:
+stdenv.mkDerivation {
+  pname = "hello";
+  version = "1.0";
+  MY_SETTING = "1";
+  myCustomFlag = true;
+  RUSTFLAGS = "-C debuginfo=0";
+  jarName = "x.jar";
+  goFlags = [ ];
+  testFlags = [ ];
+  cargoCBuildFlags = [ ];
+  buildTarget = "x";
+  deps = [ ];
+  "weird name" = 1;
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== final-attrs
+//- default.nix
+{ stdenv, zlib }:
+stdenv.mkDerivation (finalAttrs: {
+  pname = "hello";
+  version = "1.0";
+  src = ./.;
+  buildinputs = [ zlib ];
+  passthru.tests.version = finalAttrs.version;
+})
+// {
+  # not looked at: the right side of // is not the argument
+  buildinputs = 1;
+}
+//- expected.snap
+-- default.nix
+default.nix:6:3: warning[mkderivation-typo]: unknown argument `buildinputs`. Did you mean `buildInputs`?
+  |
+6 |   buildinputs = [ zlib ];
+  |   ^^^^^^^^^^^
+  = fix (unsafe): Rename to `buildInputs`
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, zlib }:
+stdenv.mkDerivation (finalAttrs: {
+  pname = "hello";
+  version = "1.0";
+  src = ./.;
+  buildInputs = [ zlib ];
+  passthru.tests.version = finalAttrs.version;
+})
+// {
+  # not looked at: the right side of // is not the argument
+  buildinputs = 1;
+}
+
+=== other-calls
+//- default.nix
+{ stdenv, lib, runCommand, mk, args }: [
+  (lib.mkOption { buildinputs = 1; })
+  (runCommand "x" { buildinputs = [ ]; } "touch $out")
+  (mk { buildinputs = [ ]; })
+  (stdenv.mkDerivation args)
+  (stdenv.mkDerivation (args // { buildinputs = [ ]; }))
+  (stdenv.mkDerivation { inherit (args) buildinputs; })
+  (stdenv.mkDerivation { ${"build" + "inputs"} = 1; })
+  ((stdenv.mkDerivation { pname = "x"; }).overrideAttrs (old: { buildinputs = [ ]; }))
+  stdenv.mkDerivation
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== quoted-and-dotted
+//- default.nix
+{ stdenv }:
+stdenv.mkDerivation {
+  pname = "größe"; # 日本語
+  # the dependencies
+  "buildinputs" = [ ]; # ünï
+  pasthru.tests = { };
+  env.FOO = "bär";
+  Meta.description = "ö";
+  meta.description = "fine";
+}
+//- expected.snap
+-- default.nix
+default.nix:5:3: warning[mkderivation-typo]: unknown argument `buildinputs`. Did you mean `buildInputs`?
+  |
+5 |   "buildinputs" = [ ]; # ünï
+  |   ^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `buildInputs`
+default.nix:6:3: warning[mkderivation-typo]: unknown argument `pasthru`. Did you mean `passthru`?
+  |
+6 |   pasthru.tests = { };
+  |   ^^^^^^^
+  = fix (unsafe): Rename to `passthru`
+default.nix:8:3: warning[mkderivation-typo]: unknown argument `Meta`. Did you mean `meta`?
+  |
+8 |   Meta.description = "ö";
+  |   ^^^^
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv }:
+stdenv.mkDerivation {
+  pname = "größe"; # 日本語
+  # the dependencies
+  "buildInputs" = [ ]; # ünï
+  passthru.tests = { };
+  env.FOO = "bär";
+  Meta.description = "ö";
+  meta.description = "fine";
+}
+
+=== real-names
+//- default.nix
+{ stdenv }:
+stdenv.mkDerivation {
+  pname = "hello";
+  version = "1.0";
+  buildInputs = [ ];
+  nativeBuildInputs = [ ];
+  propagatedBuildInputs = [ ];
+  propagatedNativeBuildInputs = [ ];
+  checkInputs = [ ];
+  nativeCheckInputs = [ ];
+  installCheckInputs = [ ];
+  nativeInstallCheckInputs = [ ];
+  preBuild = "";
+  postBuild = "";
+  preInstall = "";
+  postInstall = "";
+  preInstallCheck = "";
+  postInstallCheck = "";
+  doCheck = true;
+  doInstallCheck = true;
+  dontBuild = true;
+  dontConfigure = true;
+  dontFixup = true;
+  cmakeFlags = [ ];
+  mesonFlags = [ ];
+  qmakeFlags = [ ];
+  makeFlags = [ ];
+  npmFlags = [ ];
+  pnpmFlags = [ ];
+  installFlags = [ ];
+  __structuredAttrs = true;
+  env.NIX_CFLAGS_COMPILE = "-O2";
+  meta.description = "x";
+  passthru.tests = { };
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== rec-and-qualified
+//- default.nix
+{ stdenv, stdenvNoCC, pkgs }:
+let
+  inherit (stdenv) mkDerivation;
+in
+[
+  (stdenv.mkDerivation rec { pname = "a"; version = "1"; name = "${pname}-${version}"; Preinstall = "x"; })
+  (stdenvNoCC.mkDerivation { pname = "b"; postinstall = "x"; })
+  (pkgs.stdenv.mkDerivation { pname = "c"; nativebuildinputs = [ ]; })
+  (mkDerivation { pname = "d"; dontbuild = true; })
+]
+//- expected.snap
+-- default.nix
+default.nix:6:88: warning[mkderivation-typo]: unknown argument `Preinstall`. Did you mean `preInstall`?
+  |
+6 |   (stdenv.mkDerivation rec { pname = "a"; version = "1"; name = "${pname}-${version}"; Preinstall = "x"; })
+  |                                                                                        ^^^^^^^^^^
+  = fix (unsafe): Rename to `preInstall`
+default.nix:7:43: warning[mkderivation-typo]: unknown argument `postinstall`. Did you mean `postInstall`?
+  |
+7 |   (stdenvNoCC.mkDerivation { pname = "b"; postinstall = "x"; })
+  |                                           ^^^^^^^^^^^
+  = fix (unsafe): Rename to `postInstall`
+default.nix:8:44: warning[mkderivation-typo]: unknown argument `nativebuildinputs`. Did you mean `nativeBuildInputs`?
+  |
+8 |   (pkgs.stdenv.mkDerivation { pname = "c"; nativebuildinputs = [ ]; })
+  |                                            ^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `nativeBuildInputs`
+default.nix:9:32: warning[mkderivation-typo]: unknown argument `dontbuild`. Did you mean `dontBuild`?
+  |
+9 |   (mkDerivation { pname = "d"; dontbuild = true; })
+  |                                ^^^^^^^^^
+  = fix (unsafe): Rename to `dontBuild`
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, stdenvNoCC, pkgs }:
+let
+  inherit (stdenv) mkDerivation;
+in
+[
+  (stdenv.mkDerivation rec { pname = "a"; version = "1"; name = "${pname}-${version}"; preInstall = "x"; })
+  (stdenvNoCC.mkDerivation { pname = "b"; postInstall = "x"; })
+  (pkgs.stdenv.mkDerivation { pname = "c"; nativeBuildInputs = [ ]; })
+  (mkDerivation { pname = "d"; dontBuild = true; })
+]
+
+=== shadowed-callee
+//- default.nix
+{ stdenv, mkDerivation }:
+let
+  mk = stdenv.mkDerivation;
+  mkDerivation' = stdenv.mkDerivation;
+in
+[
+  (mkDerivation { pname = "a"; buildinputs = [ ]; })
+  (let mkDerivation = stdenv.mkDerivation; in mkDerivation { pname = "b"; postinstall = ""; })
+  (mk { pname = "c"; buildinputs = [ ]; })
+]
+//- expected.snap
+-- default.nix
+default.nix:7:32: warning[mkderivation-typo]: unknown argument `buildinputs`. Did you mean `buildInputs`?
+  |
+7 |   (mkDerivation { pname = "a"; buildinputs = [ ]; })
+  |                                ^^^^^^^^^^^
+  = fix (unsafe): Rename to `buildInputs`
+default.nix:8:75: warning[mkderivation-typo]: unknown argument `postinstall`. Did you mean `postInstall`?
+  |
+8 |   (let mkDerivation = stdenv.mkDerivation; in mkDerivation { pname = "b"; postinstall = ""; })
+  |                                                                           ^^^^^^^^^^^
+  = fix (unsafe): Rename to `postInstall`
+default.nix:9:22: warning[mkderivation-typo]: unknown argument `buildinputs`. Did you mean `buildInputs`?
+  |
+9 |   (mk { pname = "c"; buildinputs = [ ]; })
+  |                      ^^^^^^^^^^^
+  = fix (unsafe): Rename to `buildInputs`
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, mkDerivation }:
+let
+  mk = stdenv.mkDerivation;
+  mkDerivation' = stdenv.mkDerivation;
+in
+[
+  (mkDerivation { pname = "a"; buildInputs = [ ]; })
+  (let mkDerivation = stdenv.mkDerivation; in mkDerivation { pname = "b"; postInstall = ""; })
+  (mk { pname = "c"; buildInputs = [ ]; })
+]
+
+=== wrappers
+//- default.nix
+{ buildPythonPackage, buildPythonApplication, buildGoModule, rustPlatform, buildNpmPackage, mkShell }: [
+  (buildPythonPackage { pname = "a"; version = "1"; nativecheckinputs = [ ]; })
+  (buildPythonApplication { pname = "b"; version = "1"; Postinstall = "x"; })
+  (buildGoModule { pname = "c"; version = "1"; vendorHash = null; prebuild = "x"; })
+  (rustPlatform.buildRustPackage { pname = "d"; version = "1"; cargoHash = ""; checkinputs = [ ]; })
+  (buildNpmPackage { pname = "e"; version = "1"; npmDepsHash = ""; postpatch = "x"; })
+  (mkShell { buildinputs = [ ]; shellHook = ""; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:53: warning[mkderivation-typo]: unknown argument `nativecheckinputs`. Did you mean `nativeCheckInputs`?
+  |
+2 |   (buildPythonPackage { pname = "a"; version = "1"; nativecheckinputs = [ ]; })
+  |                                                     ^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `nativeCheckInputs`
+default.nix:3:57: warning[mkderivation-typo]: unknown argument `Postinstall`. Did you mean `postInstall`?
+  |
+3 |   (buildPythonApplication { pname = "b"; version = "1"; Postinstall = "x"; })
+  |                                                         ^^^^^^^^^^^
+  = fix (unsafe): Rename to `postInstall`
+default.nix:4:67: warning[mkderivation-typo]: unknown argument `prebuild`. Did you mean `preBuild`?
+  |
+4 |   (buildGoModule { pname = "c"; version = "1"; vendorHash = null; prebuild = "x"; })
+  |                                                                   ^^^^^^^^
+  = fix (unsafe): Rename to `preBuild`
+default.nix:5:80: warning[mkderivation-typo]: unknown argument `checkinputs`. Did you mean `checkInputs`?
+  |
+5 |   (rustPlatform.buildRustPackage { pname = "d"; version = "1"; cargoHash = ""; checkinputs = [ ]; })
+  |                                                                                ^^^^^^^^^^^
+  = fix (unsafe): Rename to `checkInputs`
+default.nix:6:68: warning[mkderivation-typo]: unknown argument `postpatch`. Did you mean `postPatch`?
+  |
+6 |   (buildNpmPackage { pname = "e"; version = "1"; npmDepsHash = ""; postpatch = "x"; })
+  |                                                                    ^^^^^^^^^
+  = fix (unsafe): Rename to `postPatch`
+default.nix:7:14: warning[mkderivation-typo]: unknown argument `buildinputs`. Did you mean `buildInputs`?
+  |
+7 |   (mkShell { buildinputs = [ ]; shellHook = ""; })
+  |              ^^^^^^^^^^^
+  = fix (unsafe): Rename to `buildInputs`
+
+-- default.nix (fixed, safe and unsafe)
+{ buildPythonPackage, buildPythonApplication, buildGoModule, rustPlatform, buildNpmPackage, mkShell }: [
+  (buildPythonPackage { pname = "a"; version = "1"; nativeCheckInputs = [ ]; })
+  (buildPythonApplication { pname = "b"; version = "1"; postInstall = "x"; })
+  (buildGoModule { pname = "c"; version = "1"; vendorHash = null; preBuild = "x"; })
+  (rustPlatform.buildRustPackage { pname = "d"; version = "1"; cargoHash = ""; checkInputs = [ ]; })
+  (buildNpmPackage { pname = "e"; version = "1"; npmDepsHash = ""; postPatch = "x"; })
+  (mkShell { buildInputs = [ ]; shellHook = ""; })
+]
+

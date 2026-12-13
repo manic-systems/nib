@@ -1,0 +1,12 @@
+authors        = [ "manic-systems" ]
+description    = "Runs the nib language server for Nix files."
+id             = "nib"
+name           = "nib"
+repository     = "https://github.com/manic-systems/nib"
+schema_version = 1
+version        = "0.1.0"
+
+[language_servers.nib]
+languages        = [ "Nix" ]
+name             = "nib"
+opt_in_languages = [ "Nix" ]

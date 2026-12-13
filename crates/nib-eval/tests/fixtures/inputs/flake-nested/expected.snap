@@ -1,0 +1,52 @@
+flake.lock version 7:
+  self: local <root> (flake)
+    fenix -> fenix
+    nix-master -> nix-master
+    nixpkgs -> nixpkgs
+  fenix: store /nix/store/cxa89hk80lsh6k9hbn93f1j172fl48zm-source (flake)
+    nixpkgs -> nixpkgs
+    rust-analyzer-src -> fenix/rust-analyzer-src
+  nix-master: store /nix/store/asrq850h9kyynxal5sqpj0c8kk55ahb0-source (flake)
+    flake-compat -> nix-master/flake-compat
+    flake-parts -> nix-master/flake-parts
+    git-hooks-nix -> nix-master/git-hooks-nix
+    nixpkgs -> nix-master/nixpkgs
+    nixpkgs-23-11 -> nix-master/nixpkgs-23-11
+    nixpkgs-regression -> nix-master/nixpkgs-regression
+  nixpkgs: store /nix/store/2m2w6ylabp0snrban9xkjijww8188lac-source (flake)
+  fenix/rust-analyzer-src: store /nix/store/yj69hh247cjrbwpdr5hk7s9jdqm0ijbn-source (not a flake)
+  nix-master/flake-compat: store /nix/store/jzfmmjnq1cip816awnliw7ir69pcyg00-source (not a flake)
+  nix-master/flake-parts: store /nix/store/9iv83r72z5xwgylkwms1qip1ijnr6jqs-source (flake)
+    nixpkgs-lib -> nix-master/nixpkgs
+  nix-master/git-hooks-nix: store /nix/store/p4kcsj5kx1b6ngd0vqqkakzqzgycdxjb-source (flake)
+    flake-compat -> nix-master
+    nixpkgs -> nix-master/nixpkgs
+  nix-master/nixpkgs: store /nix/store/aw8r21zg20rp9g70m9w198b2l6dwl7iy-source (flake)
+  nix-master/nixpkgs-23-11: store /nix/store/2mx7dgmxwvdi802a4w0qzayi0ypgsaf7-source (flake)
+  nix-master/nixpkgs-regression: store /nix/store/8sm7wycza5fl6lnsmw11sn4vqkvw4xyh-source (flake)
+
+discovery:
+source: Flake
+nix: Disabled
+inputs:
+  self: <root>
+nested:
+lookup path:
+  nixpkgs=<fixtures>/nix-path/channels/nixpkgs
+  =<fixtures>/nix-path/channels
+unresolved:
+  fenix: NotFetched { store_path: "<store>/qmdvfc2vn20cf05dn6x0kk1cyly49ynz-source" }
+  nix-master: NotFetched { store_path: "<store>/bpajqw08jd7pn95kmz8bak7bglxgjh6k-source" }
+  nixpkgs: NotFetched { store_path: "<store>/74hxznbbi90lqsj3pcpfdfx0v95a99g5-source" }
+  fenix/rust-analyzer-src: NotFetched { store_path: "<store>/s345ivmzg6n69ix9b1gjyqlz6ix69nik-source" }
+  nix-master/flake-compat: NotFetched { store_path: "<store>/g6x3z8fmc9y1d4ws7c83w7nnmxl3l1wy-source" }
+  nix-master/flake-parts: NotFetched { store_path: "<store>/0cz7yvhaq08nl4h3b7vmr1ca0fy4rs4c-source" }
+  nix-master/git-hooks-nix: NotFetched { store_path: "<store>/s7svm1q1hgzacbgz4xhzbin98rb2l8vq-source" }
+  nix-master/nixpkgs: NotFetched { store_path: "<store>/nksdmsa2hwqyg49mkj79hin0ymyz6fr8-source" }
+  nix-master/nixpkgs-23-11: NotFetched { store_path: "<store>/lvpprpah7xvfx6q0x2c6z27wzrl2maig-source" }
+  nix-master/nixpkgs-regression: NotFetched { store_path: "<store>/2f4kjw5bys8flwqvg34marv87qgzvan3-source" }
+warnings:
+<nixpkgs>: <fixtures>/nix-path/channels/nixpkgs
+<nixpkgs/default.nix>: <fixtures>/nix-path/channels/nixpkgs/default.nix
+<extra>: <fixtures>/nix-path/channels/extra
+<sub/flake.nix>: not found

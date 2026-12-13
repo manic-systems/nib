@@ -1,0 +1,62 @@
+=== backward
+//- default.nix
+let f = x: x; in f <| 1
+//- nib.toml
+# A Nix without the experimental feature.
+[eval]
+pipe-operators = false
+//- expected.snap
+-- default.nix
+default.nix:1:20: error[pipe-operator-disabled]: `<|` requires `pipe-operators`
+  |
+1 | let f = x: x; in f <| 1
+  |                    ^^
+
+=== chain
+//- default.nix
+let f = x: x; in 1 |> f |> f
+//- nib.toml
+# A Nix without the experimental feature.
+[eval]
+pipe-operators = false
+//- expected.snap
+-- default.nix
+default.nix:1:20: error[pipe-operator-disabled]: `|>` requires `pipe-operators`
+  |
+1 | let f = x: x; in 1 |> f |> f
+  |                    ^^
+default.nix:1:25: error[pipe-operator-disabled]: `|>` requires `pipe-operators`
+  |
+1 | let f = x: x; in 1 |> f |> f
+  |                         ^^
+
+=== forward
+//- default.nix
+let f = x: x; in 1 |> f
+//- nib.toml
+# A Nix without the experimental feature.
+[eval]
+pipe-operators = false
+//- expected.snap
+-- default.nix
+default.nix:1:20: error[pipe-operator-disabled]: `|>` requires `pipe-operators`
+  |
+1 | let f = x: x; in 1 |> f
+  |                    ^^
+
+=== less-than-ok
+//- default.nix
+# nib-test: eval
+1 < 2 || 3 > 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== unknown-enabled
+//- default.nix
+# or the binary says otherwise
+let f = x: x; in [ (1 |> f) (f <| 2) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+

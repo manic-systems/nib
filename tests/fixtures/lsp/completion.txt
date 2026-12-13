@@ -1,0 +1,1640 @@
+=== binding-keywords
+//- main.nix
+let
+  a = 1;
+  i
+#  ^ completion
+//- expected.snap
+-- main.nix:3:4 completion
+replace 3:3-3:4
+- in [Keyword] keyword
+    =>   in
+- inherit [Keyword] keyword (snippet)
+    filter: inherit
+    =>   inherit $0;
+
+=== builtins-recorded
+//- lsp.toml
+builtins = "cppnix-2.36"
+//- main.nix
+[
+  builtins.fold
+#              ^ completion
+  builtins.getFl
+#               ^ completion
+]
+//- expected.snap
+-- main.nix:2:16 completion
+replace 2:12-2:16
+- foldl' [Function] builtin function, 3 arguments: op nul list
+    =>   builtins.foldl'
+    doc (markdown): Reduce a list by applying a binary operator, from left to right, …
+
+-- main.nix:4:17 completion
+replace 4:12-4:17
+- getFlake [Function] builtin function, 1 argument: args; needs experimental feature `flakes`
+    =>   builtins.getFlake
+    doc (markdown): Requires `flakes`. …
+
+=== builtins-static
+//- main.nix
+builtins.toJ
+#           ^ completion
+//- expected.snap
+-- main.nix:1:13 completion
+replace 1:10-1:13
+- toJSON [Constant] builtin
+    => builtins.toJSON
+
+=== call-formals
+//- main.nix
+let
+  /** Makes a thing. */
+  mk = { name, version ? "1.0", /** The source. */ src ? null, ... }: name;
+in
+mk { name = "x"; 
+#                ^ completion
+//- expected.snap
+-- main.nix:5:18 completion
+replace 5:18-5:18
+- src [Property] optional, default `null`
+    => mk { name = "x"; src
+    doc (markdown): The source.
+- version [Property] optional, default `"1.0"`
+    => mk { name = "x"; version
+- inherit [Keyword] keyword (snippet)
+    filter: inherit
+    => mk { name = "x"; inherit $0;
+
+=== cross-file
+//- call-package-arguments.nix
+{ pkgs }: pkgs.callPackage ./pkgs/hello.nix { greeting = 1; s
+#                                                            ^ completion
+}
+//- import-arguments.nix
+import ./pkgs/hello.nix {  }
+#                        ^ completion
+//- lib.nix
+{
+  strings = {
+    /** Joins two strings. */
+    concat = a: b: a + b;
+  };
+  version = "1.0";
+}
+//- pkgs/hello.nix
+{ stdenv, greeting ? "hello", ... }:
+{
+  name = "hello";
+  passthru.greeting = greeting;
+}
+//- select-call-package.nix
+{ callPackage }:
+let hello = callPackage ./pkgs/hello.nix { }; in hello.passthru.
+#                                                               ^ completion
+//- select-import.nix
+(import ./lib.nix).strings.c
+#                           ^ completion
+//- select.nix
+let lib = import ./lib.nix; in lib.
+#                                  ^ completion
+//- expected.snap
+-- call-package-arguments.nix:1:62 completion
+replace 1:61-1:62
+- stdenv [Property] formal
+    => { pkgs }: pkgs.callPackage ./pkgs/hello.nix { greeting = 1; stdenv
+
+-- import-arguments.nix:1:26-1:27 completion
+replace 1:26-1:26
+- greeting [Property] optional, default `"hello"`
+    => import ./pkgs/hello.nix {greeting  }
+- stdenv [Property] formal
+    => import ./pkgs/hello.nix {stdenv  }
+- inherit [Keyword] keyword (snippet)
+    filter: inherit
+    => import ./pkgs/hello.nix {inherit $0;  }
+
+-- select-call-package.nix:2:65 completion
+replace 2:65-2:65
+- greeting [Field] attribute
+    => let hello = callPackage ./pkgs/hello.nix { }; in hello.passthru.greeting
+
+-- select-import.nix:1:29 completion
+replace 1:28-1:29
+- concat [Field] attribute: Any -> Any -> Any
+    => (import ./lib.nix).strings.concat
+    doc (markdown): Joins two strings.
+
+-- select.nix:1:36 completion
+replace 1:36-1:36
+- strings [Field] attribute: { concat :: Function; }
+    => let lib = import ./lib.nix; in lib.strings
+- version [Field] attribute: String
+    => let lib = import ./lib.nix; in lib.version
+
+=== definition-kinds
+//- main.nix
+rec {
+  fooRec = 1;
+  f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fo;
+#                                                   ^ completion
+}
+//- expected.snap
+-- main.nix:3:53-3:54 completion
+replace 3:51-3:53
+- fooLambda [TypeParameter] parameter
+    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooLambda;
+- fooArg [TypeParameter] `@` alias
+    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooArg;
+- fooFormal [TypeParameter] formal, default `2`
+    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooFormal;
+- fooRec [Field] rec attribute
+    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fooRec;
+- fromTOML [Constant] builtin
+    =>   f = fooArg @ { fooFormal ? 2, ... }: fooLambda: fromTOML;
+
+=== derivation-arguments
+//- main.nix
+{ stdenv }:
+{
+  plain = stdenv.mkDerivation { pname = "a"; buildIn
+#                                                   ^ completion
+  };
+  final = stdenv.mkDerivation (finalAttrs: { pname = "b"; nativeBuildInputs = [ ]; nativeB
+#                                                                                        ^ completion
+  });
+}
+//- expected.snap
+-- main.nix:3:53 completion
+replace 3:46-3:53
+- build2InstallFlags [Property] argument of `mkDerivation`
+    =>   plain = stdenv.mkDerivation { pname = "a"; build2InstallFlags
+- build2InstallFlagsArray [Property] argument of `mkDerivation`
+    =>   plain = stdenv.mkDerivation { pname = "a"; build2InstallFlagsArray
+- buildInputs [Property] argument of `mkDerivation`
+    =>   plain = stdenv.mkDerivation { pname = "a"; buildInputs
+
+-- main.nix:6:90-6:91 completion
+replace 6:84-6:91
+- nativeCheckInputs [Property] argument of `mkDerivation`
+    =>   final = stdenv.mkDerivation (finalAttrs: { pname = "b"; nativeBuildInputs = [ ]; nativeCheckInputs
+- nativeInstallCheckInputs [Property] argument of `mkDerivation`
+    =>   final = stdenv.mkDerivation (finalAttrs: { pname = "b"; nativeBuildInputs = [ ]; nativeInstallCheckInputs
+
+=== evaluated
+//- dotted.nix
+{ config, ... }:
+{
+  networking.hostName = "a";
+  services.web.p
+#               ^ completion
+}
+//- eval.toml
+modules = ["top.nix", "dotted.nix", "wrapped.nix", "select.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+description = "Whether to serve."
+default = "false"
+declared = "modules/web.nix:3"
+value = "true"
+definitions = [{ file = "configuration.nix", value = "true" }]
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+description = "The port."
+default = "80"
+example = "8080"
+declared = "modules/web.nix:4"
+
+[[packages]]
+name = "hello"
+version = "2.12"
+description = "Says hello."
+position = "pkgs/hello.nix:4"
+
+[[packages]]
+name = "openssl_1_1"
+version = "1.1.1w"
+description = "A TLS library."
+insecure = true
+
+[[packages]]
+name = "helloAlias"
+alias = true
+throws = "helloAlias has been renamed to hello"
+//- select.nix
+{ config, pkgs, ... }:
+{
+  a = config.services.web.e;
+#                          ^ completion
+  b = pkgs.he;
+#            ^ completion
+}
+//- top.nix
+{ config, ... }:
+{
+  ser
+#    ^ completion
+}
+//- wrapped.nix
+{ config, lib, ... }:
+{
+  services.web = lib.mkIf true {
+    en
+#     ^ completion
+  };
+}
+//- expected.snap
+-- dotted.nix:4:17 completion
+replace 4:16-4:17
+- port [Property] attribute: Int
+    =>   services.web.port
+    doc (markdown): option `services.web.port` …
+
+-- select.nix:3:28-3:29 completion
+replace 3:27-3:28
+- enable [Field] attribute: Bool
+    =>   a = config.services.web.enable;
+    doc (markdown): option `services.web.enable` …
+
+-- select.nix:5:14-5:15 completion
+replace 5:12-5:14
+- hello [Field] attribute: { ... }
+    =>   b = pkgs.hello;
+- helloAlias [Field] attribute: { ... }
+    =>   b = pkgs.helloAlias;
+
+-- top.nix:3:6 completion
+replace 3:3-3:6
+- services [Property] attribute: { web :: { … }; ... }
+    =>   services
+
+-- wrapped.nix:4:7 completion
+replace 4:5-4:7
+- enable [Property] attribute: Bool
+    =>     enable
+    doc (markdown): option `services.web.enable` …
+
+=== extensible
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs =
+    { self, nixpkgs, ... }@inputs:
+    let
+      direct = nixpkgs.lib.extend (self: super: { nvim = { a = 1; }; });
+      lib = import ./lib/stdlib-extended.nix { inherit inputs self; };
+    in
+    {
+      plain = nixpkgs.lib.;
+#                         ^ completion
+      extended = direct.;
+#                       ^ completion
+      imported = lib.;
+#                    ^ completion
+      nested = lib.nvim.;
+#                       ^ completion
+    };
+}
+//- lib/nvim.nix
+{ lib, ... }:
+{
+  option = lib.mkOption { default = 1; };
+}
+//- lib/stdlib-extended.nix
+{ inputs, ... }@args:
+inputs.nixpkgs.lib.extend (
+  self: super: {
+    nvim = import ./nvim.nix { lib = self; };
+  }
+)
+//- lsp.toml
+inputs = { nixpkgs = "store/nixpkgs" }
+//- main.nix
+let
+  lib = import ./store/nixpkgs/lib;
+  unknown = (builtins.getEnv "x").extend (self: super: { foo = 1; });
+in
+[
+  lib.
+#     ^ completion
+  unknown.
+#         ^ completion
+]
+//- store/nixpkgs/flake.nix
+# The shape of nixpkgs' flake.nix: its `lib` extends the library twice.
+{
+  outputs =
+    { self }:
+    let
+      libVersionInfoOverlay = import ./lib/flake-version-info.nix self;
+      lib = (import ./lib).extend libVersionInfoOverlay;
+    in
+    {
+      lib = lib.extend (
+        final: prev: {
+          /**
+            Creates a NixOS system configuration.
+          */
+          nixosSystem = args: { inherit args; lib = final; };
+        }
+      );
+    };
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix.
+let
+  makeExtensible' =
+    rattrs:
+    let
+      self = rattrs self // {
+        /**
+          Patches the library.
+        */
+        extend = f: lib.makeExtensible (lib.extends f rattrs);
+      };
+    in
+    self;
+
+  lib = makeExtensible' (
+    self:
+    let
+      callLibs = file: import file { lib = self; };
+    in
+    {
+      trivial = callLibs ./trivial.nix;
+      fixedPoints = callLibs ./fixed-points.nix;
+      options = callLibs ./options.nix;
+
+      inherit (self.trivial) id const version;
+      inherit (self.fixedPoints)
+        fix
+        fix'
+        extends
+        makeExtensible
+        makeExtensibleWithCustomName
+        ;
+      inherit (self.options) mkOption;
+    }
+  );
+in
+lib
+//- store/nixpkgs/lib/fixed-points.nix
+{ lib, ... }:
+rec {
+  /**
+    The fixed point of `f`.
+
+    # Type
+
+    ```
+    fix :: (a -> a) -> a
+    ```
+  */
+  fix =
+    f:
+    let
+      x = f x;
+    in
+    x;
+
+  /**
+    A fixed point that records `f`.
+
+    # Type
+
+    ```
+    fix' :: (a -> a) -> a
+    ```
+  */
+  fix' =
+    f:
+    let
+      x = f x // {
+        __unfix__ = f;
+      };
+    in
+    x;
+
+  /**
+    Applies an overlay to a fixed-point function.
+
+    # Type
+
+    ```
+    extends :: (AttrSet -> AttrSet -> AttrSet) -> (AttrSet -> AttrSet) -> (AttrSet -> AttrSet)
+    ```
+  */
+  extends =
+    overlay: f:
+    (
+      final:
+      let
+        prev = f final;
+      in
+      prev // overlay final prev
+    );
+
+  /**
+    An extensible set.
+  */
+  makeExtensible = makeExtensibleWithCustomName "extend";
+
+  /**
+    An extensible set with a custom extender name.
+  */
+  makeExtensibleWithCustomName =
+    extenderName: rattrs:
+    fix' (
+      self:
+      (rattrs self)
+      // {
+        ${extenderName} = f: makeExtensibleWithCustomName extenderName (extends f rattrs);
+      }
+    );
+}
+//- store/nixpkgs/lib/flake-version-info.nix
+self: finalLib: prevLib:
+{
+  trivial = prevLib.trivial // {
+    versionSuffix = ".${self.shortRev or "dirty"}";
+  };
+}
+//- store/nixpkgs/lib/options.nix
+{ lib }:
+{
+  /**
+    Creates an option.
+  */
+  mkOption =
+    {
+      default ? null,
+      description ? null,
+      type ? null,
+    }@attrs:
+    attrs // { _type = "option"; };
+}
+//- store/nixpkgs/lib/trivial.nix
+{ lib }:
+{
+  /**
+    The identity function.
+
+    # Type
+
+    ```
+    id :: a -> a
+    ```
+  */
+  id = x: x;
+
+  /**
+    The constant function.
+  */
+  const = x: y: x;
+
+  version = "26.05" + lib.trivial.versionSuffix;
+  versionSuffix = "pre";
+}
+//- expected.snap
+-- flake.nix:10:27-10:28 completion
+replace 10:27-10:27
+- __unfix__ [Field] attribute
+    =>       plain = nixpkgs.lib.__unfix__;
+- const [Field] attribute: Any -> Any -> Any
+    =>       plain = nixpkgs.lib.const;
+    doc (markdown): The constant function.
+- extend [Field] attribute: Any -> { … }
+    =>       plain = nixpkgs.lib.extend;
+- extends [Field] attribute: (Function) -> (Function) -> { ... } -> { ... }
+    =>       plain = nixpkgs.lib.extends;
+    doc (markdown): Applies an overlay to a fixed-point function. …
+- fix [Field] attribute: (Function) -> a
+    =>       plain = nixpkgs.lib.fix;
+    doc (markdown): The fixed point of `f`. …
+- fix' [Field] attribute: (Function) -> a
+    =>       plain = nixpkgs.lib.fix';
+    doc (markdown): A fixed point that records `f`. …
+- fixedPoints [Field] attribute: { extends :: Function; fix :: Function; fix' :: Function; makeExtensible :: Function; …; }
+    =>       plain = nixpkgs.lib.fixedPoints;
+- id [Field] attribute: a -> a
+    =>       plain = nixpkgs.lib.id;
+    doc (markdown): The identity function. …
+- makeExtensible [Field] attribute: Any -> { … }
+    =>       plain = nixpkgs.lib.makeExtensible;
+    doc (markdown): An extensible set.
+- makeExtensibleWithCustomName [Field] attribute: Any -> Any -> { … }
+    =>       plain = nixpkgs.lib.makeExtensibleWithCustomName;
+    doc (markdown): An extensible set with a custom extender name.
+- mkOption [Field] attribute: { … } -> { … }
+    =>       plain = nixpkgs.lib.mkOption;
+    doc (markdown): Creates an option.
+- nixosSystem [Field] attribute: Any -> { … }
+    =>       plain = nixpkgs.lib.nixosSystem;
+    doc (markdown): Creates a NixOS system configuration.
+- options [Field] attribute: { mkOption :: Function; }
+    =>       plain = nixpkgs.lib.options;
+- trivial [Field] attribute: { const :: Function; id :: Function; version :: String; versionSuffix :: String; }
+    =>       plain = nixpkgs.lib.trivial;
+- version [Field] attribute: String
+    =>       plain = nixpkgs.lib.version;
+
+-- flake.nix:12:25-12:26 completion
+replace 12:25-12:25
+- __unfix__ [Field] attribute
+    =>       extended = direct.__unfix__;
+- const [Field] attribute: Any -> Any -> Any
+    =>       extended = direct.const;
+    doc (markdown): The constant function.
+- extend [Field] attribute: Any -> { … }
+    =>       extended = direct.extend;
+- extends [Field] attribute: (Function) -> (Function) -> { ... } -> { ... }
+    =>       extended = direct.extends;
+    doc (markdown): Applies an overlay to a fixed-point function. …
+- fix [Field] attribute: (Function) -> a
+    =>       extended = direct.fix;
+    doc (markdown): The fixed point of `f`. …
+- fix' [Field] attribute: (Function) -> a
+    =>       extended = direct.fix';
+    doc (markdown): A fixed point that records `f`. …
+- fixedPoints [Field] attribute: { extends :: Function; fix :: Function; fix' :: Function; makeExtensible :: Function; …; }
+    =>       extended = direct.fixedPoints;
+- id [Field] attribute: a -> a
+    =>       extended = direct.id;
+    doc (markdown): The identity function. …
+- makeExtensible [Field] attribute: Any -> { … }
+    =>       extended = direct.makeExtensible;
+    doc (markdown): An extensible set.
+- makeExtensibleWithCustomName [Field] attribute: Any -> Any -> { … }
+    =>       extended = direct.makeExtensibleWithCustomName;
+    doc (markdown): An extensible set with a custom extender name.
+- mkOption [Field] attribute: { … } -> { … }
+    =>       extended = direct.mkOption;
+    doc (markdown): Creates an option.
+- nixosSystem [Field] attribute: Any -> { … }
+    =>       extended = direct.nixosSystem;
+    doc (markdown): Creates a NixOS system configuration.
+- nvim [Field] attribute: { a :: Int; }
+    =>       extended = direct.nvim;
+- options [Field] attribute: { mkOption :: Function; }
+    =>       extended = direct.options;
+- trivial [Field] attribute: { const :: Function; id :: Function; version :: String; versionSuffix :: String; }
+    =>       extended = direct.trivial;
+- version [Field] attribute: String
+    =>       extended = direct.version;
+
+-- flake.nix:14:22-14:23 completion
+replace 14:22-14:22
+- __unfix__ [Field] attribute
+    =>       imported = lib.__unfix__;
+- const [Field] attribute: Any -> Any -> Any
+    =>       imported = lib.const;
+    doc (markdown): The constant function.
+- extend [Field] attribute: Any -> { … }
+    =>       imported = lib.extend;
+- extends [Field] attribute: (Function) -> (Function) -> { ... } -> { ... }
+    =>       imported = lib.extends;
+    doc (markdown): Applies an overlay to a fixed-point function. …
+- fix [Field] attribute: (Function) -> a
+    =>       imported = lib.fix;
+    doc (markdown): The fixed point of `f`. …
+- fix' [Field] attribute: (Function) -> a
+    =>       imported = lib.fix';
+    doc (markdown): A fixed point that records `f`. …
+- fixedPoints [Field] attribute: { extends :: Function; fix :: Function; fix' :: Function; makeExtensible :: Function; …; }
+    =>       imported = lib.fixedPoints;
+- id [Field] attribute: a -> a
+    =>       imported = lib.id;
+    doc (markdown): The identity function. …
+- makeExtensible [Field] attribute: Any -> { … }
+    =>       imported = lib.makeExtensible;
+    doc (markdown): An extensible set.
+- makeExtensibleWithCustomName [Field] attribute: Any -> Any -> { … }
+    =>       imported = lib.makeExtensibleWithCustomName;
+    doc (markdown): An extensible set with a custom extender name.
+- mkOption [Field] attribute: { … } -> { … }
+    =>       imported = lib.mkOption;
+    doc (markdown): Creates an option.
+- nixosSystem [Field] attribute: Any -> { … }
+    =>       imported = lib.nixosSystem;
+    doc (markdown): Creates a NixOS system configuration.
+- nvim [Field] attribute: { option :: { … }; }
+    =>       imported = lib.nvim;
+- options [Field] attribute: { mkOption :: Function; }
+    =>       imported = lib.options;
+- trivial [Field] attribute: { const :: Function; id :: Function; version :: String; versionSuffix :: String; }
+    =>       imported = lib.trivial;
+- version [Field] attribute: String
+    =>       imported = lib.version;
+
+-- flake.nix:16:25-16:26 completion
+replace 16:25-16:25
+- option [Field] attribute: { _type :: String; default :: Int; }
+    =>       nested = lib.nvim.option;
+
+-- main.nix:6:7 completion
+replace 6:7-6:7
+- const [Field] attribute: Any -> Any -> Any
+    =>   lib.const
+    doc (markdown): The constant function.
+- extend [Field] attribute: Any -> { … }
+    =>   lib.extend
+    doc (markdown): Patches the library.
+- extends [Field] attribute: (Function) -> (Function) -> { ... } -> { ... }
+    =>   lib.extends
+    doc (markdown): Applies an overlay to a fixed-point function. …
+- fix [Field] attribute: (Function) -> a
+    =>   lib.fix
+    doc (markdown): The fixed point of `f`. …
+- fix' [Field] attribute: (Function) -> a
+    =>   lib.fix'
+    doc (markdown): A fixed point that records `f`. …
+- fixedPoints [Field] attribute: { extends :: Function; fix :: Function; fix' :: Function; makeExtensible :: Function; …; }
+    =>   lib.fixedPoints
+- id [Field] attribute: a -> a
+    =>   lib.id
+    doc (markdown): The identity function. …
+- makeExtensible [Field] attribute: Any -> { … }
+    =>   lib.makeExtensible
+    doc (markdown): An extensible set.
+- makeExtensibleWithCustomName [Field] attribute: Any -> Any -> { … }
+    =>   lib.makeExtensibleWithCustomName
+    doc (markdown): An extensible set with a custom extender name.
+- mkOption [Field] attribute: { … } -> { … }
+    =>   lib.mkOption
+    doc (markdown): Creates an option.
+- options [Field] attribute: { mkOption :: Function; }
+    =>   lib.options
+- trivial [Field] attribute: { const :: Function; id :: Function; version :: String; versionSuffix :: String; }
+    =>   lib.trivial
+- version [Field] attribute: String
+    =>   lib.version
+
+-- main.nix:8:11 completion
+no items
+
+=== formals-argument
+//- main.nix
+let
+  /**
+    Calls `f` with a point.
+
+    # Type
+
+    ```
+    withPoint :: ({ x :: Int; y :: Int; label :: String } -> a) -> a
+    ```
+  */
+  withPoint = f: f { x = 1; y = 2; label = "origin"; };
+in
+[
+  (({ name, }: name) { name = "a"; size = 3; })
+#           ^ completion
+  (withPoint ({ x, ... }: x))
+#                 ^ completion
+]
+//- expected.snap
+-- main.nix:14:13-14:14 completion
+replace 14:13-14:13
+- size [Property] formal: Int
+    =>   (({ name, size}: name) { name = "a"; size = 3; })
+
+-- main.nix:16:19-16:20 completion
+replace 16:19-16:19
+- label [Property] formal: String
+    filter: label
+    =>   (withPoint ({ x, label, ... }: x))
+- y [Property] formal: Int
+    filter: y
+    =>   (withPoint ({ x, y, ... }: x))
+
+=== formals-flake-parts
+//- flake.nix
+{
+  outputs =
+    inputs@{ flake-parts, ... }:
+    flake-parts.lib.mkFlake
+      {
+        inherit inputs;
+        specialArgs = { hosts = [ ]; };
+      }
+      ({ withSystem, ... }: {
+#                    ^ completion
+        systems = [ "x86_64-linux" ];
+        _module.args.flakeWide = 1;
+        perSystem =
+          { pkgs, ... }:
+#                 ^ completion
+          {
+            _module.args.perSystemOnly = 2;
+          };
+      });
+}
+//- module.nix
+{ self, ... }:
+#       ^ completion
+{
+  flake.overlays = { };
+}
+//- expected.snap
+-- flake.nix:9:22-9:23 completion
+replace 9:22-9:22
+- config [Variable] module argument
+    filter: config
+    =>       ({ withSystem, config, ... }: {
+- extendModules [Variable] module argument
+    filter: extendModules
+    =>       ({ withSystem, extendModules, ... }: {
+- flake-parts-lib [Variable] flake-parts argument
+    filter: flake-parts-lib
+    =>       ({ withSystem, flake-parts-lib, ... }: {
+- flakeWide [Variable] module argument, `_module.args`
+    filter: flakeWide
+    =>       ({ withSystem, flakeWide, ... }: {
+- getSystem [Variable] flake-parts argument
+    filter: getSystem
+    =>       ({ withSystem, getSystem, ... }: {
+- getSystemIgnoreWarning [Variable] flake-parts argument
+    filter: getSystemIgnoreWarning
+    =>       ({ withSystem, getSystemIgnoreWarning, ... }: {
+- hosts [Variable] flake-parts argument, `specialArgs`
+    filter: hosts
+    =>       ({ withSystem, hosts, ... }: {
+- inputs [Variable] flake-parts argument
+    filter: inputs
+    =>       ({ withSystem, inputs, ... }: {
+- lib [Variable] module argument
+    filter: lib
+    =>       ({ withSystem, lib, ... }: {
+- moduleLocation [Variable] flake-parts argument
+    filter: moduleLocation
+    =>       ({ withSystem, moduleLocation, ... }: {
+- moduleType [Variable] module argument
+    filter: moduleType
+    =>       ({ withSystem, moduleType, ... }: {
+- moduleWithSystem [Variable] flake-parts argument
+    filter: moduleWithSystem
+    =>       ({ withSystem, moduleWithSystem, ... }: {
+- options [Variable] module argument
+    filter: options
+    =>       ({ withSystem, options, ... }: {
+- self [Variable] flake-parts argument
+    filter: self
+    =>       ({ withSystem, self, ... }: {
+- specialArgs [Variable] module argument
+    filter: specialArgs
+    =>       ({ withSystem, specialArgs, ... }: {
+
+-- flake.nix:14:19-14:20 completion
+replace 14:19-14:19
+- config [Variable] module argument
+    filter: config
+    =>           { pkgs, config, ... }:
+- extendModules [Variable] module argument
+    filter: extendModules
+    =>           { pkgs, extendModules, ... }:
+- inputs' [Variable] flake-parts per-system argument
+    filter: inputs'
+    =>           { pkgs, inputs', ... }:
+- lib [Variable] module argument
+    filter: lib
+    =>           { pkgs, lib, ... }:
+- moduleType [Variable] module argument
+    filter: moduleType
+    =>           { pkgs, moduleType, ... }:
+- options [Variable] module argument
+    filter: options
+    =>           { pkgs, options, ... }:
+- perSystemOnly [Variable] module argument, `_module.args`
+    filter: perSystemOnly
+    =>           { pkgs, perSystemOnly, ... }:
+- self' [Variable] flake-parts per-system argument
+    filter: self'
+    =>           { pkgs, self', ... }:
+- specialArgs [Variable] module argument
+    filter: specialArgs
+    =>           { pkgs, specialArgs, ... }:
+- system [Variable] flake-parts per-system argument
+    filter: system
+    =>           { pkgs, system, ... }:
+
+-- module.nix:1:9-1:10 completion
+replace 1:9-1:9
+- config [Variable] module argument
+    filter: config
+    => { self, config, ... }:
+- extendModules [Variable] module argument
+    filter: extendModules
+    => { self, extendModules, ... }:
+- flake-parts-lib [Variable] flake-parts argument
+    filter: flake-parts-lib
+    => { self, flake-parts-lib, ... }:
+- getSystem [Variable] flake-parts argument
+    filter: getSystem
+    => { self, getSystem, ... }:
+- getSystemIgnoreWarning [Variable] flake-parts argument
+    filter: getSystemIgnoreWarning
+    => { self, getSystemIgnoreWarning, ... }:
+- inputs [Variable] flake-parts argument
+    filter: inputs
+    => { self, inputs, ... }:
+- lib [Variable] module argument
+    filter: lib
+    => { self, lib, ... }:
+- moduleLocation [Variable] flake-parts argument
+    filter: moduleLocation
+    => { self, moduleLocation, ... }:
+- moduleType [Variable] module argument
+    filter: moduleType
+    => { self, moduleType, ... }:
+- moduleWithSystem [Variable] flake-parts argument
+    filter: moduleWithSystem
+    => { self, moduleWithSystem, ... }:
+- options [Variable] module argument
+    filter: options
+    => { self, options, ... }:
+- specialArgs [Variable] module argument
+    filter: specialArgs
+    => { self, specialArgs, ... }:
+- withSystem [Variable] flake-parts argument
+    filter: withSystem
+    => { self, withSystem, ... }:
+
+=== formals-module
+//- configuration.nix
+{ config, ... }:
+#         ^ completion
+{
+  imports = [ ];
+  _module.args.secrets = { };
+  config._module.args.hosts = [ ];
+}
+//- expected.snap
+-- configuration.nix:1:11-1:12 completion
+replace 1:11-1:11
+- extendModules [Variable] module argument
+    filter: extendModules
+    => { config, extendModules, ... }:
+- hosts [Variable] module argument, `_module.args`
+    filter: hosts
+    => { config, hosts, ... }:
+- lib [Variable] module argument
+    filter: lib
+    => { config, lib, ... }:
+- moduleType [Variable] module argument
+    filter: moduleType
+    => { config, moduleType, ... }:
+- modulesPath [Variable] module argument
+    filter: modulesPath
+    => { config, modulesPath, ... }:
+- options [Variable] module argument
+    filter: options
+    => { config, options, ... }:
+- pkgs [Variable] module argument
+    filter: pkgs
+    => { config, pkgs, ... }:
+- secrets [Variable] module argument, `_module.args`
+    filter: secrets
+    => { config, secrets, ... }:
+- specialArgs [Variable] module argument
+    filter: specialArgs
+    => { config, specialArgs, ... }:
+
+=== formals-module-evaluated
+//- configuration.nix
+{ config, ... }:
+#         ^ completion
+{
+  networking.hostName = "box";
+}
+//- eval.toml
+modules = ["configuration.nix"]
+args = ["pkgs", "utils", "extendModules", "moduleType"]
+special-args = ["modulesPath", "inputs"]
+//- expected.snap
+-- configuration.nix:1:11-1:12 completion
+replace 1:11-1:11
+- extendModules [Variable] module argument
+    filter: extendModules
+    => { config, extendModules, ... }:
+- inputs [Variable] module argument, `specialArgs`
+    filter: inputs
+    => { config, inputs, ... }:
+- lib [Variable] module argument
+    filter: lib
+    => { config, lib, ... }:
+- moduleType [Variable] module argument
+    filter: moduleType
+    => { config, moduleType, ... }:
+- modulesPath [Variable] module argument, `specialArgs`
+    filter: modulesPath
+    => { config, modulesPath, ... }:
+- options [Variable] module argument
+    filter: options
+    => { config, options, ... }:
+- pkgs [Variable] module argument, `_module.args`
+    filter: pkgs
+    => { config, pkgs, ... }:
+- specialArgs [Variable] module argument
+    filter: specialArgs
+    => { config, specialArgs, ... }:
+- utils [Variable] module argument, `_module.args`
+    filter: utils
+    => { config, utils, ... }:
+
+=== inferred-types
+//- main.nix
+let
+  mk = { name, version ? "1.0" }: { inherit name version; full = "${name}-${version}"; };
+  result = (mk { name = "x"; }).;
+#                               ^ completion
+  uses = cfg: cfg.enable && cfg.settings.port > 0 || cfg.;
+#                                                        ^ completion
+  nested = cfg: cfg.settings.port + cfg.settings.;
+#                                                ^ completion
+  fromWith = with { alpha = 1; beta = "b"; }; al;
+#                                               ^ completion
+  builtin = (builtins.parseDrvName "hello-1.0").;
+#                                               ^ completion
+in
+result
+//- expected.snap
+-- main.nix:3:33-3:34 completion
+replace 3:33-3:33
+- full [Field] attribute: String
+    =>   result = (mk { name = "x"; }).full;
+- name [Field] attribute: String
+    =>   result = (mk { name = "x"; }).name;
+- version [Field] attribute: String
+    =>   result = (mk { name = "x"; }).version;
+
+-- main.nix:5:58-5:59 completion
+replace 5:58-5:58
+- enable [Field] attribute
+    =>   uses = cfg: cfg.enable && cfg.settings.port > 0 || cfg.enable;
+- settings [Field] attribute: { port :: Any; ... }
+    =>   uses = cfg: cfg.enable && cfg.settings.port > 0 || cfg.settings;
+
+-- main.nix:7:50-7:51 completion
+replace 7:50-7:50
+- port [Field] attribute
+    =>   nested = cfg: cfg.settings.port + cfg.settings.port;
+
+-- main.nix:9:49-9:50 completion
+replace 9:47-9:49
+- alpha [Field] from `with { alpha = 1; beta = "b"; };`
+    =>   fromWith = with { alpha = 1; beta = "b"; }; alpha;
+
+-- main.nix:11:49-11:50 completion
+replace 11:49-11:49
+- name [Field] attribute: String
+    =>   builtin = (builtins.parseDrvName "hello-1.0").name;
+- version [Field] attribute: String
+    =>   builtin = (builtins.parseDrvName "hello-1.0").version;
+
+=== inherit-from
+//- main.nix
+let
+  source = { one = 1; two = 2; three = 3; };
+in
+{ inherit (source) one t
+#                       ^ completion
+//- expected.snap
+-- main.nix:4:25 completion
+replace 4:24-4:25
+- three [Field] attribute: Int
+    => { inherit (source) one three
+- two [Field] attribute: Int
+    => { inherit (source) one two
+
+=== inherit-names
+//- main.nix
+let
+  alpha = 1;
+  beta = 2;
+in
+{ inherit alpha 
+#               ^ completion
+//- expected.snap
+-- main.nix:5:17 completion
+replace 5:17-5:17
+- beta [Variable] let binding
+    => { inherit alpha beta
+
+=== inputs-formal
+//- .tack/default.nix
+# Stands for tack's resolver, which nib does not infer: `import` of it
+# gives the pins.
+throw "not inferred"
+//- flake.nix
+# A flake taking its inputs from tack, as `self` alone gets none.
+{
+  outputs =
+    { self }:
+    let
+      inputs = import ./.tack // { inherit self; };
+    in
+    {
+      pins = import ./.tack;
+      greeting = inputs.foo.lib.greeting;
+    };
+}
+//- lsp.toml
+tack = { dir = ".tack", pins = { foo = "store/foo", bar = "store/bar" } }
+//- module.nix
+# A module: `inputs` is the project's inputs, here tack's pins and the
+# flake as `self`.
+{ inputs, ... }:
+{
+  pins = inputs.;
+#               ^ completion
+  outputs = inputs.foo.;
+#                      ^ completion
+}
+//- store/bar/default.nix
+# Not a flake.
+{ fromBar = 1; }
+//- store/foo/flake.nix
+{
+  outputs = _: {
+    lib.greeting = "hello";
+    packages.x86_64-linux.default = 1;
+  };
+}
+//- expected.snap
+-- module.nix:5:17-5:18 completion
+replace 5:17-5:17
+- bar [Field] attribute
+    =>   pins = inputs.bar;
+- foo [Field] attribute: { lib :: { … }; packages :: { … }; ... }
+    =>   pins = inputs.foo;
+- self [Field] attribute: { greeting :: String; pins :: { … }; ... }
+    =>   pins = inputs.self;
+
+-- module.nix:7:24-7:25 completion
+replace 7:24-7:24
+- lib [Field] attribute: { greeting :: String; }
+    =>   outputs = inputs.foo.lib;
+- packages [Field] attribute: { x86_64-linux :: { … }; }
+    =>   outputs = inputs.foo.packages;
+
+=== interpolation
+//- main.nix
+let name = "x"; in "hello ${na}"
+#                             ^ completion
+//- expected.snap
+-- main.nix:1:31-1:32 completion
+replace 1:29-1:31
+- name [Variable] let binding
+    => let name = "x"; in "hello ${name}"
+
+=== keywords
+//- main.nix
+x: i
+#   ^ completion
+//- expected.snap
+-- main.nix:1:5 completion
+replace 1:4-1:5
+- import [Constant] builtin
+    => x: import
+- isNull [Constant] builtin
+    => x: isNull
+- if [Keyword] keyword (snippet)
+    filter: if
+    => x: if ${1:condition} then ${2:yes} else ${0:no}
+
+=== keywords-plain
+//- lsp.toml
+snippets = false
+//- main.nix
+x: i
+#   ^ completion
+//- expected.snap
+-- main.nix:1:5 completion
+replace 1:4-1:5
+- import [Constant] builtin
+    => x: import
+- isNull [Constant] builtin
+    => x: isNull
+- if [Keyword] keyword
+    => x: if
+
+=== lib-formal
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { nixpkgs, ... }: { };
+}
+//- lsp.toml
+inputs = { nixpkgs = "store/nixpkgs" }
+//- module.nix
+# A module: `lib` is the library of the flake's nixpkgs, with what an
+# extended library adds known from its uses.
+{ config, lib, ... }:
+let
+  inherit (lib.modules) mkIf;
+in
+{
+  enable = lib.nvim.option;
+  library = lib.;
+#               ^ completion
+  modules = lib.modules.;
+#                       ^ completion
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix, without its fixed point.
+let
+  lib = {
+    modules = import ./modules.nix { inherit lib; };
+    inherit (lib.modules) mkIf;
+    /**
+      The identity function.
+    */
+    id = x: x;
+  };
+in
+lib
+//- store/nixpkgs/lib/modules.nix
+{ lib }:
+{
+  /**
+    Makes a definition conditional.
+  */
+  mkIf = condition: content: {
+    _type = "if";
+    inherit condition content;
+  };
+}
+//- expected.snap
+-- module.nix:9:17-9:18 completion
+replace 9:17-9:17
+- id [Field] attribute: Any -> Any
+    =>   library = lib.id;
+    doc (markdown): The identity function.
+- mkIf [Field] attribute: Any -> Any -> { … }
+    =>   library = lib.mkIf;
+    doc (markdown): Makes a definition conditional.
+- modules [Field] attribute: { mkIf :: Function; }
+    =>   library = lib.modules;
+- nvim [Field] attribute: { option :: Any; ... }
+    =>   library = lib.nvim;
+
+-- module.nix:11:25-11:26 completion
+replace 11:25-11:25
+- mkIf [Field] attribute: Any -> Any -> { … }
+    =>   modules = lib.modules.mkIf;
+    doc (markdown): Makes a definition conditional.
+
+=== lib-formal-lookup
+//- lsp.toml
+nixpkgs = "store/nixpkgs"
+//- module.nix
+# Outside a flake, `lib` is the library of `<nixpkgs>`.
+{ config, lib, ... }:
+{
+  library = lib.;
+#               ^ completion
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix, without its fixed point.
+let
+  lib = {
+    modules = import ./modules.nix { inherit lib; };
+    inherit (lib.modules) mkIf;
+    /**
+      The identity function.
+    */
+    id = x: x;
+  };
+in
+lib
+//- store/nixpkgs/lib/modules.nix
+{ lib }:
+{
+  /**
+    Makes a definition conditional.
+  */
+  mkIf = condition: content: {
+    _type = "if";
+    inherit condition content;
+  };
+}
+//- expected.snap
+-- module.nix:4:17-4:18 completion
+replace 4:17-4:17
+- id [Field] attribute: Any -> Any
+    =>   library = lib.id;
+    doc (markdown): The identity function.
+- mkIf [Field] attribute: Any -> Any -> { … }
+    =>   library = lib.mkIf;
+    doc (markdown): Makes a definition conditional.
+- modules [Field] attribute: { mkIf :: Function; }
+    =>   library = lib.modules;
+
+=== lib-formal-none
+//- module.nix
+# Without a nixpkgs, `lib` offers what its uses imply.
+{ config, lib, ... }:
+let
+  inherit (lib.modules) mkIf;
+in
+{
+  enable = lib.nvim.option;
+  library = lib.;
+#               ^ completion
+}
+//- expected.snap
+-- module.nix:8:17-8:18 completion
+replace 8:17-8:17
+- modules [Field] attribute
+    =>   library = lib.modules;
+- nvim [Field] attribute: { option :: Any; ... }
+    =>   library = lib.nvim;
+
+=== library
+//- lib/default.nix
+let
+  lib = self: let callLibs = file: import file { lib = self; }; in {
+    lists = callLibs ./lists.nix;
+    inherit (self.lists) singleton;
+  };
+  fix = f: let x = f x; in x;
+in
+fix lib
+//- lib/lists.nix
+{ lib }:
+{
+  /**
+    Create a list with one element.
+
+    # Type
+
+    ```
+    singleton :: a -> [a]
+    ```
+  */
+  singleton = x: [ x ];
+  /** The number of elements. */
+  count = list: builtins.length list;
+}
+//- main.nix
+let
+  lib = import ./lib;
+in
+{
+  top = lib.;
+#           ^ completion
+  nested = lib.lists.;
+#                    ^ completion
+}
+//- expected.snap
+-- main.nix:5:13-5:14 completion
+replace 5:13-5:13
+- lists [Field] attribute: { count :: Function; singleton :: Function; }
+    =>   top = lib.lists;
+- singleton [Field] attribute: a -> [a]
+    =>   top = lib.singleton;
+    doc (markdown): Create a list with one element. …
+
+-- main.nix:7:22-7:23 completion
+replace 7:22-7:22
+- count [Field] attribute: Any -> Int
+    =>   nested = lib.lists.count;
+    doc (markdown): The number of elements.
+- singleton [Field] attribute: a -> [a]
+    =>   nested = lib.lists.singleton;
+    doc (markdown): Create a list with one element. …
+
+=== names-with-punctuation
+//- main.nix
+let
+  foo-bar' = 1;
+  "not an identifier" = 2;
+in
+[ foo-b foo-bar' ]
+#      ^ completion
+#         ^ completion
+//- expected.snap
+-- main.nix:5:8-5:9 completion
+replace 5:3-5:8
+- foo-bar' [Variable] let binding
+    => [ foo-bar' foo-bar' ]
+
+-- main.nix:5:11-5:12 completion
+replace 5:9-5:17
+- foo-bar' [Variable] let binding
+    => [ foo-b foo-bar' ]
+- fromTOML [Constant] builtin
+    => [ foo-b fromTOML ]
+
+=== non-ascii
+//- main.nix
+let grow = 1; in "äöü 🎉" + gr
+#                            ^ completion
+//- expected.snap
+-- main.nix:1:30 completion
+replace 1:28-1:30
+- grow [Variable] let binding
+    => let grow = 1; in "äöü 🎉" + grow
+
+=== offer-nothing
+//- main.nix
+let
+  fo
+#   ^ completion
+  value = { fi = 1; };
+#             ^ completion
+  f = { a,  }: a;
+#          ^ completion
+  # a comment fo
+#               ^ completion
+  s = "a string fo";
+#                 ^ completion
+in
+f
+//- expected.snap
+-- main.nix:2:5 completion
+no items
+
+-- main.nix:4:15-4:16 completion
+no items
+
+-- main.nix:6:12-6:13 completion
+no items
+
+-- main.nix:8:17 completion
+no items
+
+-- main.nix:10:19-10:20 completion
+no items
+
+=== or-keyword
+//- main.nix
+let a = { b = 1; }; in a.b o
+#                           ^ completion
+//- expected.snap
+-- main.nix:1:29 completion
+replace 1:28-1:29
+- or [Keyword] keyword
+    => let a = { b = 1; }; in a.b or
+
+=== paths
+//- main.nix
+[
+  ./su
+#     ^ completion
+  ./sub/
+#       ^ completion
+  ./sub/../o
+#           ^ completion
+  ./missing/
+#           ^ completion
+  (2 /)
+#     ^ completion
+]
+//- other.nix
+1
+//- sub/inner.nix
+1
+//- expected.snap
+-- main.nix:2:7 completion
+replace 2:5-2:7
+- sub/ [Folder]
+    =>   ./sub/
+
+-- main.nix:4:9 completion
+replace 4:9-4:9
+- inner.nix [File]
+    =>   ./sub/inner.nix
+
+-- main.nix:6:13 completion
+replace 6:12-6:13
+- other.nix [File]
+    =>   ./sub/../other.nix
+
+-- main.nix:8:13 completion
+no items
+
+-- main.nix:10:7-10:8 completion
+replace 10:7-10:7
+- abort [Constant] builtin
+    =>   (2 /abort)
+- baseNameOf [Constant] builtin
+    =>   (2 /baseNameOf)
+- break [Constant] builtin
+    =>   (2 /break)
+- builtins [Constant] builtin
+    =>   (2 /builtins)
+- derivation [Constant] builtin
+    =>   (2 /derivation)
+- derivationStrict [Constant] builtin
+    =>   (2 /derivationStrict)
+- dirOf [Constant] builtin
+    =>   (2 /dirOf)
+- false [Constant] builtin
+    =>   (2 /false)
+- fetchGit [Constant] builtin
+    =>   (2 /fetchGit)
+- fetchMercurial [Constant] builtin
+    =>   (2 /fetchMercurial)
+- fetchTarball [Constant] builtin
+    =>   (2 /fetchTarball)
+- fetchTree [Constant] builtin
+    =>   (2 /fetchTree)
+- fromTOML [Constant] builtin
+    =>   (2 /fromTOML)
+- import [Constant] builtin
+    =>   (2 /import)
+- isNull [Constant] builtin
+    =>   (2 /isNull)
+- map [Constant] builtin
+    =>   (2 /map)
+- null [Constant] builtin
+    =>   (2 /null)
+- placeholder [Constant] builtin
+    =>   (2 /placeholder)
+- removeAttrs [Constant] builtin
+    =>   (2 /removeAttrs)
+- scopedImport [Constant] builtin
+    =>   (2 /scopedImport)
+- throw [Constant] builtin
+    =>   (2 /throw)
+- toString [Constant] builtin
+    =>   (2 /toString)
+- true [Constant] builtin
+    =>   (2 /true)
+- assert [Keyword] keyword (snippet)
+    filter: assert
+    =>   (2 /assert ${1:condition}; $0)
+- if [Keyword] keyword (snippet)
+    filter: if
+    =>   (2 /if ${1:condition} then ${2:yes} else ${0:no})
+- let [Keyword] keyword (snippet)
+    filter: let
+    =>   (2 /let ${1:name} = ${2:value}; in $0)
+- rec [Keyword] keyword (snippet)
+    filter: rec
+    =>   (2 /rec { $0 })
+- with [Keyword] keyword (snippet)
+    filter: with
+    =>   (2 /with ${1:namespace}; $0)
+
+=== plain-client
+//- lsp.toml
+builtins = "lix-2.95"
+snippets = false
+markdown = false
+//- main.nix
+builtins.toJ
+#           ^ completion
+//- expected.snap
+-- main.nix:1:13 completion
+replace 1:10-1:13
+- toJSON [Function] builtin function, 1 argument: e
+    => builtins.toJSON
+    doc (plain): Return a string containing a JSON representation of *e*. Strings, …
+
+=== scope-shadowing
+//- main.nix
+let
+  value = 1;
+  valid = true;
+in
+{ value ? "default", ... }:
+let inner = value; in val
+#                        ^ completion
+//- expected.snap
+-- main.nix:6:26 completion
+replace 6:23-6:26
+- value [TypeParameter] formal, default `"default"`
+    => let inner = value; in value
+- valid [Variable] let binding
+    => let inner = value; in valid
+
+=== select-end-of-file
+//- main.nix
+let a = 1; in a.
+#               ^ completion
+//- expected.snap
+-- main.nix:1:17 completion
+no items
+
+=== select-let
+//- main.nix
+let
+  set = { bee = 1; cee.dee = 2; "quoted key" = 3; inherit (other) eff; };
+  other = { eff = 4; };
+  alias = set;
+in {
+  whole = set.;
+#             ^ completion
+  nested = alias.cee.;
+#                    ^ completion
+  partial = set.b;
+#                ^ completion
+}
+//- expected.snap
+-- main.nix:6:15-6:16 completion
+replace 6:15-6:15
+- bee [Field] attribute: Int
+    =>   whole = set.bee;
+- cee [Field] attribute: { dee :: Int; }
+    =>   whole = set.cee;
+- eff [Field] attribute: Int
+    =>   whole = set.eff;
+- quoted key [Field] attribute: Int
+    filter: quoted key
+    =>   whole = set."quoted key";
+
+-- main.nix:8:22-8:23 completion
+replace 8:22-8:22
+- dee [Field] attribute: Int
+    =>   nested = alias.cee.dee;
+
+-- main.nix:10:18-10:19 completion
+replace 10:17-10:18
+- bee [Field] attribute: Int
+    =>   partial = set.bee;
+
+=== select-unclosed
+//- main.nix
+let s = { x = 1; y.z = 2; } // { w = 3; }; in { r = s.
+#                                                     ^ completion
+//- expected.snap
+-- main.nix:1:55 completion
+replace 1:55-1:55
+- w [Field] attribute: Int
+    => let s = { x = 1; y.z = 2; } // { w = 3; }; in { r = s.w
+- x [Field] attribute: Int
+    => let s = { x = 1; y.z = 2; } // { w = 3; }; in { r = s.x
+- y [Field] attribute: { z :: Int; }
+    => let s = { x = 1; y.z = 2; } // { w = 3; }; in { r = s.y
+
+=== then-else
+//- main.nix
+x: if x then 1 el
+#                ^ completion
+//- expected.snap
+-- main.nix:1:18 completion
+replace 1:16-1:18
+- else [Keyword] keyword
+    => x: if x then 1 else
+
+=== with-builtins
+//- main.nix
+with builtins; toJ
+#                 ^ completion
+//- expected.snap
+-- main.nix:1:19 completion
+replace 1:16-1:19
+- toJSON [Constant] builtin (from `with builtins;`)
+    => with builtins; toJSON
+
+=== with-literal-set
+//- main.nix
+let
+  lib = { mapAttrs = f: s: s; mkIf = c: v: v; };
+in
+with lib; mk
+#           ^ completion
+//- expected.snap
+-- main.nix:4:13 completion
+replace 4:11-4:13
+- mkIf [Field] from `with lib;`
+    => with lib; mkIf
+
+=== with-nested
+//- main.nix
+with { aa = 1; ab = 2; };
+with { ab = 3; ac = 4; };
+a
+#^ completion
+//- expected.snap
+-- main.nix:3:2 completion
+replace 3:1-3:2
+- ab [Field] from `with { ab = 3; ac = 4; };`
+    => ab
+- ac [Field] from `with { ab = 3; ac = 4; };`
+    => ac
+- aa [Field] from `with { aa = 1; ab = 2; };`
+    => aa
+- abort [Constant] builtin
+    => abort
+- assert [Keyword] keyword (snippet)
+    filter: assert
+    => assert ${1:condition}; $0
+
+=== with-unknown
+//- main.nix
+{ lib }:
+with lib; mkI
+#            ^ completion
+//- expected.snap
+-- main.nix:2:14 completion
+no items
+

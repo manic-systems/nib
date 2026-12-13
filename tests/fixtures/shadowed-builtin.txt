@@ -1,0 +1,110 @@
+=== formal
+//- default.nix
+let f = { toString }: toString; in f
+//- expected.snap
+-- default.nix
+default.nix:1:11: warning[shadowed-builtin]: `toString` shadows a builtin
+  |
+1 | let f = { toString }: toString; in f
+  |           ^^^^^^^^
+
+=== inherit-from-builtins
+//- default.nix
+# nib-test: eval
+let inherit (builtins) length; in length [ 1 2 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inherit-from-other-set
+//- default.nix
+# nib-test: eval
+let lib = { map = 1; }; inherit (lib) map; in map
+//- expected.snap
+-- default.nix
+default.nix:2:39: warning[shadowed-builtin]: `map` shadows a builtin
+  |
+2 | let lib = { map = 1; }; inherit (lib) map; in map
+  |                                       ^^^
+
+=== lambda-argument
+//- default.nix
+builtins: builtins.x
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[shadowed-builtin]: `builtins` shadows a builtin
+  |
+1 | builtins: builtins.x
+  | ^^^^^^^^
+
+=== let-map
+//- default.nix
+# nib-test: eval
+let map = 1; in map
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[shadowed-builtin]: `map` shadows a builtin
+  |
+2 | let map = 1; in map
+  |     ^^^
+
+=== nonrec-attrset-keys
+//- default.nix
+# nib-test: eval
+{ map = 1; toString = 2; null = 3; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== null-and-true
+//- default.nix
+# nib-test: eval
+let null = 1; true = 2; in null + true
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[shadowed-builtin]: `null` shadows a builtin
+  |
+2 | let null = 1; true = 2; in null + true
+  |     ^^^^
+default.nix:2:15: warning[shadowed-builtin]: `true` shadows a builtin
+  |
+2 | let null = 1; true = 2; in null + true
+  |               ^^^^
+
+=== ordinary-names
+//- default.nix
+# nib-test: eval
+let mapping = 1; str = 2; in mapping + str
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== plain-inherit
+//- default.nix
+# nib-test: eval
+let inherit map; in map (x: x) [ 1 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== rec-attribute
+//- default.nix
+rec { import = 1; b = import; }
+//- expected.snap
+-- default.nix
+default.nix:1:7: warning[shadowed-builtin]: `import` shadows a builtin
+  |
+1 | rec { import = 1; b = import; }
+  |       ^^^^^^
+
+=== throw
+//- default.nix
+# nib-test: eval
+let throw = 5; in throw
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[shadowed-builtin]: `throw` shadows a builtin
+  |
+2 | let throw = 5; in throw
+  |     ^^^^^
+

@@ -1,0 +1,46 @@
+=== float-ok
+//- default.nix
+# nib-test: eval
+123456789012345678901234567890.0
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== huge
+//- default.nix
+{ n = 99999999999999999999999999; }
+//- expected.snap
+-- default.nix
+default.nix:1:7: error[number-out-of-range]: integer `99999999999999999999999999` does not fit in 64 bits
+  |
+1 | { n = 99999999999999999999999999; }
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+=== in-list
+//- default.nix
+[ 1 18446744073709551616 ]
+//- expected.snap
+-- default.nix
+default.nix:1:5: error[number-out-of-range]: integer `18446744073709551616` does not fit in 64 bits
+  |
+1 | [ 1 18446744073709551616 ]
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+=== just-over-max
+//- default.nix
+9223372036854775808
+//- expected.snap
+-- default.nix
+default.nix:1:1: error[number-out-of-range]: integer `9223372036854775808` does not fit in 64 bits
+  |
+1 | 9223372036854775808
+  | ^^^^^^^^^^^^^^^^^^^
+
+=== max-ok
+//- default.nix
+# nib-test: eval
+9223372036854775807
+//- expected.snap
+-- default.nix
+no diagnostics
+

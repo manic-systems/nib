@@ -1,0 +1,14 @@
+coreutils
+findutils
+diffutils
+gnused
+gnugrep
+gawk
+gnutar
+gzip
+bzip2
+gnumake
+bashNonInteractive
+patch
+xz
+file

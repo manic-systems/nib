@@ -1,0 +1,278 @@
+=== basic-formal
+//- default.nix
+{ lib, c }: if c then { a = 1; } else { }
+//- expected.snap
+-- default.nix
+default.nix:1:13: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+1 | { lib, c }: if c then { a = 1; } else { }
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, c }: lib.optionalAttrs c { a = 1; }
+
+=== comments
+//- default.nix
+{ lib, c }: [
+  (if c then { a = 1; # one
+  } else { })
+  (if /* why */ c then { b = 2; } else { })
+  (if c then { c = 3; } else { /* nothing */ })
+  (if c then { d = 4; } /* else-branch */ else { })
+  (
+    # outside the conditional
+    if c then { e = 5; } else { }
+  )
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+2 |   (if c then { a = 1; # one
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^
+3 |   } else { })
+  |   ^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:4:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+4 |   (if /* why */ c then { b = 2; } else { })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+default.nix:5:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+5 |   (if c then { c = 3; } else { /* nothing */ })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+default.nix:6:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+6 |   (if c then { d = 4; } /* else-branch */ else { })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+default.nix:9:5: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+9 |     if c then { e = 5; } else { }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, c }: [
+  (lib.optionalAttrs c { a = 1; # one
+  })
+  (if /* why */ c then { b = 2; } else { })
+  (if c then { c = 3; } else { /* nothing */ })
+  (if c then { d = 4; } /* else-branch */ else { })
+  (
+    # outside the conditional
+    lib.optionalAttrs c { e = 5; }
+  )
+]
+
+=== conditions
+//- default.nix
+{ lib, a, b, stdenv, f }: [
+  (if stdenv.isLinux then { x = 1; } else { })
+  (if a && b then { x = 2; } else { })
+  (if f a then { x = 3; } else { })
+  (if a == b then { } else { x = 4; })
+  (if stdenv.isLinux then { } else { x = 5; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+2 |   (if stdenv.isLinux then { x = 1; } else { })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:3:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+3 |   (if a && b then { x = 2; } else { })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:4:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+4 |   (if f a then { x = 3; } else { })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:5:4: warning[manual-optional-attrs]: use `lib.optionalAttrs` with the opposite condition
+  |
+5 |   (if a == b then { } else { x = 4; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:6:4: warning[manual-optional-attrs]: use `lib.optionalAttrs` with the opposite condition
+  |
+6 |   (if stdenv.isLinux then { } else { x = 5; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, a, b, stdenv, f }: [
+  (lib.optionalAttrs stdenv.isLinux { x = 1; })
+  (lib.optionalAttrs (a && b) { x = 2; })
+  (lib.optionalAttrs (f a) { x = 3; })
+  (lib.optionalAttrs (!(a == b)) { x = 4; })
+  (lib.optionalAttrs (!stdenv.isLinux) { x = 5; })
+]
+
+=== double-negation
+//- default.nix
+{ lib, a, b, c }: [
+  (if !c then { } else { x = 1; })
+  (if !(a || b) then { } else { y = 2; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-optional-attrs]: use `lib.optionalAttrs` with the opposite condition
+  |
+2 |   (if !c then { } else { x = 1; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:3:4: warning[manual-optional-attrs]: use `lib.optionalAttrs` with the opposite condition
+  |
+3 |   (if !(a || b) then { } else { y = 2; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, a, b, c }: [
+  (lib.optionalAttrs c { x = 1; })
+  (lib.optionalAttrs (a || b) { y = 2; })
+]
+
+=== let-bound-lib
+//- default.nix
+let
+  lib = import ./lib.nix;
+in
+c: if c then { a = 1; } else { }
+//- expected.snap
+-- default.nix
+default.nix:4:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+4 | c: if c then { a = 1; } else { }
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+let
+  lib = import ./lib.nix;
+in
+c: lib.optionalAttrs c { a = 1; }
+
+=== mirrored
+//- default.nix
+{ lib, c }: if c then { } else { a = 1; b = 2; }
+//- expected.snap
+-- default.nix
+default.nix:1:13: warning[manual-optional-attrs]: use `lib.optionalAttrs` with the opposite condition
+  |
+1 | { lib, c }: if c then { } else { a = 1; b = 2; }
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, c }: lib.optionalAttrs (!c) { a = 1; b = 2; }
+
+=== neighbours
+//- default.nix
+{ lib, c, s }: [
+  (if c then s else { })
+  (if c then { } else s)
+  (if c then { } else { })
+  (if c then { a = 1; } else { b = 2; })
+  (if c then { a = 1; } else [ ])
+  (if c then [ 1 ] else { })
+  (if c then ({ a = 1; }) else { })
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== no-lib
+//- default.nix
+{ c }: [
+  (if c then { a = 1; } else { })
+  (with lib; if c then { a = 1; } else { })
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== non-ascii
+//- default.nix
+{ lib, flag }:
+if flag then {
+  "ä" = "日本語"; # ö
+} else { }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+2 | if flag then {
+  | ^^^^^^^^^^^^^^
+3 |   "ä" = "日本語"; # ö
+  |   ^^^^^^^^^^^^^^^^
+4 | } else { }
+  | ^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, flag }:
+lib.optionalAttrs flag {
+  "ä" = "日本語"; # ö
+}
+
+=== pkgs-lib
+//- default.nix
+{ pkgs, c }: if c then { inherit (pkgs) hello; } else { }
+//- expected.snap
+-- default.nix
+default.nix:1:14: warning[manual-optional-attrs]: use `pkgs.lib.optionalAttrs`
+  |
+1 | { pkgs, c }: if c then { inherit (pkgs) hello; } else { }
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `pkgs.lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ pkgs, c }: pkgs.lib.optionalAttrs c { inherit (pkgs) hello; }
+
+=== rec-and-dotted
+//- default.nix
+{ lib, c, d }: [
+  (if c then rec { a = 1; b = a; } else { })
+  (if c then { x.y.z = 1; } else { })
+  (if d then { } else { inherit lib; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+2 |   (if c then rec { a = 1; b = a; } else { })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:3:4: warning[manual-optional-attrs]: use `lib.optionalAttrs`
+  |
+3 |   (if c then { x.y.z = 1; } else { })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+default.nix:4:4: warning[manual-optional-attrs]: use `lib.optionalAttrs` with the opposite condition
+  |
+4 |   (if d then { } else { inherit lib; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.optionalAttrs`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, c, d }: [
+  (lib.optionalAttrs c rec { a = 1; b = a; })
+  (lib.optionalAttrs c { x.y.z = 1; })
+  (lib.optionalAttrs (!d) { inherit lib; })
+]
+
+=== shadowed-lib
+//- default.nix
+{ lib, c }:
+let
+  lib = { optionalAttrs = _: x: x; };
+in
+if c then { a = 1; } else { }
+//- expected.snap
+-- default.nix
+no diagnostics
+

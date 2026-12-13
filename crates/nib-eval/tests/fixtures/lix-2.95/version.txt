@@ -1,0 +1,9 @@
+nix (Lix, like Nix) 2.95.4
+System type: x86_64-linux
+Additional system types: aarch64-linux, armv7l-linux, i686-linux, loongarch64-linux, mips-linux, mips64-linux, mips64el-linux, mipsel-linux, powerpc-linux, powerpc64-linux, powerpc64le-linux, riscv32-linux, riscv64-linux, s390x-linux
+Features: gc, signed-caches
+System configuration file: /etc/nix/nix.conf
+User configuration files: /home/user/.config/nix/nix.conf:/etc/xdg/nix/nix.conf:/home/user/.nix-profile/etc/xdg/nix/nix.conf:/home/user/.local/state/nix/profile/etc/xdg/nix/nix.conf:/home/user/.local/state/nix/profile/etc/xdg/nix/nix.conf:/etc/profiles/per-user/user/etc/xdg/nix/nix.conf:/nix/var/nix/profiles/default/etc/xdg/nix/nix.conf:/run/current-system/sw/etc/xdg/nix/nix.conf
+Store directory: /nix/store
+State directory: /nix/var/nix
+Data directory: /nix/store/kwsb94d8w7xmkqziq86anppfx0xzqjwy-lix-2.95.4/share

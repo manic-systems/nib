@@ -1,0 +1,284 @@
+=== comment-before-in
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+  # the inner part
+in let
+  b = 2;
+in a + b
+//- expected.snap
+-- default.nix
+default.nix:5:4: warning[collapsible-let]: merge the nested `let` blocks
+  |
+5 | in let
+  |    ^^^
+  = note (2:1): outer `let`
+
+=== comment-between
+//- default.nix
+# nib-test: eval
+let a = 1; in
+# between
+let b = 2; in a + b
+//- expected.snap
+-- default.nix
+default.nix:4:1: warning[collapsible-let]: merge the nested `let` blocks
+  |
+4 | let b = 2; in a + b
+  | ^^^
+  = note (2:1): outer `let`
+
+=== comment-trailing-binding
+//- default.nix
+# nib-test: eval
+let a = 1; # one
+in let b = 2; in a + b
+//- expected.snap
+-- default.nix
+default.nix:3:4: warning[collapsible-let]: merge the nested `let` blocks
+  |
+3 | in let b = 2; in a + b
+  |    ^^^
+  = note (2:1): outer `let`
+
+=== dotted-same-name
+//- default.nix
+# nib-test: eval
+let a.x = 1; in let a.y = 2; in a.y
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== empty-outer
+//- default.nix
+# nib-test: eval
+let in let b = 2; in b
+//- expected.snap
+-- default.nix
+default.nix:2:8: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let in let b = 2; in b
+  |        ^^^
+  = note (2:1): outer `let`
+  = fix (safe): Merge `let` blocks
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let b = 2; in b
+
+=== in-lambda-body
+//- default.nix
+# nib-test: eval
+(x: let a = x; in let b = 2; in a + b) 1
+//- expected.snap
+-- default.nix
+default.nix:2:19: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | (x: let a = x; in let b = 2; in a + b) 1
+  |                   ^^^
+  = note (2:5): outer `let`
+  = fix (safe): Merge `let` blocks
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+(x: let a = x; b = 2; in a + b) 1
+
+=== inner-in-binding-value
+//- default.nix
+# nib-test: eval
+let a = let b = 1; in b; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inner-plain-inherit
+//- default.nix
+# nib-test: eval
+let z = 5; in let a = 1; in let inherit z; b = 2; in a + b + z
+//- expected.snap
+-- default.nix
+default.nix:2:15: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let z = 5; in let a = 1; in let inherit z; b = 2; in a + b + z
+  |               ^^^
+  = note (2:1): outer `let`
+  = fix (safe): Merge `let` blocks
+default.nix:2:29: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let z = 5; in let a = 1; in let inherit z; b = 2; in a + b + z
+  |                             ^^^
+  = note (2:15): outer `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let z = 5; a = 1; in let inherit z; b = 2; in a + b + z
+
+=== inner-rebinds-outer-name
+//- default.nix
+# nib-test: eval
+let a = 1; in let a = 2; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== multiline
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+in
+let
+  b = a + 1;
+in
+b
+//- expected.snap
+-- default.nix
+default.nix:5:1: warning[collapsible-let]: merge the nested `let` blocks
+  |
+5 | let
+  | ^^^
+  = note (2:1): outer `let`
+  = fix (safe): Merge `let` blocks
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  a = 1;
+  b = a + 1;
+in
+b
+
+=== not-directly-nested
+//- default.nix
+# nib-test: eval
+let a = 1; in a + (let b = 2; in b)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== outer-captures-global
+//- default.nix
+# nib-test: eval
+let f = map; in let map = 1; in f (x: x + map) [ 1 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== outer-captures-with
+//- default.nix
+# nib-test: eval
+with { b = 10; }; let a = b; in let b = 2; in a + b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== outer-inherit-source
+//- default.nix
+# nib-test: eval
+(s: let inherit (s) a; in let s = { a = 2; }; in a + s.a) { a = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== outer-sees-inner-name
+//- default.nix
+# nib-test: eval
+(x: let a = x; in let x = 2; in a) 1
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== outer-unresolved-name
+//- default.nix
+let a = b; in let b = 2; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== parenthesized-body
+//- default.nix
+# nib-test: eval
+let a = 1; in (let b = 2; in a + b)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== shadowed-inside-binding
+//- default.nix
+# nib-test: eval
+let f = x: x + 1; in let x = 2; in f x
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let f = x: x + 1; in let x = 2; in f x
+  |                      ^^^
+  = note (2:1): outer `let`
+  = fix (safe): Merge `let` blocks
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = x: x + 1; x = 2; in f x
+
+=== three-lets
+//- default.nix
+# nib-test: eval
+let a = 1; in let b = 2; in let c = 3; in a + b + c
+//- expected.snap
+-- default.nix
+default.nix:2:15: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let a = 1; in let b = 2; in let c = 3; in a + b + c
+  |               ^^^
+  = note (2:1): outer `let`
+  = fix (safe): Merge `let` blocks
+default.nix:2:29: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let a = 1; in let b = 2; in let c = 3; in a + b + c
+  |                             ^^^
+  = note (2:15): outer `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; c = 3; in a + b + c
+
+=== three-lets-shared-name
+//- default.nix
+# nib-test: eval
+let x = 1; in let b = 2; in let x = 3; in x + b
+//- expected.snap
+-- default.nix
+default.nix:2:15: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let x = 1; in let b = 2; in let x = 3; in x + b
+  |               ^^^
+  = note (2:1): outer `let`
+  = fix (safe): Merge `let` blocks
+default.nix:2:29: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let x = 1; in let b = 2; in let x = 3; in x + b
+  |                             ^^^
+  = note (2:15): outer `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = 1; b = 2; in let x = 3; in x + b
+
+=== two-lets
+//- default.nix
+# nib-test: eval
+let a = 1; in let b = 2; in a + b
+//- expected.snap
+-- default.nix
+default.nix:2:15: warning[collapsible-let]: merge the nested `let` blocks
+  |
+2 | let a = 1; in let b = 2; in a + b
+  |               ^^^
+  = note (2:1): outer `let`
+  = fix (safe): Merge `let` blocks
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; in a + b
+

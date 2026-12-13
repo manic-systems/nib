@@ -1,0 +1,354 @@
+=== alias
+//- default.nix
+args @ { a, ... }: args.a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== builtins-and-globals
+//- default.nix
+[ map toString builtins true false null import throw abort baseNameOf dirOf removeAttrs derivation isNull fetchTarball scopedImport placeholder ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== fix-ellipsis
+//- default.nix
+{ a, ... }: a + b
+//- expected.snap
+-- default.nix
+default.nix:1:17: error[undefined-variable]: undefined variable `b`
+  |
+1 | { a, ... }: a + b
+  |                 ^
+  = fix (unsafe): Add argument `b`
+
+-- default.nix (fixed, safe and unsafe)
+{ a, b, ... }: a + b
+
+=== fix-empty-set
+//- default.nix
+{ }: b
+//- expected.snap
+-- default.nix
+default.nix:1:6: error[undefined-variable]: undefined variable `b`
+  |
+1 | { }: b
+  |      ^
+  = fix (unsafe): Add argument `b`
+
+-- default.nix (fixed, safe and unsafe)
+{ b }: b
+
+=== fix-leading-commas
+//- default.nix
+{ a
+, b
+}:
+a + b + c
+//- expected.snap
+-- default.nix
+default.nix:4:9: error[undefined-variable]: undefined variable `c`
+  |
+4 | a + b + c
+  |         ^
+  = fix (unsafe): Add argument `c`
+
+-- default.nix (fixed, safe and unsafe)
+{ a
+, b
+, c
+}:
+a + b + c
+
+=== fix-multiline-ellipsis
+//- default.nix
+{
+  lib,
+  ...
+}:
+lib.id pkgs
+//- expected.snap
+-- default.nix
+default.nix:5:8: error[undefined-variable]: undefined variable `pkgs`
+  |
+5 | lib.id pkgs
+  |        ^^^^
+  = fix (unsafe): Add argument `pkgs`
+
+-- default.nix (fixed, safe and unsafe)
+{
+  lib,
+  pkgs,
+  ...
+}:
+lib.id pkgs
+
+=== fix-repeated-name
+//- default.nix
+{ a }: [ a b b ]
+//- expected.snap
+-- default.nix
+default.nix:1:12: error[undefined-variable]: undefined variable `b`
+  |
+1 | { a }: [ a b b ]
+  |            ^
+  = fix (unsafe): Add argument `b`
+default.nix:1:14: error[undefined-variable]: undefined variable `b`
+  |
+1 | { a }: [ a b b ]
+  |              ^
+  = fix (unsafe): Add argument `b`
+
+-- default.nix (fixed, safe and unsafe)
+{ a, b }: [ a b b ]
+
+=== fix-same-line
+//- default.nix
+{ a }: a + b
+//- expected.snap
+-- default.nix
+default.nix:1:12: error[undefined-variable]: undefined variable `b`
+  |
+1 | { a }: a + b
+  |            ^
+  = fix (unsafe): Add argument `b`
+
+-- default.nix (fixed, safe and unsafe)
+{ a, b }: a + b
+
+=== fix-trailing-commas
+//- default.nix
+{
+  a,
+  b,
+}:
+a + b + c + d
+//- expected.snap
+-- default.nix
+default.nix:5:9: error[undefined-variable]: undefined variable `c`
+  |
+5 | a + b + c + d
+  |         ^
+  = fix (unsafe): Add argument `c`
+default.nix:5:13: error[undefined-variable]: undefined variable `d`
+  |
+5 | a + b + c + d
+  |             ^
+  = fix (unsafe): Add argument `d`
+
+-- default.nix (fixed, safe and unsafe)
+{
+  a,
+  b,
+  c,
+  d,
+}:
+a + b + c + d
+
+=== fix-trailing-comment
+//- default.nix
+{
+  a,
+  b # the second
+}:
+a + b + c
+//- expected.snap
+-- default.nix
+default.nix:5:9: error[undefined-variable]: undefined variable `c`
+  |
+5 | a + b + c
+  |         ^
+  = fix (unsafe): Add argument `c`
+
+-- default.nix (fixed, safe and unsafe)
+{
+  a,
+  b, # the second
+  c
+}:
+a + b + c
+
+=== formals-and-defaults
+//- default.nix
+{ a, b ? a, ... }: a + b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== in-lambda-body
+//- default.nix
+x: x + y
+//- expected.snap
+-- default.nix
+default.nix:1:8: error[undefined-variable]: undefined variable `y`
+  |
+1 | x: x + y
+  |        ^
+
+=== in-string-interpolation
+//- default.nix
+"value: ${missing}"
+//- expected.snap
+-- default.nix
+default.nix:1:11: error[undefined-variable]: undefined variable `missing`
+  |
+1 | "value: ${missing}"
+  |           ^^^^^^^
+
+=== inherit-from-names
+//- default.nix
+# nib-test: eval
+let x = { y = 1; }; in { inherit (x) y; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inside-with
+//- default.nix
+# nib-test: eval
+let foo = { bar = 1; baz = 2; }; in with foo; bar + baz
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== let-recursion
+//- default.nix
+# nib-test: eval
+let a = b; b = c; c = 1; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nib-dynamic-key-and-select-default
+//- default.nix
+x: { ${missingKey} = x.a or missingDefault; ${"y"} = x.${missingSelect}; }
+//- expected.snap
+-- default.nix
+default.nix:1:8: error[undefined-variable]: undefined variable `missingKey`
+  |
+1 | x: { ${missingKey} = x.a or missingDefault; ${"y"} = x.${missingSelect}; }
+  |        ^^^^^^^^^^
+default.nix:1:29: error[undefined-variable]: undefined variable `missingDefault`
+  |
+1 | x: { ${missingKey} = x.a or missingDefault; ${"y"} = x.${missingSelect}; }
+  |                             ^^^^^^^^^^^^^^
+default.nix:1:58: error[undefined-variable]: undefined variable `missingSelect`
+  |
+1 | x: { ${missingKey} = x.a or missingDefault; ${"y"} = x.${missingSelect}; }
+  |                                                          ^^^^^^^^^^^^^
+
+=== nib-formal-default-sees-alias
+//- default.nix
+args @ { a ? args.b, b ? a, ... }: a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nib-inherit-in-rec-reads-outer
+//- default.nix
+rec { inherit a; b = a; }
+//- expected.snap
+-- default.nix
+default.nix:1:15: error[undefined-variable]: undefined variable `a`
+  |
+1 | rec { inherit a; b = a; }
+  |               ^
+
+=== nib-inherit-source-sees-let
+//- default.nix
+# nib-test: eval
+let
+  s = { a = 1; };
+  inherit (s) a;
+in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nib-legacy-let
+//- default.nix
+let { a = 1; body = a + b; }
+//- expected.snap
+-- default.nix
+default.nix:1:25: error[undefined-variable]: undefined variable `b`
+  |
+1 | let { a = 1; body = a + b; }
+  |                         ^
+
+=== nib-non-rec-keys-define-nothing
+//- default.nix
+{ a = 1; b = a; }
+//- expected.snap
+-- default.nix
+default.nix:1:14: error[undefined-variable]: undefined variable `a`
+  |
+1 | { a = 1; b = a; }
+  |              ^
+
+=== no-fix-not-root
+//- default.nix
+let f = { a }: a + b; in f
+//- expected.snap
+-- default.nix
+default.nix:1:20: error[undefined-variable]: undefined variable `b`
+  |
+1 | let f = { a }: a + b; in f
+  |                    ^
+
+=== plain-inherit
+//- default.nix
+{ inherit missing; }
+//- expected.snap
+-- default.nix
+default.nix:1:11: error[undefined-variable]: undefined variable `missing`
+  |
+1 | { inherit missing; }
+  |           ^^^^^^^
+
+=== rec-siblings
+//- default.nix
+# nib-test: eval
+rec { a = b; b = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== select-path-keys
+//- default.nix
+# nib-test: eval
+let x = { a.b = 1; }; in x.a.b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+{ a = b; }
+//- expected.snap
+-- default.nix
+default.nix:1:7: error[undefined-variable]: undefined variable `b`
+  |
+1 | { a = b; }
+  |       ^
+
+=== with-inside-only
+//- default.nix
+let s = { p = 1; }; in [ (with s; p) q ]
+//- expected.snap
+-- default.nix
+default.nix:1:38: error[undefined-variable]: undefined variable `q`
+  |
+1 | let s = { p = 1; }; in [ (with s; p) q ]
+  |                                      ^
+
+=== with-scope-ended
+//- default.nix
+[ (with { a = 1; }; a) a ]
+//- expected.snap
+-- default.nix
+default.nix:1:24: error[undefined-variable]: undefined variable `a`
+  |
+1 | [ (with { a = 1; }; a) a ]
+  |                        ^
+

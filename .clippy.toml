@@ -1,0 +1,19 @@
+# The Clippy lints in Cargo.toml are rather aggressive. Escape hatches
+# and case-by-case allowances are defined here.
+# See:
+#  <https://doc.rust-lang.org/nightly/clippy/lint_configuration.html>
+
+msrv = "1.98.0" # must match Cargo.toml
+
+cognitive-complexity-threshold = 25
+excessive-nesting-threshold    = 7
+too-many-arguments-threshold   = 12
+too-many-lines-threshold       = 120
+
+allow-expect-in-tests = true
+allow-panic-in-tests  = true
+allow-print-in-tests  = true
+allow-unwrap-in-tests = true
+
+# Names of Nix implementations, written as prose.
+doc-valid-idents = [ "..", "CppNix" ]

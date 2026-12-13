@@ -1,0 +1,42 @@
+{
+  "nodes": {
+    "data": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-2yPJhKxBubFbQuJx0SsFhPqmWAVl79Tu5Gl5c78Lx3w=",
+        "path": "./data",
+        "type": "path"
+      },
+      "original": {
+        "path": "./data",
+        "type": "path"
+      }
+    },
+    "root": {
+      "inputs": {
+        "data": "data",
+        "sub": "sub"
+      }
+    },
+    "sub": {
+      "inputs": {
+        "data": [
+          "data"
+        ]
+      },
+      "locked": {
+        "lastModified": 1,
+        "narHash": "sha256-VgIarNpXU5oViu2TCvqPjydTZ/2wB/8cEp7wNGRMtrE=",
+        "path": "./sub",
+        "type": "path"
+      },
+      "original": {
+        "path": "./sub",
+        "type": "path"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

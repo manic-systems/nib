@@ -1,0 +1,152 @@
+=== empty-file
+//- default.nix
+//- expected.snap
+-- default.nix
+default.nix:1:1: error[syntax-error]: unexpected end of file
+  |
+1 | 
+  | ^
+
+=== missing-semicolon
+//- default.nix
+{
+  a = 1
+  b = 2;
+}
+//- expected.snap
+-- default.nix
+default.nix:3:5: error[syntax-error]: expected `;`, found `=`
+  |
+3 |   b = 2;
+  |     ^
+
+=== no-fixes-on-broken-file
+//- default.nix
+# built on a tree with error nodes once rewrote it to `{ pkgs, a }: a`
+{ pkgs }:
+let
+  ü = = "t";
+  a = (1);
+  unused = rec { b = 2; };
+in
+  a
+//- nib.toml
+[lint]
+select = ["unused-argument", "unused-binding", "unused-formal", "useless-parens", "unused-rec", "undefined-variable"]
+//- expected.snap
+-- default.nix
+default.nix:4:3: error[syntax-error]: unexpected an invalid token
+  |
+4 |   ü = = "t";
+  |   ^
+default.nix:4:9: warning[unused-binding]: unused binding `t`
+  |
+4 |   ü = = "t";
+  |         ^^^
+default.nix:5:3: error[undefined-variable]: undefined variable `a`
+  |
+5 |   a = (1);
+  |   ^
+default.nix:5:5: error[syntax-error]: expected `;`, found `=`
+  |
+5 |   a = (1);
+  |     ^
+default.nix:6:3: warning[unused-binding]: unused binding `unused`
+  |
+6 |   unused = rec { b = 2; };
+  |   ^^^^^^
+default.nix:6:12: warning[unused-rec]: unnecessary `rec`
+  |
+6 |   unused = rec { b = 2; };
+  |            ^^^
+default.nix:8:3: error[undefined-variable]: undefined variable `a`
+  |
+8 |   a
+  |   ^
+
+=== only-comment
+//- default.nix
+//- expected.snap
+-- default.nix
+default.nix:1:1: error[syntax-error]: unexpected end of file
+  |
+1 | 
+  | ^
+
+=== stray-token
+//- default.nix
+{
+  a = 1;
+  )
+}
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[syntax-error]: unexpected `)`
+  |
+3 |   )
+  |   ^
+
+=== trailing-input
+//- default.nix
+{ a = 1; } }
+//- expected.snap
+-- default.nix
+default.nix:1:12: error[syntax-error]: unexpected `}` after expression
+  |
+1 | { a = 1; } }
+  |            ^
+
+=== two-expressions
+//- default.nix
+1 ; 2
+//- expected.snap
+-- default.nix
+default.nix:1:3: error[syntax-error]: unexpected `;` after expression
+  |
+1 | 1 ; 2
+  |   ^
+
+=== unclosed-brace
+//- default.nix
+{
+  a = 1;
+  b = 2;
+//- expected.snap
+-- default.nix
+default.nix:4:1: error[syntax-error]: expected `}` at end of file
+  |
+4 | 
+  | ^
+
+=== unclosed-bracket
+//- default.nix
+{ xs = [ 1 2 3; }
+//- expected.snap
+-- default.nix
+default.nix:1:15: error[syntax-error]: unexpected `;`
+  |
+1 | { xs = [ 1 2 3; }
+  |               ^
+default.nix:2:1: error[syntax-error]: expected `]` at end of file
+  |
+2 | 
+  | ^
+
+=== unclosed-string
+//- default.nix
+{ a = "never closed; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: error[syntax-error]: expected `"` at end of file
+  |
+2 | 
+  | ^
+
+=== valid-file
+//- default.nix
+# nib-test: eval
+{ a = 1; b = [ 2 3 ]; c = "s"; }
+//- expected.snap
+-- default.nix
+no diagnostics
+

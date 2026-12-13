@@ -1,0 +1,37 @@
+=== override
+//- default.nix
+{ stdenv }:
+stdenv.mkDerivation rec {
+  version = "1.0";
+  name = "pkg-${version}";
+  passthru = { inherit version; };
+}
+//- expected.snap
+-- default.nix
+default.nix:2:21: hint[prefer-final-attrs]: use `finalAttrs` to respect overrides
+  |
+2 | stdenv.mkDerivation rec {
+  |                     ^^^
+  = fix (unsafe): Replace `rec` with `finalAttrs` (changes overrides)
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv }:
+stdenv.mkDerivation (finalAttrs: {
+  version = "1.0";
+  name = "pkg-${finalAttrs.version}";
+  passthru = { inherit (finalAttrs) version; };
+})
+
+=== refuse
+//- default.nix
+{ stdenv, buildGoModule }:
+[
+  (stdenv.mkDerivation rec { version = "1"; })
+  (stdenv.mkDerivation rec { version = "1"; foo = finalAttrs: version; })
+  (stdenv.mkDerivation rec { version = "1"; foo = version; __overrides = { }; })
+  (buildGoModule rec { vendorHash = "hash"; foo = vendorHash; })
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+

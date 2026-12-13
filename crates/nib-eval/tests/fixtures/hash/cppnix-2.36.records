@@ -1,0 +1,36 @@
+@nix {"action":"start","fields":["/fixture/hash/source.txt",0],"id":3147687041957888,"level":5,"parent":0,"text":"copying '/fixture/hash/source.txt' to the store","type":113}
+@nix {"action":"result","fields":["/nix/store/97fmrscbfbjisnl6n5ms6206ds0zzrsr-source.txt"],"id":3147687041957888,"type":109}
+@nix {"action":"stop","id":3147687041957888}
+@nix {"action":"msg","level":1,"msg":"\u001b[35;1mwarning:\u001b[0m found empty hash, assuming 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='"}
+@nix {"action":"start","id":3147687041957889,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":3147687041957889}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv"}
+@nix {"action":"start","id":3147687041957890,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":3147687041957891,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":3147687041957892,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,0,0,0],"id":3147687041957891,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3147687041957892,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3147687041957890,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3147687041957890,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":3147687041957891,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3147687041957892,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3147687041957890,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3147687041957890,"type":106}
+@nix {"action":"start","fields":["/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv","",1,1],"id":3147687041957893,"level":3,"parent":0,"text":"building '/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv'","type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":3147687041957891,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3147687041957892,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3147687041957890,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3147687041957890,"type":106}
+@nix {"action":"start","fields":["file:///nix/store/97fmrscbfbjisnl6n5ms6206ds0zzrsr-source.txt"],"id":3147687041957894,"level":4,"parent":3147687041957893,"text":"downloading 'file:///nix/store/97fmrscbfbjisnl6n5ms6206ds0zzrsr-source.txt'","type":101}
+@nix {"action":"result","fields":[4,4,0,0],"id":3147687041957894,"type":105}
+@nix {"action":"stop","id":3147687041957894}
+@nix {"action":"stop","id":3147687041957893}
+@nix {"action":"result","fields":[0,1,0,1],"id":3147687041957891,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3147687041957892,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3147687041957890,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3147687041957890,"type":106}
+@nix {"action":"stop","id":3147687041957892}
+@nix {"action":"stop","id":3147687041957891}
+@nix {"action":"stop","id":3147687041957890}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m hash mismatch in fixed-output derivation '\u001b[35;1m/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv\u001b[0m':\n         specified: \u001b[35;1msha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\u001b[0m\n            got:    \u001b[35;1msha256-6Pm9uuLZeesK1ukQQYdU+HkU1EGKnBTbHcqsuDe4wLY=\u001b[0m","raw_msg":"hash mismatch in fixed-output derivation '\u001b[35;1m/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv\u001b[0m':\n  specified: \u001b[35;1msha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\u001b[0m\n     got:    \u001b[35;1msha256-6Pm9uuLZeesK1ukQQYdU+HkU1EGKnBTbHcqsuDe4wLY=\u001b[0m"}

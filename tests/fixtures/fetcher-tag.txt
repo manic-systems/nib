@@ -1,0 +1,56 @@
+=== ambiguous
+//- default.nix
+{ stdenv, fetchFromGitHub }:
+[
+  (stdenv.mkDerivation rec {
+    version = "0-unstable-2026-09-03";
+    src = fetchFromGitHub { owner = "org"; repo = "app"; rev = version; };
+  })
+  (stdenv.mkDerivation rec {
+    version = "1.0";
+    src = fetchFromGitHub { owner = "org"; repo = "app"; rev = "refs/heads/v${version}"; };
+  })
+  (stdenv.mkDerivation rec {
+    version = "1.0";
+    src = fetchFromGitHub { owner = "org"; repo = "app"; rev = version; tag = null; };
+  })
+  (let fetchFromGitHub = x: x; in stdenv.mkDerivation rec {
+    version = "1.0";
+    src = fetchFromGitHub { owner = "org"; repo = "app"; rev = version; };
+  })
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== release
+//- default.nix
+{ stdenv, fetchFromGitHub }:
+stdenv.mkDerivation (finalAttrs: {
+  version = "1.2.0";
+  src = fetchFromGitHub {
+    owner = "org";
+    repo = "app";
+    rev = "v${finalAttrs.version}"; # release
+  };
+})
+//- expected.snap
+-- default.nix
+default.nix:7:5: hint[fetcher-tag]: use `tag` if this revision is a release tag
+  |
+7 |     rev = "v${finalAttrs.version}"; # release
+  |     ^^^
+  = note: verify the tag and source hash
+  = fix (unsafe): Fetch by tag
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, fetchFromGitHub }:
+stdenv.mkDerivation (finalAttrs: {
+  version = "1.2.0";
+  src = fetchFromGitHub {
+    owner = "org";
+    repo = "app";
+    tag = "v${finalAttrs.version}"; # release
+  };
+})
+

@@ -1,0 +1,44 @@
+=== aliases
+//- configuration.nix
+{ pkgs, ... }:
+{
+  environment.systemPackages = [ pkgs.nix-direnv-flakes pkgs.oldThing pkgs.hello ];
+}
+//- eval.toml
+modules = ["configuration.nix"]
+
+[[packages]]
+name = "hello"
+
+[[packages]]
+name = "python3Packages"
+
+[[packages]]
+name = "nix-direnv-flakes"
+alias = true
+alias-of = "nix-direnv"
+
+[[packages]]
+name = "nix-direnv"
+
+[[packages]]
+name = "oldThing"
+alias = true
+//- expected.snap
+-- configuration.nix
+configuration.nix:3:34: hint[package-alias]: `pkgs.nix-direnv-flakes` aliases `pkgs.nix-direnv`
+  |
+3 |   environment.systemPackages = [ pkgs.nix-direnv-flakes pkgs.oldThing pkgs.hello ];
+  |                                  ^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `pkgs.nix-direnv`
+configuration.nix:3:57: hint[package-alias]: `pkgs.oldThing` is an alias
+  |
+3 |   environment.systemPackages = [ pkgs.nix-direnv-flakes pkgs.oldThing pkgs.hello ];
+  |                                                         ^^^^^^^^^^^^^
+
+-- configuration.nix (fixed, safe and unsafe)
+{ pkgs, ... }:
+{
+  environment.systemPackages = [ pkgs.nix-direnv pkgs.oldThing pkgs.hello ];
+}
+

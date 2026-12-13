@@ -1,0 +1,113 @@
+=== basic
+//- lib.nix
+{
+  greet = name: "hi ${name}";
+  tools = { hammer = 1; };
+  version = "1.0";
+  "grüße" = "hallo";
+}
+//- main.nix
+import ./pkgs { lib = import ./lib.nix; }
+# ^ workspace-symbols gre
+# ^ workspace-symbols vrs
+# ^ workspace-symbols GRÜ
+# ^ workspace-symbols nothing-matches
+//- pkgs/default.nix
+{ lib }:
+let
+  greeter = lib.greet;
+in
+{
+  greeting = greeter "you";
+  inherit (lib) version;
+}
+//- expected.snap
+-- main.nix:1:3-1:4 workspace-symbols gre
+function greet at lib.nix:2:3
+  2 |   greet = name: "hi ${name}";
+    |   ^^^^^
+variable greeter in let at pkgs/default.nix:3:3
+  3 |   greeter = lib.greet;
+    |   ^^^^^^^
+field greeting at pkgs/default.nix:6:3
+  6 |   greeting = greeter "you";
+    |   ^^^^^^^^
+field grüße at lib.nix:5:3
+  5 |   "grüße" = "hallo";
+    |   ^^^^^^^
+
+-- main.nix:1:3-1:4 workspace-symbols vrs
+field version at lib.nix:4:3
+  4 |   version = "1.0";
+    |   ^^^^^^^
+field version at pkgs/default.nix:7:17
+  7 |   inherit (lib) version;
+    |                 ^^^^^^^
+
+-- main.nix:1:3-1:4 workspace-symbols GRÜ
+field grüße at lib.nix:5:3
+  5 |   "grüße" = "hallo";
+    |   ^^^^^^^
+
+-- main.nix:1:3-1:4 workspace-symbols nothing-matches
+no symbols
+
+=== evaluated
+//- configuration.nix
+{ config, ... }:
+{ services.web.enable = true; }
+# ^ workspace-symbols web
+# ^ workspace-symbols hel
+//- eval.toml
+modules = ["configuration.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+description = "Whether to serve."
+default = "false"
+declared = "modules/web.nix:3"
+value = "true"
+definitions = [{ file = "configuration.nix", value = "true" }]
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+description = "The port."
+default = "80"
+example = "8080"
+declared = "modules/web.nix:4"
+
+[[packages]]
+name = "hello"
+version = "2.12"
+description = "Says hello."
+position = "pkgs/hello.nix:4"
+
+[[packages]]
+name = "openssl_1_1"
+version = "1.1.1w"
+description = "A TLS library."
+insecure = true
+
+[[packages]]
+name = "helloAlias"
+alias = true
+throws = "helloAlias has been renamed to hello"
+//- modules/web.nix
+{ }
+//- expected.snap
+-- configuration.nix:2:3-2:4 workspace-symbols web
+other services.web.port in option at modules/web.nix:1:1
+  1 | { }
+    | ^
+other services.web.enable in option at modules/web.nix:1:1
+  1 | { }
+    | ^
+
+-- configuration.nix:2:3-2:4 workspace-symbols hel
+other pkgs.hello in package at flake.nix:1:1
+other pkgs.helloAlias in package at flake.nix:1:1
+

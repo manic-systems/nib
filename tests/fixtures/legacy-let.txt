@@ -1,0 +1,144 @@
+=== body-attrset
+//- default.nix
+# nib-test: eval
+let { a = 1; body = { v = a; }; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+2 | let { a = 1; body = { v = a; }; }
+  | ^^^
+  = fix (safe): Use `let ... in body`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; body = { v = a; }; in body
+
+=== body-referenced
+//- default.nix
+# nib-test: eval
+let { body = { v = 1; w = body.v; }; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+2 | let { body = { v = 1; w = body.v; }; }
+  | ^^^
+  = fix (safe): Use `let ... in body`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let body = { v = 1; w = body.v; }; in body
+
+=== comment-inside
+//- default.nix
+# nib-test: eval
+let {
+  # the value
+  x = 1;
+  body = x; # result
+}
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+2 | let {
+  | ^^^
+  = fix (safe): Use `let ... in body`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  # the value
+  x = 1;
+  body = x; # result
+in body
+
+=== legacy-let-as-binding
+//- default.nix
+# nib-test: eval
+{ v = let { x = 1; body = x; }; }
+//- expected.snap
+-- default.nix
+default.nix:2:7: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+2 | { v = let { x = 1; body = x; }; }
+  |       ^^^
+  = fix (safe): Use `let ... in body`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ v = let x = 1; body = x; in body; }
+
+=== modern-let
+//- default.nix
+# nib-test: eval
+let a = 1; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== multiple-bindings
+//- default.nix
+# nib-test: eval
+let {
+  x = 1;
+  y = 2;
+  body = x + y;
+}
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+2 | let {
+  | ^^^
+  = fix (safe): Use `let ... in body`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  x = 1;
+  y = 2;
+  body = x + y;
+in body
+
+=== no-body
+//- default.nix
+let { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+1 | let { a = 1; }
+  | ^^^
+
+=== operand
+//- default.nix
+# nib-test: eval
+let { body = 1; } + 1
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+2 | let { body = 1; } + 1
+  | ^^^
+  = fix (safe): Use `let ... in body`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+(let body = 1; in body) + 1
+
+=== simple
+//- default.nix
+let { a = 1; body = a; }
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[legacy-let]: replace legacy `let` with `let ... in`
+  |
+1 | let { a = 1; body = a; }
+  | ^^^
+  = fix (safe): Use `let ... in body`
+
+-- default.nix (fixed, safe)
+let a = 1; body = a; in body
+

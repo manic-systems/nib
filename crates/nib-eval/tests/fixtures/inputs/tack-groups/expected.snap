@@ -1,0 +1,27 @@
+tack pins:
+  flake-parts: store /nix/store/6xr58mfvs42ixw6428x3vm9l5h88l2z7-source (flake)
+  niri: store /nix/store/kjawky1bra35xis76f0j6273qp00k5i6-source (flake)
+  nixpkgs: store /nix/store/0aw2m8l1cssfhldv1mdjrcr6dzyd530k-source (flake)
+  paperwm-spoon: store /nix/store/nvmp9y7pwdnkljkp9fy3k8h7zxwz6byp-source (not a flake)
+  roamgate: derived by nix (roamgate) (not a flake)
+  t3code-nightly: unavailable: File (not a flake)
+  fixed for nix: roamgate https://github.com/powerfooI/roamgate/releases/download/v0.8.3/roamgate-v0.8.3-linux-x64.tar.xz sha256-foCdPISPHO5cVWgdcsMEXt39ZypIByXq2rzkNHrEoIU=
+
+discovery:
+source: Tack
+nix: Disabled
+inputs:
+nested:
+lookup path:
+unresolved:
+  flake-parts: NotFetched { store_path: "<store>/sr395r37hwngxl6hj4y9sffnz877jprw-source" }
+  niri: NotFetched { store_path: "<store>/mfcplz150zc8avf9lpr71m3c58xxq6wx-source" }
+  nixpkgs: NotFetched { store_path: "<store>/0aw2m8l1cssfhldv1mdjrcr6dzyd530k-source" }
+  paperwm-spoon: NotFetched { store_path: "<store>/m7xv6kplcxlc6jf71y4xvj778k58fdhw-source" }
+  roamgate: NeedsNix
+  t3code-nightly: File
+warnings:
+<nixpkgs>: not found
+<nixpkgs/default.nix>: not found
+<extra>: not found
+<sub/flake.nix>: not found

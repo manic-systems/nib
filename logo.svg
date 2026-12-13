@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g transform="translate(512 512)">
+    <g fill="#456bd4">
+      <path id="blue" d="M462-30 293.651-146.126 187.966-116.231 84.237-60.993 94.94 42.455 182.635 124.44 273.375 181.246 462 30H334A58 58 0 1 1 334-30Z"/>
+      <use href="#blue" transform="rotate(120)"/>
+      <use href="#blue" transform="rotate(240)"/>
+    </g>
+    <g fill="#72baf2" transform="rotate(60)">
+      <path id="sky" d="M462-30 293.651-146.126 84.237-60.993 94.94 42.455 273.375 181.246 462 30H334A58 58 0 1 1 334-30Z"/>
+      <use href="#sky" transform="rotate(120)"/>
+      <use href="#sky" transform="rotate(240)"/>
+    </g>
+  </g>
+</svg>

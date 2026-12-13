@@ -1,0 +1,1 @@
+nixpkgs=@ROOT@/../nix-path/channels/nixpkgs:@ROOT@/../nix-path/channels

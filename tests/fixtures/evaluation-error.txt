@@ -1,0 +1,41 @@
+=== rebuild
+//- configuration.nix
+{ config, ... }:
+{
+  imports = [ ./web.nix ];
+}
+//- eval.toml
+modules = ["configuration.nix", "web.nix"]
+
+[rebuild]
+error = { message = "attribute 'nonexistent' missing", file = "web.nix", line = 3, column = 24 }
+assertions = [{ message = "services.web needs a port", file = "configuration.nix" }, { message = "an assertion of a module outside the workspace" }]
+warnings = [{ message = "services.web.legacy is deprecated", file = "web.nix" }]
+//- flake.nix
+{
+  outputs = _: { };
+}
+//- web.nix
+{ pkgs, ... }:
+{
+  systemd.packages = [ pkgs.nonexistent ];
+}
+//- expected.snap
+-- configuration.nix
+configuration.nix:1:1: error[evaluation-error]: services.web needs a port
+  |
+1 | { config, ... }:
+  | ^
+
+-- flake.nix
+flake.nix:1:1: error[evaluation-error]: an assertion of a module outside the workspace
+  |
+1 | {
+  | ^
+
+-- web.nix
+web.nix:3:24: error[evaluation-error]: attribute 'nonexistent' missing
+  |
+3 |   systemd.packages = [ pkgs.nonexistent ];
+  |                        ^^^^
+

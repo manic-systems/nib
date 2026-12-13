@@ -1,0 +1,121 @@
+applyPatches	extend	pkgs/build-support/trivial-builders/default.nix	src
+beamPackages.buildErlangMk	call	pkgs/development/beam-modules/build-erlang-mk.nix	beamDeps buildFlags buildInputs buildPhase compilePorts configurePhase enableDebugInfo installPhase meta name postPatch setupHook src version
+beamPackages.buildMix	extend	pkgs/development/beam-modules/build-mix.nix	appConfigPath beamDeps enableDebugInfo enableHex erlangCompilerOptions erlangDeterministicBuilds mixEnv mixTarget
+beamPackages.buildRebar3	extend	pkgs/development/beam-modules/build-rebar3.nix	beamDeps buildPlugins enableDebugInfo erlangCompilerOptions erlangDeterministicBuilds
+beamPackages.fetchHex	call	pkgs/development/beam-modules/fetch-hex.nix	meta pkg sha256 version
+beamPackages.fetchMixDeps	call	pkgs/development/beam-modules/fetch-mix-deps.nix	debug hash meta mixEnv mixTarget patches pname sha256 src version
+beamPackages.fetchRebar3Deps	call	pkgs/development/beam-modules/fetch-rebar-deps.nix	meta name sha256 src version
+buildArmTrustedFirmware	call	pkgs/misc/arm-trusted-firmware/default.nix	extraMakeFlags extraMeta filesToInstall installDir platform platformCanUseHDCPBlob
+buildBarebox	call	pkgs/misc/barebox/default.nix	defconfig extraMeta filesToInstall installDir src version
+buildBazelPackage	call	pkgs/build-support/build-bazel-package/default.nix	bazel bazelBuildFlags bazelFetchFlags bazelFlags bazelRunFlags bazelRunTarget bazelTargets bazelTestFlags bazelTestTargets buildAttrs dontAddBazelOpts fetchAttrs fetchConfigured name removeLocal removeLocalConfigCc removeLocalConfigSh removeRulesCC runTargetFlags strictActionEnv
+buildDartApplication	extend	pkgs/build-support/dart/build-dart-application/default.nix	__structuredAttrs autoPubspecLock customSourceBuilders dartCompileCommand dartCompileFlags dartEntryPoints dartJitFlags dartOutputType dartRuntimeCommand extraPackageConfigSetup extraWrapProgramArgs gitHashes packageRoot pubspecLock runtimeDependencies sdkSetupScript sdkSourceBuilders sourceRoot src strictDeps
+buildDotnetModule	extend	-	-
+buildDotnetPackage	call	pkgs/build-support/dotnet/build-dotnet-package/default.nix	dllFiles exeFiles makeWrapperArgs nativeBuildInputs outputFiles pname version xBuildFiles xBuildFlags
+buildDubPackage	extend	pkgs/build-support/dlang/builddubpackage/default.nix	compiler dubLock
+buildEnv	extend	pkgs/build-support/buildenv/default.nix	buildInputs checkCollisionContents derivationArgs extraOutputsToInstall extraPrefix ignoreCollisions ignoreSingleFileOutputs includeClosures manifest meta name nativeBuildInputs passthru paths pathsToLink pname postBuild version
+buildFHSEnv	extend	pkgs/build-support/build-fhsenv-bubblewrap/default.nix	chdirToPwd dieWithParent executableName meta name passthru pname privateTmp runScript unshareCgroup unshareIpc unshareNet unsharePid unshareUser unshareUts version
+buildFHSEnvBubblewrap	extend	pkgs/build-support/build-fhsenv-bubblewrap/default.nix	chdirToPwd dieWithParent executableName meta name passthru pname privateTmp runScript unshareCgroup unshareIpc unshareNet unsharePid unshareUser unshareUts version
+buildGo126Module	forward	pkgs/build-support/go/module.nix	GOFLAGS allowGoReference buildTestBinaries deleteVendor enableParallelBuilding goSum ldflags meta modRoot nativeBuildInputs overrideModAttrs passthru proxyVendor vendorHash
+buildGo127Module	forward	pkgs/build-support/go/module.nix	GOFLAGS allowGoReference buildTestBinaries deleteVendor enableParallelBuilding goSum ldflags meta modRoot nativeBuildInputs overrideModAttrs passthru proxyVendor vendorHash
+buildGoLatestModule	forward	pkgs/build-support/go/module.nix	GOFLAGS allowGoReference buildTestBinaries deleteVendor enableParallelBuilding goSum ldflags meta modRoot nativeBuildInputs overrideModAttrs passthru proxyVendor vendorHash
+buildGoModule	forward	pkgs/build-support/go/module.nix	GOFLAGS allowGoReference buildTestBinaries deleteVendor enableParallelBuilding goSum ldflags meta modRoot nativeBuildInputs overrideModAttrs passthru proxyVendor vendorHash
+buildGraalvmNativeImage	extend	pkgs/build-support/build-graalvm-native-image/default.nix	__structuredAttrs dontUnpack env executable extraNativeImageBuildArgs graalvmDrv graalvmXmx meta nativeImageBuildArgs passthru strictDeps
+buildHomeAssistantComponent	extend	pkgs/development/interpreters/python/mk-python-derivation.nix	__structuredAttrs build-system buildInputs catchConflicts checkInputs dependencies disabled doCheck dontUsePipInstall dontWrapPythonPrograms format makeWrapperArgs nativeCheckInputs optional-dependencies outputs permitUserSite propagatedBuildInputs pyproject pythonPath removeBinBytecode strictDeps
+buildHomeAssistantComponent	extend	pkgs/servers/home-assistant/build-custom-component/default.nix	domain owner version
+buildLakePackage	forward	pkgs/build-support/lake/default.nix	buildTargets isLibrary lakeDeps lakeHash leanDeps leanPackageName meta nativeBuildInputs overrideLakeDepsAttrs passthru pname version
+buildLinux	call	pkgs/os-specific/linux/kernel/generic.nix	autoModules buildDTBs buildPackages defconfig enableCommonConfig extraConfig extraMakeFlags extraMeta extraPassthru features ignoreConfigErrors isLTS isZen kernelArch kernelPatches kernelTests modDirVersion pkgsBuildBuild pname preferBuiltin randstructSeed src stdenv structuredExtraConfig target version
+buildNavidromeGoPlugin	extend	pkgs/build-support/go/module.nix	GOFLAGS allowGoReference buildTestBinaries deleteVendor enableParallelBuilding goSum ldflags modRoot nativeBuildInputs overrideModAttrs proxyVendor
+buildNavidromeGoPlugin	extend	pkgs/by-name/na/navidrome/plugins/build-go-plugin.nix	bundleName doCheck meta passthru pname src vendorHash version
+buildNavidromeRustPlugin	extend	pkgs/build-support/rust/build-rust-package/default.nix	auditable buildAndTestSubdir buildFeatures buildInputs buildNoDefaultFeatures buildType cargoDeps cargoDepsHook cargoDepsName cargoLock cargoPatches cargoRoot cargoUpdateHook cargoVendorDir checkFeatures checkNoDefaultFeatures checkType depsExtraArgs logLevel nativeBuildInputs patches sourceRoot useNextest
+buildNavidromeRustPlugin	extend	pkgs/by-name/na/navidrome/plugins/build-rust-plugin.nix	bundleName cargoHash doCheck env meta passthru pname src version
+buildNpmPackage	forward	pkgs/build-support/node/build-npm-package/default.nix	buildInputs forceEmptyCache forceGitDeps makeCacheWritable name nativeBuildInputs nodejs npmBuildFlags npmBuildHook npmBuildScript npmConfigHook npmDeps npmDepsFetcherVersion npmDepsHash npmFlags npmInstallFlags npmInstallHook npmPackFlags npmPruneFlags npmRebuildFlags npmWorkspace patchFlags patches postPatch prePatch sourceRoot src srcs
+buildOptee	call	pkgs/misc/optee-os/default.nix	extraMakeFlags extraMeta platform src version
+buildPgrxExtension	extend	pkgs/build-support/rust/build-rust-package/default.nix	auditable buildInputs buildNoDefaultFeatures cargoDeps cargoDepsHook cargoDepsName cargoHash cargoLock cargoPatches cargoRoot cargoUpdateHook cargoVendorDir checkFeatures checkNoDefaultFeatures checkType depsExtraArgs logLevel meta nativeBuildInputs patches sourceRoot useNextest
+buildPgrxExtension	extend	pkgs/development/tools/rust/cargo-pgrx/buildPgrxExtension.nix	buildAndTestSubdir buildFeatures buildType cargo-pgrx cargoBuildFlags cargoPgrxFlags postgresql useFakeRustfmt usePgTestCheckFeature
+buildRubyGem	call	pkgs/development/ruby-modules/gem/default.nix	buildFlags buildInputs document dontBuild dontInstallManpages dontStrip gemName gemPath keepGemCache meta name namePrefix nativeBuildInputs passthru patches platform propagatedBuildInputs propagatedUserEnvPkgs ruby stdenv type version
+buildTeleport	call	pkgs/build-support/teleport/default.nix	buildGoModule cargoHash extPatches hash pnpmHash vendorHash version wasm-bindgen-cli withRdpClient
+buildTypstPackage	extend	pkgs/build-support/build-typst-package.nix	typstDeps
+buildUBoot	call	pkgs/misc/uboot/default.nix	crossTools defconfig extraConfig extraMakeFlags extraMeta extraPatches filesToInstall installDir pythonScriptsToInstall src stdenv version
+buildVscode	call	pkgs/applications/editors/vscode/generic.nix	commandLineArgs customizeFHSEnv dontFixup executableName extraNativeBuildInputs extraPostPatch extraWrapperArgs hasVsceSign iconName libraryName longName meta patchVSCodePath pname rev shortName sourceExecutableName sourceRoot src tests updateScript useVSCodeRipgrep version vscodeServer vscodeVersion
+buildWasmBindgenCli	call	pkgs/build-support/wasm-bindgen-cli/default.nix	cargoDeps src version
+concatTextFile	call	pkgs/build-support/trivial-builders/default.nix	checkPhase destination executable files meta name passthru
+fetchCrate	call	pkgs/build-support/rust/fetchcrate.nix	crateName pname registryDl unpack version
+fetchDebianPatch	fetch	pkgs/build-support/fetchdebianpatch/default.nix	area debianRevision hash name patch pname version
+fetchDockerConfig	call	pkgs/build-support/fetchdocker/fetchDockerConfig.nix	imageName repository tag
+fetchDockerLayer	call	pkgs/build-support/fetchdocker/fetchDockerLayer.nix	layerDigest
+fetchFirefoxAddon	call	pkgs/build-support/fetchfirefoxaddon/default.nix	fixedExtid hash name sha1 sha256 sha512 src url
+fetchFrom9Front	fetch	pkgs/build-support/fetch9front/default.nix	deepClone domain leaveDotGit name owner repo rev
+fetchFromBitbucket	fetch-ref	pkgs/build-support/fetchbitbucket/default.nix	deepClone fetchLFS fetchSubmodules forceFetchGit leaveDotGit meta name owner repo rev rootDir sparseCheckout tag
+fetchFromCodeberg	fetch	-	-
+fetchFromForgejo	fetch	pkgs/build-support/fetchgitea/default.nix	domain functionName
+fetchFromGitHub	fetch-ref	pkgs/build-support/fetchgithub/default.nix	functionName githubBase meta owner passthru private repo rev tag varPrefix ?deepClone ?fetchLFS ?fetchSubmodules ?forceFetchGit ?leaveDotGit ?postCheckout ?rootDir ?sparseCheckout
+fetchFromGitLab	fetch-ref	pkgs/build-support/fetchgitlab/default.nix	deepClone domain fetchSubmodules forceFetchGit group leaveDotGit name owner private protocol repo rev sparseCheckout tag varPrefix
+fetchFromGitea	fetch	pkgs/build-support/fetchgitea/default.nix	domain functionName
+fetchFromGitiles	fetch-ref	pkgs/build-support/fetchgitiles/default.nix	name rev tag url
+fetchFromHuggingFace	call	pkgs/build-support/fetchhuggingface/default.nix	backend branchName deepClone domain fetchSubmodules fetchTags leaveDotGit meta name passthru repoId repoType rev rootDir sparseCheckout tag
+fetchFromRadicle	fetch-ref	pkgs/build-support/fetchradicle/default.nix	node repo rev seed tag
+fetchFromRepoOrCz	fetch	pkgs/build-support/fetchrepoorcz/default.nix	name repo rev
+fetchFromSavannah	fetch	pkgs/build-support/fetchsavannah/default.nix	name repo rev
+fetchFromSourcehut	fetch-ref	pkgs/build-support/fetchsourcehut/default.nix	domain fetchSubmodules name owner repo rev tag vc
+fetchFromTangled	call	pkgs/build-support/fetchtangled/default.nix	did domain meta passthru rev tag ?deepClone ?fetchLFS ?fetchSubmodules ?forceFetchGit ?leaveDotGit ?postCheckout ?rootDir ?sparseCheckout
+fetchHex	call	pkgs/development/beam-modules/fetch-hex.nix	meta pkg sha256 version
+fetchItchIo	extend	pkgs/build-support/fetchitchio/default.nix	apiKeyVar derivationArgs endpoint extraMessage gameUrl impureEnvVars meta name nativeBuildInputs passthru postFetch preFetch preferLocalBuild showUrl upload
+fetchMavenArtifact	call	pkgs/build-support/fetchmavenartifact/default.nix	artifactId classifier groupId meta passthru repos url urls version
+fetchNextcloudApp	fetch	pkgs/build-support/fetchnextcloudapp/default.nix	appName appVersion description hash homepage license longDescription maintainers name patches sha256 sha512 teams unpack url
+fetchNpmDeps	fetch	pkgs/build-support/node/prefetch-npm-deps/default.nix	fetcherVersion forceEmptyCache forceGitDeps hash name nativeBuildInputs npmRegistryOverridesString
+fetchNuGet	call	pkgs/build-support/dotnet/fetchnuget/default.nix	hash md5 pname sha256 url version
+fetchPnpmDeps	call	pkgs/build-support/node/fetch-pnpm-deps/default.nix	fetcherVersion hash pname pnpm pnpmInstallFlags pnpmWorkspaces prePnpmInstall
+fetchPypi	fetch	pkgs/build-support/fetchpypi/default.nix	format hash pname sha256 version
+fetchPypiLegacy	call	pkgs/build-support/fetchpypilegacy/default.nix	cacert file hash name pname url urls
+fetchRadiclePatch	call	pkgs/build-support/fetchradiclepatch/default.nix	nativeBuildInputs postFetch revision
+fetchRepoProject	call	pkgs/build-support/fetchrepoproject/default.nix	createMirror localManifests manifest manifestName name referenceDir repoRepoRev repoRepoURL rev useArchive
+fetchSwiftPMDeps	call	pkgs/development/compilers/swift/by-name/fe/fetchSwiftPMDeps/package.nix	hash name nativeBuildInputs
+fetchYarnDeps	fetch	pkgs/build-support/node/fetch-yarn-deps/default.nix	hash mirrorUrl name sha256 src
+fetchbzr	fetch	pkgs/build-support/fetchbzr/default.nix	rev url
+fetchcvs	fetch	pkgs/build-support/fetchcvs/default.nix	cvsRoot date module tag
+fetchdarcs	fetch	pkgs/build-support/fetchdarcs/default.nix	context mirrors name rev url
+fetchdocker	call	pkgs/build-support/fetchdocker/default.nix	image imageConfig imageLayers imageName name registry repository tag
+fetchegg	call	pkgs/development/compilers/chicken/common/default.nix	pname sha256 version
+fetchfossil	fetch	pkgs/build-support/fetchfossil/default.nix	name rev url
+fetchgit	fetch	pkgs/build-support/fetchgit/default.nix	allowedRequisites branchName deepClone derivationArgs fetchLFS fetchSubmodules fetchTags gitConfigFile leaveDotGit meta name nativeBuildInputs netrcImpureEnvVars netrcPhase nonConeMode passthru postCheckout postFetch preFetch preferLocalBuild rev rootDir sparseCheckout tag url
+fetchgx	fetch	pkgs/build-support/fetchgx/default.nix	name src
+fetchhg	fetch	pkgs/build-support/fetchhg/default.nix	fetchSubrepos hash name preferLocalBuild rev sha256 url
+fetchipfs	fetch	pkgs/build-support/fetchipfs/default.nix	curlOpts ipfs meta port postFetch preferLocalBuild url
+fetchpatch	fetch	pkgs/build-support/fetchpatch/default.nix	decode excludes extraPrefix hunks includes nativeBuildInputs postFetch relative revert stripLen
+fetchpatch2	fetch	pkgs/build-support/fetchpatch/default.nix	decode excludes extraPrefix hunks includes nativeBuildInputs postFetch relative revert stripLen
+fetchpijul	fetch	pkgs/build-support/fetchpijul/default.nix	change channel hash mirrors name state url
+fetchs3	call	pkgs/build-support/fetchs3/default.nix	credentials name postFetch recursiveHash region s3url
+fetchsvn	fetch	pkgs/build-support/fetchsvn/default.nix	hash ignoreExternals ignoreKeywords name preferLocalBuild rev sha256 url
+fetchsvnssh	call	pkgs/build-support/fetchsvnssh/default.nix	outputHash outputHashAlgo password rev url username
+fetchtorrent	fetch	pkgs/build-support/fetchtorrent/default.nix	backend config flatten hash meta name postFetch postUnpack recursiveHash url
+fetchurl	fetch	pkgs/build-support/fetchurl/default.nix	curlOpts curlOptsList derivationArgs downloadToTemp executable hash meta name nativeBuildInputs netrcImpureEnvVars netrcPhase outputHash outputHashAlgo passthru pname postFetch preferLocalBuild recursiveHash sha1 sha256 sha512 showURLs url urls version
+fetchzip	fetch	pkgs/build-support/fetchurl/default.nix	curlOpts curlOptsList downloadToTemp executable hash meta netrcImpureEnvVars netrcPhase outputHash outputHashAlgo passthru pname preferLocalBuild recursiveHash sha1 sha256 sha512 showURLs version
+fetchzip	fetch	pkgs/build-support/fetchzip/default.nix	derivationArgs extension extraPostFetch name nativeBuildInputs postFetch stripRoot url urls
+makeSetupHook	call	pkgs/build-support/trivial-builders/default.nix	depsTargetTargetPropagated meta name passthru propagatedBuildInputs propagatedNativeBuildInputs substitutions
+mkBinaryCache	call	pkgs/build-support/binary-cache/default.nix	compression name rootPaths
+mkGCCNGPackages	call	pkgs/development/compilers/gcc/ng/default.nix	gitRelease monorepoSrc name officialRelease version
+mkKops	extend	pkgs/applications/networking/cluster/kops/mkkops.nix	rev sha256 version
+mkKops	extend	pkgs/build-support/go/module.nix	GOFLAGS allowGoReference buildTestBinaries deleteVendor enableParallelBuilding goSum ldflags meta modRoot nativeBuildInputs overrideModAttrs passthru proxyVendor vendorHash
+mkLLVMPackages	call	pkgs/development/compilers/llvm/default.nix	gitRelease monorepoSrc name officialRelease version
+mkNugetDeps	call	pkgs/build-support/dotnet/make-nuget-deps/default.nix	installable name nugetDeps sourceFile
+mkNugetSource	call	pkgs/build-support/dotnet/make-nuget-source/default.nix	deps description name
+mkProtonBinDerivation	extend	pkgs/build-support/proton/mk-proton-bin-derivation.nix	meta steamDisplayName userSettings variants
+mkRuby	call	pkgs/development/interpreters/ruby/default.nix	cargoHash hash version
+mkShell	extend	pkgs/build-support/mkshell/default.nix	inputsFrom name packages
+mkShellNoCC	extend	pkgs/build-support/mkshell/default.nix	inputsFrom name packages
+mkSignedPackages	call	pkgs/misc/signed-packages/default.nix	uefiCertificate uefiSigningKey
+ocamlPackages.buildDunePackage	forward	pkgs/build-support/ocaml/dune.nix	dunePackages enableParallelBuilding nativeBuildInputs pname version
+ocamlPackages.buildOasisPackage	call	pkgs/build-support/ocaml/oasis.nix	createFindlibDestdir dontStrip meta minimumOCamlVersion nativeBuildInputs pname version
+ocamlPackages.buildTopkgPackage	call	pkgs/build-support/ocaml/topkg.nix	buildInputs nativeBuildInputs pname version
+python3Packages.buildPythonApplication	forward	pkgs/development/interpreters/python/mk-python-derivation.nix	__structuredAttrs build-system buildInputs catchConflicts checkInputs dependencies disabled doCheck dontUsePipInstall dontWrapPythonPrograms format makeWrapperArgs meta nativeBuildInputs nativeCheckInputs optional-dependencies outputs permitUserSite propagatedBuildInputs pyproject pythonPath removeBinBytecode strictDeps
+python3Packages.buildPythonPackage	forward	pkgs/development/interpreters/python/mk-python-derivation.nix	__structuredAttrs build-system buildInputs catchConflicts checkInputs dependencies disabled doCheck dontUsePipInstall dontWrapPythonPrograms format makeWrapperArgs meta nativeBuildInputs nativeCheckInputs optional-dependencies outputs permitUserSite propagatedBuildInputs pyproject pythonPath removeBinBytecode strictDeps
+python3Packages.fetchPypi	call	pkgs/build-support/fetchpypi/default.nix	format hash pname sha256 version
+python3Packages.mkPythonEditablePackage	call	pkgs/development/interpreters/python/editable.nix	build-system dependencies derivationArgs entry-points gui-scripts meta optional-dependencies passthru pname root scripts version
+python3Packages.mkPythonMetaPackage	call	pkgs/development/interpreters/python/meta-package.nix	dependencies meta optional-dependencies passthru pname version
+requireFile	extend	pkgs/build-support/trivial-builders/default.nix	hash hashMode message meta name sha1 sha256 url
+runCommandWith	call	pkgs/build-support/trivial-builders/default.nix	derivationArgs name runLocal stdenv
+rustPlatform.buildRustPackage	forward	pkgs/build-support/rust/build-rust-package/default.nix	auditable buildAndTestSubdir buildFeatures buildInputs buildNoDefaultFeatures buildType cargoDeps cargoDepsHook cargoDepsName cargoHash cargoLock cargoPatches cargoRoot cargoUpdateHook cargoVendorDir checkFeatures checkNoDefaultFeatures checkType depsExtraArgs logLevel meta nativeBuildInputs patches sourceRoot useNextest
+rustPlatform.fetchCargoVendor	call	pkgs/build-support/rust/fetch-cargo-vendor.nix	hash name nativeBuildInputs
+symlinkJoin	extend	pkgs/build-support/trivial-builders/default.nix	allowSubstitutes failOnMissing name paths postBuild preferLocalBuild stripPrefix
+writeShellApplication	call	pkgs/build-support/trivial-builders/default.nix	bashOptions checkPhase derivationArgs excludeShellChecks extraShellCheckFlags inheritPath meta name passthru runtimeEnv runtimeInputs text
+writeTextFile	extend	pkgs/build-support/trivial-builders/default.nix	allowSubstitutes checkPhase derivationArgs destination executable meta name passthru pname pos preferLocalBuild text version

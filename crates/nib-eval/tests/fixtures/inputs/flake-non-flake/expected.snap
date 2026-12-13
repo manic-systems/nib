@@ -1,0 +1,32 @@
+flake.lock version 7:
+  self: local <root> (flake)
+    fenix -> fenix
+    kdl -> kdl
+    kdl-v1 -> kdl-v1
+    nixpkgs -> nixpkgs
+  fenix: store /nix/store/ckig4ifxddh85zp3frc9qbpl7rb7hlan-source (flake)
+    nixpkgs -> nixpkgs
+    rust-analyzer-src -> fenix/rust-analyzer-src
+  kdl: store /nix/store/i4hak86qfvrqk1lvms9lbhmjqgxqnmlf-source (not a flake)
+  kdl-v1: store /nix/store/isqwa6x8akqbc0xak23cf9c5kw8akfg2-source (not a flake)
+  nixpkgs: store /nix/store/2m2w6ylabp0snrban9xkjijww8188lac-source (flake)
+  fenix/rust-analyzer-src: store /nix/store/xcaj746n9rd3js00ggf4gska5qfx2nd5-source (not a flake)
+
+discovery:
+source: Flake
+nix: Disabled
+inputs:
+  self: <root>
+nested:
+lookup path:
+unresolved:
+  fenix: NotFetched { store_path: "<store>/q7xs478x7z7darmp5ydi92fn4slwf092-source" }
+  kdl: NotFetched { store_path: "<store>/swlchfmy3a7d54bfif4wmb9nasiap18j-source" }
+  kdl-v1: NotFetched { store_path: "<store>/p8k9fpp5cpnq9zd1lnzwmza4yxwsvbzn-source" }
+  nixpkgs: NotFetched { store_path: "<store>/74hxznbbi90lqsj3pcpfdfx0v95a99g5-source" }
+  fenix/rust-analyzer-src: NotFetched { store_path: "<store>/qcnksph2pdn04fslq0ripa506g1j2khc-source" }
+warnings:
+<nixpkgs>: not found
+<nixpkgs/default.nix>: not found
+<extra>: not found
+<sub/flake.nix>: not found

@@ -1,0 +1,16 @@
+=== flag-first
+//- default.nix
+{ buildGoModule }:
+buildGoModule {
+  postPatch = ''
+    substituteInPlace --replace-fail old new file
+    substituteInPlace a b --replace-fail old new
+  '';
+}
+//- expected.snap
+-- default.nix
+default.nix:4:23: warning[substitute-missing-file]: missing file before `substituteInPlace` options
+  |
+4 |     substituteInPlace --replace-fail old new file
+  |                       ^^^^^^^^^^^^^^
+

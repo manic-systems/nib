@@ -1,0 +1,356 @@
+//! Layered `nib.toml` configuration.
+//!
+//! Project settings override user settings. Tables merge by key, while
+//! arrays and scalar values replace earlier values. Serde rejects unknown
+//! keys and `nib-lint` validates rule selectors.
+
+use std::{
+  ffi::OsString,
+  path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+
+pub const FILE_NAME: &str = "nib.toml";
+
+/// Overrides XDG lookup with one user file. An empty value disables it.
+pub const USER_VARIABLE: &str = "NIB_USER_CONFIG";
+
+/// Lists candidate user files in increasing precedence without probing disk.
+///
+/// [`USER_VARIABLE`] overrides discovery. Otherwise search for
+/// `nib/nib.toml` in absolute `XDG_CONFIG_DIRS` entries in reverse order
+/// (default `/etc/xdg`), then `XDG_CONFIG_HOME` (default `~/.config`).
+#[must_use]
+pub fn user_files() -> Vec<PathBuf> {
+  user_files_from(|name| std::env::var_os(name))
+}
+
+fn user_files_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+  if let Some(file) = env(USER_VARIABLE) {
+    return if file.is_empty() {
+      Vec::new()
+    } else {
+      vec![PathBuf::from(file)]
+    };
+  }
+  let absolute = |name: &str| {
+    env(name)
+      .map(PathBuf::from)
+      .filter(|path| path.is_absolute())
+  };
+  let dirs = env("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".into());
+  let mut files = std::env::split_paths(&dirs)
+    .filter(|dir| dir.is_absolute())
+    .map(|dir| dir.join("nib").join(FILE_NAME))
+    .collect::<Vec<_>>();
+  files.reverse();
+  files.extend(
+    absolute("XDG_CONFIG_HOME")
+      .or_else(|| absolute("HOME").map(|home| home.join(".config")))
+      .map(|dir| dir.join("nib").join(FILE_NAME)),
+  );
+  files
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Config {
+  pub lint:   LintSection,
+  pub format: FormatSection,
+  pub eval:   EvalSection,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct LintSection {
+  /// Adds rules, categories or `"all"` to the defaults.
+  pub select:       Vec<String>,
+  /// Takes precedence over `select`.
+  pub ignore:       Vec<String>,
+  pub unsafe_fixes: bool,
+  /// Per-path adjustments, applied in order after the top-level lists.
+  pub overrides:    Vec<LintOverride>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct LintOverride {
+  /// Globs relative to the project root, even in user configuration.
+  pub paths:  Vec<String>,
+  pub select: Vec<String>,
+  pub ignore: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct FormatSection {
+  /// If unset, look for `nixfmt` and then `alejandra` on `PATH`.
+  pub command: Option<FormatCommand>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(untagged)]
+pub enum FormatCommand {
+  Known(KnownFormatter),
+  /// The command must read stdin and write the formatted source to stdout.
+  Argv(Vec<String>),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum KnownFormatter {
+  Nixfmt,
+  Alejandra,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct EvalSection {
+  /// Enables evaluation-backed features unless `NIB_EVAL=0`.
+  /// With evaluation disabled, builtin and global names come from static data.
+  pub enable:                 bool,
+  /// Path or executable name used for evaluation and builtin discovery.
+  pub binary:                 String,
+  pub timeout_seconds:        Option<u64>,
+  pub max_memory_mb:          Option<u64>,
+  /// Whether evaluation may build derivations to import their outputs.
+  pub import_from_derivation: bool,
+  /// The configuration to evaluate, such as a flake output attribute.
+  pub configuration:          Option<String>,
+  /// By default, probe Nix for `|>` and `<|` support and accept both if
+  /// the probe is inconclusive.
+  pub pipe_operators:         Option<bool>,
+}
+
+impl Default for EvalSection {
+  fn default() -> Self {
+    Self {
+      enable:                 true,
+      binary:                 "nix".to_owned(),
+      timeout_seconds:        None,
+      max_memory_mb:          None,
+      import_from_derivation: false,
+      configuration:          None,
+      pipe_operators:         None,
+    }
+  }
+}
+
+/// Why a configuration could not be loaded.
+#[derive(Debug, flub::Error)]
+pub enum ConfigError {
+  #[error("reading {path}")]
+  Read {
+    path:  PathBuf,
+    #[source]
+    cause: std::io::Error,
+  },
+  #[error("parsing {path}")]
+  Parse {
+    path:  PathBuf,
+    #[source]
+    cause: toml::de::Error,
+  },
+}
+
+/// Configuration files merged so far, later ones overriding earlier ones
+/// key by key.
+#[derive(Clone, Debug, Default)]
+pub struct Layers {
+  table: toml::Table,
+  last:  Option<PathBuf>,
+}
+
+impl Layers {
+  /// Reads the user-wide `files`, skipping those that do not exist.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when one exists but cannot be read or parsed.
+  pub fn user(files: &[PathBuf]) -> Result<Self, ConfigError> {
+    let mut layers = Self::default();
+    for file in files {
+      layers.add_file(file)?;
+    }
+    Ok(layers)
+  }
+
+  /// Validates and merges one configuration, using `path` in errors.
+  /// On failure the existing layers stay unchanged.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] for malformed TOML, unknown keys or
+  /// values that fail schema validation.
+  pub fn add(&mut self, text: &str, path: &Path) -> Result<(), ConfigError> {
+    let parse_error = |cause| {
+      ConfigError::Parse {
+        path: path.to_owned(),
+        cause,
+      }
+    };
+    // Each file is checked on its own, so an error names the file at fault.
+    toml::from_str::<Config>(text).map_err(parse_error)?;
+    let table = toml::from_str::<toml::Table>(text).map_err(parse_error)?;
+    merge(&mut self.table, table);
+    self.last = Some(path.to_owned());
+    Ok(())
+  }
+
+  /// Merges `path` if present. Returns `false` if the file is missing.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when it exists but cannot be read or parsed.
+  pub fn add_file(&mut self, path: &Path) -> Result<bool, ConfigError> {
+    match std::fs::read_to_string(path) {
+      Ok(text) => self.add(&text, path).map(|()| true),
+      Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => Ok(false),
+      Err(cause) => {
+        Err(ConfigError::Read {
+          path: path.to_owned(),
+          cause,
+        })
+      },
+    }
+  }
+
+  /// Returns the merged configuration.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] with the last file's path if the
+  /// merged table fails schema validation.
+  pub fn finish(self) -> Result<Config, ConfigError> {
+    self.table.try_into().map_err(|cause| {
+      ConfigError::Parse {
+        path: self.last.unwrap_or_else(|| PathBuf::from(FILE_NAME)),
+        cause,
+      }
+    })
+  }
+}
+
+fn merge(base: &mut toml::Table, over: toml::Table) {
+  for (key, value) in over {
+    match (base.get_mut(&key), value) {
+      (Some(toml::Value::Table(base)), toml::Value::Table(over)) => {
+        merge(base, over);
+      },
+      (_, value) => {
+        base.insert(key, value);
+      },
+    }
+  }
+}
+
+impl Config {
+  /// Parses one configuration in isolation, using `path` in errors.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] for malformed TOML or invalid settings.
+  pub fn parse(text: &str, path: &Path) -> Result<Self, ConfigError> {
+    let mut layers = Layers::default();
+    layers.add(text, path)?;
+    layers.finish()
+  }
+
+  /// Reads `<dir>/nib.toml` alone, or returns the defaults when it does not
+  /// exist.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the file exists but cannot be read or parsed.
+  pub fn load(dir: &Path) -> Result<Self, ConfigError> {
+    let mut layers = Layers::default();
+    layers.add_file(&dir.join(FILE_NAME))?;
+    layers.finish()
+  }
+
+  /// Walks up from `start` to the nearest directory containing `nib.toml`.
+  #[must_use]
+  pub fn root(start: &Path) -> Option<PathBuf> {
+    start
+      .ancestors()
+      .find(|dir| dir.join(FILE_NAME).is_file())
+      .map(Path::to_owned)
+  }
+
+  /// Applies the nearest project configuration above or at `start` over
+  /// the user files. Returns the merged configuration and the project
+  /// directory, if found.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when one of the files cannot be read or parsed.
+  pub fn discover(start: &Path, user: &[PathBuf]) -> Result<(Option<PathBuf>, Self), ConfigError> {
+    let mut layers = Layers::user(user)?;
+    let root = Self::root(start);
+    if let Some(root) = &root {
+      layers.add_file(&root.join(FILE_NAME))?;
+    }
+    Ok((root, layers.finish()?))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn layers() {
+    let mut layers = Layers::default();
+    let user = concat!(
+      "[eval]\nbinary = \"iets\"\n",
+      "[lint]\nignore = [\"unused-with\"]\nunsafe-fixes = true",
+    );
+    let project = "[eval]\ntimeout-seconds = 5\n[lint]\nignore = [\"style\"]";
+    assert!(layers.add(user, Path::new("/home/u/nib.toml")).is_ok());
+    assert!(layers.add(project, Path::new("/work/nib.toml")).is_ok());
+    let config = layers.finish().ok();
+    let config = config.as_ref();
+    assert_eq!(config.map(|c| c.eval.binary.as_str()), Some("iets"));
+    assert_eq!(config.and_then(|c| c.eval.timeout_seconds), Some(5));
+    assert_eq!(
+      config.map(|c| c.lint.ignore.clone()),
+      Some(vec!["style".to_owned()])
+    );
+    assert_eq!(config.map(|c| c.lint.unsafe_fixes), Some(true));
+    assert!(matches!(
+      Layers::default().add("[eval]\nbinry = 1", Path::new("/u/nib.toml")),
+      Err(ConfigError::Parse { path, .. }) if path == Path::new("/u/nib.toml")
+    ));
+  }
+
+  #[test]
+  fn user_files() {
+    let files = |vars: &[(&str, &str)]| {
+      user_files_from(|name| {
+        vars
+          .iter()
+          .find(|(key, _)| *key == name)
+          .map(|(_, value)| OsString::from(value))
+      })
+    };
+    let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+    assert_eq!(
+      files(&[("HOME", "/h")]),
+      paths(&["/etc/xdg/nib/nib.toml", "/h/.config/nib/nib.toml"])
+    );
+    assert_eq!(
+      files(&[
+        ("HOME", "/h"),
+        ("XDG_CONFIG_HOME", "/c"),
+        ("XDG_CONFIG_DIRS", "/a:/b")
+      ]),
+      paths(&["/b/nib/nib.toml", "/a/nib/nib.toml", "/c/nib/nib.toml"])
+    );
+    assert_eq!(
+      files(&[("HOME", "/h"), (USER_VARIABLE, "/x.toml")]),
+      paths(&["/x.toml"])
+    );
+    assert_eq!(files(&[("HOME", "/h"), (USER_VARIABLE, "")]), paths(&[]));
+  }
+}

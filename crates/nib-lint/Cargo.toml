@@ -1,0 +1,23 @@
+[package]
+name                   = "nib-lint"
+description            = "Lint rules and fixes"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish                = false
+
+[dependencies]
+flub.workspace             = true
+globset.workspace          = true
+nib-analysis.workspace     = true
+salsa.workspace            = true
+serde.workspace            = true
+serde_json.workspace       = true
+strsim.workspace           = true
+tree-sitter.workspace      = true
+tree-sitter-bash.workspace = true
+
+[lints]
+workspace = true

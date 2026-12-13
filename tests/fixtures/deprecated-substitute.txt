@@ -1,0 +1,78 @@
+=== commands
+//- default.nix
+{ stdenv, pkg }:
+stdenv.mkDerivation (finalAttrs: {
+  postPatch = ''
+    echo "👋 ${pkg} ''${HOME}"
+    substituteInPlace one two \
+      --replace "α" "${finalAttrs.version}"
+    if test -f src; then
+      substitute src dst --subst-var name --replace old new
+    fi
+  '';
+  checkPhase = "echo \"🐧\"\nsubstituteInPlace file --replace a b";
+})
+//- expected.snap
+-- default.nix
+default.nix:6:7: warning[deprecated-substitute]: `--replace` is deprecated
+  |
+6 |       --replace "α" "${finalAttrs.version}"
+  |       ^^^^^^^^^
+  = note: on no match, `--replace-fail` fails and `--replace-warn` warns
+  = fix (unsafe): Use `--replace-warn`
+  = fix (unsafe): Use `--replace-fail`
+default.nix:8:43: warning[deprecated-substitute]: `--replace` is deprecated
+  |
+8 |       substitute src dst --subst-var name --replace old new
+  |                                           ^^^^^^^^^
+  = note: on no match, `--replace-fail` fails and `--replace-warn` warns
+  = fix (unsafe): Use `--replace-warn`
+  = fix (unsafe): Use `--replace-fail`
+default.nix:11:52: warning[deprecated-substitute]: `--replace` is deprecated
+   |
+11 |   checkPhase = "echo \"🐧\"\nsubstituteInPlace file --replace a b";
+   |                                                    ^^^^^^^^^
+  = note: on no match, `--replace-fail` fails and `--replace-warn` warns
+  = fix (unsafe): Use `--replace-warn`
+  = fix (unsafe): Use `--replace-fail`
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, pkg }:
+stdenv.mkDerivation (finalAttrs: {
+  postPatch = ''
+    echo "👋 ${pkg} ''${HOME}"
+    substituteInPlace one two \
+      --replace-warn "α" "${finalAttrs.version}"
+    if test -f src; then
+      substitute src dst --subst-var name --replace-warn old new
+    fi
+  '';
+  checkPhase = "echo \"🐧\"\nsubstituteInPlace file --replace-warn a b";
+})
+
+=== non-commands
+//- default.nix
+{ stdenv, flags }:
+stdenv.mkDerivation {
+  description = "substituteInPlace file --replace a b";
+  postPatch = ''
+    # substituteInPlace file --replace a b
+    echo substituteInPlace file --replace a b
+    substituteInPlace file --replace-fail --replace b
+    substituteInPlace file --subst-var-by a --replace
+    substituteInPlace file ${flags} --replace a b
+    ${flags} file --replace a b
+    cat <<'EOF'
+    substituteInPlace file --replace a b
+    EOF
+  '';
+  installPhase = ''
+    substituteInPlace() { echo "$@"; }
+    substituteInPlace file --replace a b
+  '';
+  buildPhase = "substituteInPlace file --replace a b; if";
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+

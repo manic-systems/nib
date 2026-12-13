@@ -1,0 +1,20 @@
+warning: unknown experimental feature 'ca-derivations'
+warning: unknown experimental feature 'dynamic-derivations'
+warning: unknown experimental feature 'pipe-operators'
+error:
+       … while evaluating attribute 'value'
+         at /fixture/multiline.nix:2:3:
+            1| {
+            2|   value = throw ''
+             |   ^
+            3|     first line
+
+       … caused by explicit throw
+         at /fixture/multiline.nix:2:11:
+            1| {
+            2|   value = throw ''
+             |           ^
+            3|     first line
+
+       error: first line
+       second line

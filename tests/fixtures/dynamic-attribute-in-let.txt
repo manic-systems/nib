@@ -1,0 +1,37 @@
+=== dynamic-in-attrset-ok
+//- default.nix
+let k = "a"; in { ${k} = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+let ${x} = 1; in 2
+//- expected.snap
+-- default.nix
+default.nix:1:5: error[dynamic-attribute-in-let]: dynamic name `${x}` in `let`
+  |
+1 | let ${x} = 1; in 2
+  |     ^^^^
+
+=== static-ok
+//- default.nix
+# nib-test: eval
+let "a b" = 1; c = 2; in c
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== string-interpolation-key
+//- default.nix
+let
+  "${x}" = 1;
+in 2
+//- expected.snap
+-- default.nix
+default.nix:2:3: error[dynamic-attribute-in-let]: dynamic name `"${x}"` in `let`
+  |
+2 |   "${x}" = 1;
+  |   ^^^^^^
+

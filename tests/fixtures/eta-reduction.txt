@@ -1,0 +1,123 @@
+=== applied-argument-again
+//- default.nix
+# nib-test: eval
+let g = y: z: y + z; in (x: (g x) x) 1
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== argument-in-function-position
+//- default.nix
+# nib-test: eval
+(x: x 1) (z: z)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== argument-used-twice
+//- default.nix
+# nib-test: eval
+let f = a: b: a + b; in (x: f x x) 1
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== comment-inside
+//- default.nix
+let f = y: y; g = x: # pass it on
+  f x; in g
+//- expected.snap
+-- default.nix
+default.nix:1:19: warning[eta-reduction]: use `f` directly
+  |
+1 | let f = y: y; g = x: # pass it on
+  |                   ^^^^^^^^^^^^^^^
+2 |   f x; in g
+  |   ^^^
+
+=== dynamic-selector
+//- default.nix
+let f = { a = y: y; }; k = x: f.${x} x; in k
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inner-only
+//- default.nix
+# nib-test: eval
+let f = a: a; g = x: y: f y; in g 1 2
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[eta-reduction]: use `f` directly
+  |
+2 | let f = a: a; g = x: y: f y; in g 1 2
+  |                      ^^^^^^
+  = fix (unsafe): Replace with `f`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = a: a; g = x: f; in g 1 2
+
+=== nested-application
+//- default.nix
+# nib-test: eval
+let f = y: y; g = y: y; in (x: f (g x)) 1
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== select-function
+//- default.nix
+# nib-test: eval
+let f = { g = y: y; }; h = x: f.g x; in h 1
+//- expected.snap
+-- default.nix
+default.nix:2:28: warning[eta-reduction]: use `f.g` directly
+  |
+2 | let f = { g = y: y; }; h = x: f.g x; in h 1
+  |                            ^^^^^^^^
+  = fix (unsafe): Replace with `f.g`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = { g = y: y; }; h = f.g; in h 1
+
+=== select-with-default
+//- default.nix
+let f = { }; h = y: y; k = x: (f.g or h) x; in k
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+# nib-test: eval
+let f = y: y; g = x: f x; in g 1
+//- expected.snap
+-- default.nix
+default.nix:2:19: warning[eta-reduction]: use `f` directly
+  |
+2 | let f = y: y; g = x: f x; in g 1
+  |                   ^^^^^^
+  = fix (unsafe): Replace with `f`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = y: y; g = f; in g 1
+
+=== two-arguments
+//- default.nix
+# nib-test: eval
+let f = a: b: a + b; g = x: y: f x y; in g 1 2
+//- expected.snap
+-- default.nix
+default.nix:2:26: warning[eta-reduction]: use `f` directly
+  |
+2 | let f = a: b: a + b; g = x: y: f x y; in g 1 2
+  |                          ^^^^^^^^^^^
+  = fix (unsafe): Replace with `f`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = a: b: a + b; g = f; in g 1 2
+

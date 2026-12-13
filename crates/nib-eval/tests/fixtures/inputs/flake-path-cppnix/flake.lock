@@ -1,0 +1,40 @@
+{
+  "nodes": {
+    "data": {
+      "flake": false,
+      "locked": {
+        "path": "./data",
+        "type": "path"
+      },
+      "original": {
+        "path": "./data",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "root": {
+      "inputs": {
+        "data": "data",
+        "sub": "sub"
+      }
+    },
+    "sub": {
+      "inputs": {
+        "data": [
+          "data"
+        ]
+      },
+      "locked": {
+        "path": "./sub",
+        "type": "path"
+      },
+      "original": {
+        "path": "./sub",
+        "type": "path"
+      },
+      "parent": []
+    }
+  },
+  "root": "root",
+  "version": 7
+}

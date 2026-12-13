@@ -1,0 +1,35 @@
+=== constructs
+//- main.nix
+# A header comment
+# spanning two lines.
+{
+  lib,
+# ^ folding
+  ...
+}:
+let
+  list = [
+    1
+  ];
+  short = { a = 1; };
+  text = ''
+    multi
+  '';
+  /* block
+     comment */
+  value = 1; # trailing
+  # alone
+in
+{
+  inherit list short text value;
+}
+//- expected.snap
+-- main.nix:4:3-4:4 folding
+1:1-2:22 comment | # A header comment
+3:2-7:1 | {
+8:4-20:1 | let
+9:11-11:3 | list = [
+13:12-15:3 | text = ''
+16:3-17:16 comment | /* block
+21:2-23:1 | {
+

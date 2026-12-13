@@ -1,0 +1,772 @@
+=== cross-file
+//- lib.nix
+{
+  strings = {
+    /** Joins two strings. */
+    concat = a: b: a + b;
+  };
+  version = "1.0";
+}
+//- main.nix
+{ callPackage }:
+let
+  lib = import ./lib.nix;
+  hello = callPackage ./pkgs/hello.nix { greeting = "hi"; };
+#                                        ^ definition
+in
+{
+  a = (import ./lib.nix).strings.concat;
+#                                ^ definition
+  b = lib.version;
+#         ^ definition
+  c = hello.passthru.greeting;
+#                    ^ definition
+  d = lib.missing;
+#         ^ definition
+  e = import ./pkgs/hello.nix { stdenv = null; };
+#                               ^ definition
+  f = lib ? strings;
+#             ^ definition
+}
+//- pkgs/hello.nix
+{ stdenv, greeting ? "hello", ... }:
+{
+  name = "hello";
+  passthru.greeting = greeting;
+}
+//- expected.snap
+-- main.nix:4:42-4:43 definition
+from 4:42-4:50
+to pkgs/hello.nix:1:11
+  1 | { stdenv, greeting ? "hello", ... }:
+    |           ^^^^^^^^
+
+-- main.nix:8:34-8:35 definition
+from 8:34-8:40
+to lib.nix:4:5
+  4 |     concat = a: b: a + b;
+    |     ^^^^^^
+
+-- main.nix:10:11-10:12 definition
+from 10:11-10:18
+to lib.nix:6:3
+  6 |   version = "1.0";
+    |   ^^^^^^^
+
+-- main.nix:12:22-12:23 definition
+from 12:22-12:30
+to pkgs/hello.nix:4:12
+  4 |   passthru.greeting = greeting;
+    |            ^^^^^^^^
+
+-- main.nix:14:11-14:12 definition
+no definition
+
+-- main.nix:16:33-16:34 definition
+from 16:33-16:39
+to pkgs/hello.nix:1:3
+  1 | { stdenv, greeting ? "hello", ... }:
+    |   ^^^^^^
+
+-- main.nix:18:15-18:16 definition
+from 18:13-18:20
+to lib.nix:2:3
+  2 |   strings = {
+    |   ^^^^^^^
+
+=== evaluated
+//- configuration.nix
+{ config, pkgs, ... }:
+{
+  services.web.enable = true;
+#              ^ definition
+  services.web.port = if config.services.web.enable then 8080 else 80;
+#                                            ^ definition
+  environment.packages = [ pkgs.hello pkgs.openssl_1_1 ];
+#                               ^ definition
+#                                          ^ definition
+}
+//- eval.toml
+modules = ["configuration.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+description = "Whether to serve."
+default = "false"
+declared = "modules/web.nix:4"
+value = "true"
+definitions = [{ file = "configuration.nix", value = "true" }]
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+description = "The port."
+default = "80"
+example = "8080"
+declared = "modules/web.nix:4"
+
+[[packages]]
+name = "hello"
+version = "2.12"
+description = "Says hello."
+position = "pkgs/hello.nix:4"
+
+[[packages]]
+name = "openssl_1_1"
+version = "1.1.1w"
+description = "A TLS library."
+insecure = true
+
+[[packages]]
+name = "helloAlias"
+alias = true
+throws = "helloAlias has been renamed to hello"
+//- modules/web.nix
+{ lib, ... }:
+{
+  options.services.web = {
+    enable = lib.mkEnableOption "the web server";
+    port = lib.mkOption { type = lib.types.port; default = 80; };
+  };
+}
+//- pkgs/hello.nix
+{ stdenv }:
+
+
+stdenv.mkDerivation { pname = "hello"; version = "2.12"; }
+//- expected.snap
+-- configuration.nix:3:16-3:17 definition
+from 3:16-3:22
+to modules/web.nix:4:1
+  4 |     enable = lib.mkEnableOption "the web server";
+    | ^
+
+-- configuration.nix:5:46-5:47 definition
+from 5:46-5:52
+to modules/web.nix:4:1
+  4 |     enable = lib.mkEnableOption "the web server";
+    | ^
+
+-- configuration.nix:7:33-7:34 definition
+from 7:33-7:38
+to pkgs/hello.nix:4:1
+  4 | stdenv.mkDerivation { pname = "hello"; version = "2.12"; }
+    | ^
+
+-- configuration.nix:7:44-7:45 definition
+no definition
+
+=== extensible
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs =
+    { self, nixpkgs, ... }@inputs:
+    let
+      direct = nixpkgs.lib.extend (self: super: { nvim = { a = 1; }; });
+      lib = import ./lib/stdlib-extended.nix { inherit inputs self; };
+    in
+    {
+      plain = [ nixpkgs.lib.nixosSystem nixpkgs.lib.trivial.id ];
+#                           ^ definition
+#                                                           ^ definition
+      extended = [ direct.nvim direct.mkOption ];
+#                         ^ definition
+#                                     ^ definition
+      imported = [ lib.mkOption lib.nvim.option ];
+#                      ^ definition
+#                                        ^ definition
+    };
+}
+//- lib/nvim.nix
+{ lib, ... }:
+{
+  option = lib.mkOption { default = 1; };
+}
+//- lib/stdlib-extended.nix
+{ inputs, ... }@args:
+inputs.nixpkgs.lib.extend (
+  self: super: {
+    nvim = import ./nvim.nix { lib = self; };
+  }
+)
+//- lsp.toml
+inputs = { nixpkgs = "store/nixpkgs" }
+//- store/nixpkgs/flake.nix
+# The shape of nixpkgs' flake.nix: its `lib` extends the library twice.
+{
+  outputs =
+    { self }:
+    let
+      libVersionInfoOverlay = import ./lib/flake-version-info.nix self;
+      lib = (import ./lib).extend libVersionInfoOverlay;
+    in
+    {
+      lib = lib.extend (
+        final: prev: {
+          /**
+            Creates a NixOS system configuration.
+          */
+          nixosSystem = args: { inherit args; lib = final; };
+        }
+      );
+    };
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix.
+let
+  makeExtensible' =
+    rattrs:
+    let
+      self = rattrs self // {
+        /**
+          Patches the library.
+        */
+        extend = f: lib.makeExtensible (lib.extends f rattrs);
+      };
+    in
+    self;
+
+  lib = makeExtensible' (
+    self:
+    let
+      callLibs = file: import file { lib = self; };
+    in
+    {
+      trivial = callLibs ./trivial.nix;
+      fixedPoints = callLibs ./fixed-points.nix;
+      options = callLibs ./options.nix;
+
+      inherit (self.trivial) id const version;
+      inherit (self.fixedPoints)
+        fix
+        fix'
+        extends
+        makeExtensible
+        makeExtensibleWithCustomName
+        ;
+      inherit (self.options) mkOption;
+    }
+  );
+in
+lib
+//- store/nixpkgs/lib/fixed-points.nix
+{ lib, ... }:
+rec {
+  /**
+    The fixed point of `f`.
+
+    # Type
+
+    ```
+    fix :: (a -> a) -> a
+    ```
+  */
+  fix =
+    f:
+    let
+      x = f x;
+    in
+    x;
+
+  /**
+    A fixed point that records `f`.
+
+    # Type
+
+    ```
+    fix' :: (a -> a) -> a
+    ```
+  */
+  fix' =
+    f:
+    let
+      x = f x // {
+        __unfix__ = f;
+      };
+    in
+    x;
+
+  /**
+    Applies an overlay to a fixed-point function.
+
+    # Type
+
+    ```
+    extends :: (AttrSet -> AttrSet -> AttrSet) -> (AttrSet -> AttrSet) -> (AttrSet -> AttrSet)
+    ```
+  */
+  extends =
+    overlay: f:
+    (
+      final:
+      let
+        prev = f final;
+      in
+      prev // overlay final prev
+    );
+
+  /**
+    An extensible set.
+  */
+  makeExtensible = makeExtensibleWithCustomName "extend";
+
+  /**
+    An extensible set with a custom extender name.
+  */
+  makeExtensibleWithCustomName =
+    extenderName: rattrs:
+    fix' (
+      self:
+      (rattrs self)
+      // {
+        ${extenderName} = f: makeExtensibleWithCustomName extenderName (extends f rattrs);
+      }
+    );
+}
+//- store/nixpkgs/lib/flake-version-info.nix
+self: finalLib: prevLib:
+{
+  trivial = prevLib.trivial // {
+    versionSuffix = ".${self.shortRev or "dirty"}";
+  };
+}
+//- store/nixpkgs/lib/options.nix
+{ lib }:
+{
+  /**
+    Creates an option.
+  */
+  mkOption =
+    {
+      default ? null,
+      description ? null,
+      type ? null,
+    }@attrs:
+    attrs // { _type = "option"; };
+}
+//- store/nixpkgs/lib/trivial.nix
+{ lib }:
+{
+  /**
+    The identity function.
+
+    # Type
+
+    ```
+    id :: a -> a
+    ```
+  */
+  id = x: x;
+
+  /**
+    The constant function.
+  */
+  const = x: y: x;
+
+  version = "26.05" + lib.trivial.versionSuffix;
+  versionSuffix = "pre";
+}
+//- expected.snap
+-- flake.nix:10:29-10:30 definition
+from 10:29-10:40
+to store/nixpkgs/flake.nix:15:11
+  15 |           nixosSystem = args: { inherit args; lib = final; };
+     |           ^^^^^^^^^^^
+
+-- flake.nix:10:61-10:62 definition
+from 10:61-10:63
+to store/nixpkgs/lib/trivial.nix:12:3
+  12 |   id = x: x;
+     |   ^^
+
+-- flake.nix:13:27-13:28 definition
+from 13:27-13:31
+to 6:51-6:55
+  6 |       direct = nixpkgs.lib.extend (self: super: { nvim = { a = 1; }; });
+    |                                                   ^^^^
+  in 6:51-6:69
+
+-- flake.nix:13:39-13:40 definition
+from 13:39-13:47
+to store/nixpkgs/lib/default.nix:33:30
+  33 |       inherit (self.options) mkOption;
+     |                              ^^^^^^^^
+
+-- flake.nix:16:24-16:25 definition
+from 16:24-16:32
+to store/nixpkgs/lib/default.nix:33:30
+  33 |       inherit (self.options) mkOption;
+     |                              ^^^^^^^^
+
+-- flake.nix:16:42-16:43 definition
+from 16:42-16:48
+to lib/nvim.nix:3:3
+  3 |   option = lib.mkOption { default = 1; };
+    |   ^^^^^^
+
+=== formals
+//- main.nix
+{ a ? b, b ? 1, ... }@args:
+  a + b + args.c
+# ^ definition
+#     ^ definition
+#         ^ definition
+//- expected.snap
+-- main.nix:2:3-2:4 definition
+from 2:3-2:4
+to 1:3-1:4
+  1 | { a ? b, b ? 1, ... }@args:
+    |   ^
+  in 1:3-1:8
+
+-- main.nix:2:7-2:8 definition
+from 2:7-2:8
+to 1:10-1:11
+  1 | { a ? b, b ? 1, ... }@args:
+    |          ^
+  in 1:10-1:15
+
+-- main.nix:2:11-2:12 definition
+from 2:11-2:15
+to 1:23-1:27
+  1 | { a ? b, b ? 1, ... }@args:
+    |                       ^^^^
+
+=== inherit
+//- main.nix
+let
+  x = 1;
+  s = { y = 2; };
+in
+let
+  inherit x;
+#         ^ definition
+  inherit (s) y;
+#          ^ definition
+in
+  x + y
+# ^ definition
+#     ^ definition
+//- expected.snap
+-- main.nix:6:11-6:12 definition
+from 6:11-6:12
+to 2:3-2:4
+  2 |   x = 1;
+    |   ^
+  in 2:3-2:9
+
+-- main.nix:8:12-8:13 definition
+from 8:12-8:13
+to 3:3-3:4
+  3 |   s = { y = 2; };
+    |   ^
+  in 3:3-3:18
+
+-- main.nix:11:3-11:4 definition
+from 11:3-11:4
+to 6:11-6:12
+  6 |   inherit x;
+    |           ^
+  in 6:3-6:13
+
+-- main.nix:11:7-11:8 definition
+from 11:7-11:8
+to 8:15-8:16
+  8 |   inherit (s) y;
+    |               ^
+  in 8:3-8:17
+
+=== lib-formal
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { nixpkgs, ... }: { };
+}
+//- lsp.toml
+inputs = { nixpkgs = "store/nixpkgs" }
+//- module.nix
+{ config, lib, ... }:
+{
+  library = [ lib.id lib.modules.mkIf lib.nvim.option ];
+#                 ^ definition
+#                                ^ definition
+#                                          ^ definition
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix, without its fixed point.
+let
+  lib = {
+    modules = import ./modules.nix { inherit lib; };
+    inherit (lib.modules) mkIf;
+    /**
+      The identity function.
+    */
+    id = x: x;
+  };
+in
+lib
+//- store/nixpkgs/lib/modules.nix
+{ lib }:
+{
+  /**
+    Makes a definition conditional.
+  */
+  mkIf = condition: content: {
+    _type = "if";
+    inherit condition content;
+  };
+}
+//- expected.snap
+-- module.nix:3:19-3:20 definition
+from 3:19-3:21
+to store/nixpkgs/lib/default.nix:9:5
+  9 |     id = x: x;
+    |     ^^
+
+-- module.nix:3:34-3:35 definition
+from 3:34-3:38
+to store/nixpkgs/lib/modules.nix:6:3
+  6 |   mkIf = condition: content: {
+    |   ^^^^
+
+-- module.nix:3:44-3:45 definition
+no definition
+
+=== merged-sites
+//- main.nix
+let
+  a.x = 1;
+  b = a.x + a.y;
+#     ^ definition
+#           ^ definition
+  a.y = 2;
+# ^ definition
+in
+b
+//- expected.snap
+-- main.nix:3:7-3:8 definition
+from 3:7-3:8
+to 2:3-2:4
+  2 |   a.x = 1;
+    |   ^
+  in 2:3-2:11
+from 3:7-3:8
+to 6:3-6:4
+  6 |   a.y = 2;
+    |   ^
+  in 6:3-6:11
+
+-- main.nix:3:13-3:14 definition
+from 3:13-3:14
+to 2:3-2:4
+  2 |   a.x = 1;
+    |   ^
+  in 2:3-2:11
+from 3:13-3:14
+to 6:3-6:4
+  6 |   a.y = 2;
+    |   ^
+  in 6:3-6:11
+
+-- main.nix:6:3-6:4 definition
+from 6:3-6:4
+to 2:3-2:4
+  2 |   a.x = 1;
+    |   ^
+  in 2:3-2:11
+from 6:3-6:4
+to 6:3-6:4
+  6 |   a.y = 2;
+    |   ^
+  in 6:3-6:11
+
+=== no-target
+//- main.nix
+let
+  # a comment about x
+#        ^ definition
+  x = 1;
+in
+  x   +   x
+#    ^ definition
+#      ^ definition
+//- expected.snap
+-- main.nix:2:10-2:11 definition
+no definition
+
+-- main.nix:6:6-6:7 definition
+no definition
+
+-- main.nix:6:8-6:9 definition
+no definition
+
+=== non-ascii
+//- main.nix
+let
+  x = 2;
+in
+  { "ü😀ü" = x; "😀" = x; }
+#           ^ definition
+#                    ^ definition
+//- expected.snap
+-- main.nix:4:13-4:14 definition
+from 4:13-4:14
+to 2:3-2:4
+  2 |   x = 2;
+    |   ^
+  in 2:3-2:9
+
+-- main.nix:4:22-4:23 definition
+from 4:22-4:23
+to 2:3-2:4
+  2 |   x = 2;
+    |   ^
+  in 2:3-2:9
+
+=== path
+//- dir/notes.txt
+not nix
+//- lib/default.nix
+{ }
+//- main.nix
+{
+  lib = import ./lib;
+#              ^ definition
+  other = ./other.nix;
+#             ^ definition
+  missing = ./missing.nix;
+#            ^ definition
+  noDefault = ./dir;
+#              ^ definition
+  search = <nixpkgs>;
+#            ^ definition
+}
+//- other.nix
+x: x
+//- expected.snap
+-- main.nix:2:16-2:17 definition
+from 2:16-2:21
+to lib/default.nix:1:1
+  1 | { }
+    | ^
+
+-- main.nix:4:15-4:16 definition
+from 4:11-4:22
+to other.nix:1:1
+  1 | x: x
+    | ^
+
+-- main.nix:6:14-6:15 definition
+no definition
+
+-- main.nix:8:16-8:17 definition
+no definition
+
+-- main.nix:10:14-10:15 definition
+no definition
+
+=== shadowing
+//- main.nix
+let
+  x = 1;
+in
+  [ x (let x = 2; in x) (x: x) ]
+#   ^ definition
+#                    ^ definition
+#                           ^ definition
+//- expected.snap
+-- main.nix:4:5-4:6 definition
+from 4:5-4:6
+to 2:3-2:4
+  2 |   x = 1;
+    |   ^
+  in 2:3-2:9
+
+-- main.nix:4:22-4:23 definition
+from 4:22-4:23
+to 4:12-4:13
+  4 |   [ x (let x = 2; in x) (x: x) ]
+    |            ^
+  in 4:12-4:18
+
+-- main.nix:4:29-4:30 definition
+from 4:29-4:30
+to 4:26-4:27
+  4 |   [ x (let x = 2; in x) (x: x) ]
+    |                          ^
+
+=== unbound
+//- main.nix
+[
+  (builtins.map (x: x) [ ])
+#  ^ definition
+#           ^ definition
+  undefined
+# ^ definition
+]
+//- expected.snap
+-- main.nix:2:4-2:5 definition
+no definition
+
+-- main.nix:2:13-2:14 definition
+no definition
+
+-- main.nix:5:3-5:4 definition
+no definition
+
+=== with
+//- main.nix
+let
+  outer = { a = 1; };
+  inner = { b = 2; };
+in
+with outer;
+with inner;
+  a + b + inner.b
+# ^ definition
+#     ^ definition
+#             ^ definition
+#               ^ definition
+//- expected.snap
+-- main.nix:7:3-7:4 definition
+from 7:3-7:4
+to 6:1-6:5
+  6 | with inner;
+    | ^^^^
+  in 6:1-6:12
+from 7:3-7:4
+to 5:1-5:5
+  5 | with outer;
+    | ^^^^
+  in 5:1-5:12
+
+-- main.nix:7:7-7:8 definition
+from 7:7-7:8
+to 6:1-6:5
+  6 | with inner;
+    | ^^^^
+  in 6:1-6:12
+from 7:7-7:8
+to 5:1-5:5
+  5 | with outer;
+    | ^^^^
+  in 5:1-5:12
+
+-- main.nix:7:15-7:16 definition
+from 7:11-7:16
+to 3:3-3:8
+  3 |   inner = { b = 2; };
+    |   ^^^^^
+  in 3:3-3:22
+
+-- main.nix:7:17-7:18 definition
+from 7:17-7:18
+to 3:13-3:14
+  3 |   inner = { b = 2; };
+    |             ^
+  in 3:13-3:19
+

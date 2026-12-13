@@ -1,0 +1,138 @@
+=== bare-ignore-above
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+  # nib: ignore
+  dead = 2;
+in {
+  # nib: ignore -- the attribute is spelled out on purpose
+  a = a;
+}
+//- nib.toml
+[lint]
+select = ["unused-binding", "manual-inherit"]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== deadnix-skip-only-dead-code
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+  # deadnix: skip
+  dead = 2;
+in {
+  # deadnix: skip
+  a = a;
+}
+//- nib.toml
+[lint]
+select = ["unused-binding", "manual-inherit"]
+//- expected.snap
+-- default.nix
+default.nix:8:3: warning[manual-inherit]: use `inherit a;`
+  |
+8 |   a = a;
+  |   ^^^^^^
+  = fix (safe): Replace with `inherit a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  a = 1;
+  # deadnix: skip
+  dead = 2;
+in {
+  # deadnix: skip
+  inherit a;
+}
+
+=== ignore-file-one-rule
+//- default.nix
+# nib-test: eval
+# nib: ignore-file[manual-inherit]
+let
+  a = 1;
+  dead = 2;
+in { a = a; }
+//- nib.toml
+[lint]
+select = ["unused-binding", "manual-inherit"]
+//- expected.snap
+-- default.nix
+default.nix:5:3: warning[unused-binding]: unused binding `dead`
+  |
+5 |   dead = 2;
+  |   ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+# nib: ignore-file[manual-inherit]
+let
+  a = 1;
+in { a = a; }
+
+=== syntax-not-suppressible
+//- default.nix
+# nib: ignore-file
+{ a = 1; a = 2; } # nib: ignore
+//- nib.toml
+[lint]
+select = ["unused-binding", "manual-inherit"]
+//- expected.snap
+-- default.nix
+default.nix:2:10: error[duplicate-attribute]: duplicate attribute `a`
+  |
+2 | { a = 1; a = 2; } # nib: ignore
+  |          ^
+
+=== two-lines-above
+//- default.nix
+# nib-test: eval
+let
+  # nib: ignore[unused-binding]
+  alive = 1;
+  dead = 2;
+in alive
+//- nib.toml
+[lint]
+select = ["unused-binding", "manual-inherit"]
+//- expected.snap
+-- default.nix
+default.nix:5:3: warning[unused-binding]: unused binding `dead`
+  |
+5 |   dead = 2;
+  |   ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  # nib: ignore[unused-binding]
+  alive = 1;
+in alive
+
+=== wrong-rule
+//- default.nix
+# nib-test: eval
+let
+  dead = 1; # nib: ignore[manual-inherit]
+in 2
+//- nib.toml
+[lint]
+select = ["unused-binding", "manual-inherit"]
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `dead`
+  |
+3 |   dead = 1; # nib: ignore[manual-inherit]
+  |   ^^^^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+2
+

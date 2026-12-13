@@ -1,0 +1,129 @@
+=== already-underscore
+//- default.nix
+# nib-test: eval
+let f = _: _x: 1; in f 1 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== comment-after
+//- default.nix
+# nib-test: eval
+let
+  f =
+    x: # unused on purpose
+    1;
+in f 2
+//- expected.snap
+-- default.nix
+default.nix:4:5: warning[unused-argument]: unused argument `x`
+  |
+4 |     x: # unused on purpose
+  |     ^
+  = fix (safe): Rename to `_x`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  f =
+    _x: # unused on purpose
+    1;
+in f 2
+
+=== deadnix-skip
+//- default.nix
+# nib-test: eval
+let
+  # deadnix: skip
+  f = x: 1;
+in f 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== rename-would-capture
+//- default.nix
+# nib-test: eval
+let _x = 5; f = x: _x; in f 0
+//- expected.snap
+-- default.nix
+default.nix:2:17: warning[unused-argument]: unused argument `x`
+  |
+2 | let _x = 5; f = x: _x; in f 0
+  |                 ^
+  = note: renaming to `_x` would capture an existing reference
+
+=== rename-would-capture-with
+//- default.nix
+# nib-test: eval
+let f = x: with { _x = 1; }; _x; in f 0
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[unused-argument]: unused argument `x`
+  |
+2 | let f = x: with { _x = 1; }; _x; in f 0
+  |         ^
+  = note: renaming to `_x` would capture an existing reference
+
+=== second-argument
+//- default.nix
+# nib-test: eval
+let f = a: b: a; in f 1 2
+//- expected.snap
+-- default.nix
+default.nix:2:12: warning[unused-argument]: unused argument `b`
+  |
+2 | let f = a: b: a; in f 1 2
+  |            ^
+  = fix (safe): Rename to `_b`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = a: _b: a; in f 1 2
+
+=== simple
+//- default.nix
+# nib-test: eval
+let f = x: 1; in f 2
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[unused-argument]: unused argument `x`
+  |
+2 | let f = x: 1; in f 2
+  |         ^
+  = fix (safe): Rename to `_x`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = _x: 1; in f 2
+
+=== top-level
+//- default.nix
+x: 1
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[unused-argument]: unused argument `x`
+  |
+1 | x: 1
+  | ^
+  = fix (safe): Rename to `_x`
+
+-- default.nix (fixed, safe)
+_x: 1
+
+=== used
+//- default.nix
+# nib-test: eval
+let f = x: x + 1; in f 1
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== used-in-nested-lambda
+//- default.nix
+# nib-test: eval
+let f = x: _: x; in f 1 2
+//- expected.snap
+-- default.nix
+no diagnostics
+

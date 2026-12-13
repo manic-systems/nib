@@ -1,0 +1,65 @@
+=== deeper
+//- default.nix
+{
+  x.y = 1;
+  x.y.z = 2;
+}
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[conflicting-attribute]: conflicting definitions of `x.y.z`
+  |
+3 |   x.y.z = 2;
+  |   ^^^^^
+
+=== in-let
+//- default.nix
+let
+  a = 1;
+  a.b = 2;
+in a
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[conflicting-attribute]: conflicting definitions of `a.b`
+  |
+3 |   a.b = 2;
+  |   ^^^
+
+=== nested-set-value
+//- default.nix
+# nib-test: eval
+{ a = { x = 1; }; a.y = 2; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== path-then-value
+//- default.nix
+{
+  a.b = 2;
+  a = 1;
+}
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[conflicting-attribute]: conflicting definitions of `a`
+  |
+3 |   a = 1;
+  |   ^
+
+=== siblings
+//- default.nix
+# nib-test: eval
+{ a = 1; b.c = 2; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== value-then-path
+//- default.nix
+{ a = 1; a.b = 2; }
+//- expected.snap
+-- default.nix
+default.nix:1:10: error[conflicting-attribute]: conflicting definitions of `a.b`
+  |
+1 | { a = 1; a.b = 2; }
+  |          ^^^
+

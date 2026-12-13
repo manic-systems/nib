@@ -1,0 +1,48 @@
+=== basic
+//- default.nix
+# `lib.types.bool`, the qualified `lib.attrsets.mapAttrs`, `lib.custom` or
+# `pkgs.lib.mkIf`, whose `lib` is not a variable
+{ lib, pkgs, ... }:
+{
+  options.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = lib.mkDefault false;
+  };
+  a = lib.mkOption or null;
+  b = lib.attrsets.mapAttrs;
+  c = lib.custom;
+  d = pkgs.lib.mkIf;
+}
+//- expected.snap
+-- default.nix
+default.nix:5:20: warning[unqualified-lib-function]: use `lib.options.mkOption`
+  |
+5 |   options.enable = lib.mkOption {
+  |                    ^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.options.mkOption`
+default.nix:7:15: warning[unqualified-lib-function]: use `lib.modules.mkDefault`
+  |
+7 |     default = lib.mkDefault false;
+  |               ^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.modules.mkDefault`
+default.nix:9:7: warning[unqualified-lib-function]: use `lib.options.mkOption`
+  |
+9 |   a = lib.mkOption or null;
+  |       ^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.options.mkOption`
+
+-- default.nix (fixed, safe and unsafe)
+# `lib.types.bool`, the qualified `lib.attrsets.mapAttrs`, `lib.custom` or
+# `pkgs.lib.mkIf`, whose `lib` is not a variable
+{ lib, pkgs, ... }:
+{
+  options.enable = lib.options.mkOption {
+    type = lib.types.bool;
+    default = lib.modules.mkDefault false;
+  };
+  a = lib.options.mkOption or null;
+  b = lib.attrsets.mapAttrs;
+  c = lib.custom;
+  d = pkgs.lib.mkIf;
+}
+

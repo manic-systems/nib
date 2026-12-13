@@ -1,0 +1,35 @@
+=== rebuild
+//- configuration.nix
+{ config, ... }:
+{
+  imports = [ ./web.nix ];
+}
+//- eval.toml
+modules = ["configuration.nix", "web.nix"]
+
+[rebuild]
+error = { message = "attribute 'nonexistent' missing", file = "web.nix", line = 3, column = 24 }
+assertions = [{ message = "services.web needs a port", file = "configuration.nix" }, { message = "an assertion of a module outside the workspace" }]
+warnings = [{ message = "services.web.legacy is deprecated", file = "web.nix" }]
+//- flake.nix
+{
+  outputs = _: { };
+}
+//- web.nix
+{ pkgs, ... }:
+{
+  systemd.packages = [ pkgs.nonexistent ];
+}
+//- expected.snap
+-- configuration.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+
+-- web.nix
+web.nix:1:1: warning[evaluation-warning]: services.web.legacy is deprecated
+  |
+1 | { pkgs, ... }:
+  | ^
+

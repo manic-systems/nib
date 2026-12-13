@@ -1,0 +1,77 @@
+=== after
+//- default.nix
+# nib-test: eval
+let f = { ... } @ args: args; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[redundant-pattern-bind]: use `args` without the empty pattern
+  |
+2 | let f = { ... } @ args: args; in f { a = 1; }
+  |         ^^^^^^^^^^^^^^
+  = fix (unsafe): Replace with `args`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = args: args; in f { a = 1; }
+
+=== before
+//- default.nix
+# nib-test: eval
+let f = args @ { ... }: args; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[redundant-pattern-bind]: use `args` without the empty pattern
+  |
+2 | let f = args @ { ... }: args; in f { a = 1; }
+  |         ^^^^^^^^^^^^^^
+  = fix (unsafe): Replace with `args`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = args: args; in f { a = 1; }
+
+=== comment-inside
+//- default.nix
+let f = args @ # all of it
+  { ... }: args; in f
+//- expected.snap
+-- default.nix
+default.nix:1:9: warning[redundant-pattern-bind]: use `args` without the empty pattern
+  |
+1 | let f = args @ # all of it
+  |         ^^^^^^^^^^^^^^^^^^
+2 |   { ... }: args; in f
+  |   ^^^^^^^
+
+=== no-alias
+//- default.nix
+# nib-test: eval
+let f = { ... }: 1; in f { }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== no-spaces
+//- default.nix
+# nib-test: eval
+let f = args@{ ... }: args; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[redundant-pattern-bind]: use `args` without the empty pattern
+  |
+2 | let f = args@{ ... }: args; in f { a = 1; }
+  |         ^^^^^^^^^^^^
+  = fix (unsafe): Replace with `args`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = args: args; in f { a = 1; }
+
+=== with-formals
+//- default.nix
+# nib-test: eval
+let f = args @ { a, ... }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+

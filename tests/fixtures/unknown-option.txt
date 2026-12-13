@@ -1,0 +1,522 @@
+=== misspelt
+//- configuration.nix
+{ config, lib, name, ... }:
+{
+  imports = [ ];
+  _module.args.x = 1;
+  services.web.enabel = true;
+  services.wbe.enable = true;
+  services = {
+    web.prot = 80;
+    web.settings.anything = "goes";
+    web.hosts.example.root = ./.;
+    web.hosts.example.rot = ./.;
+    web.extra.whatever = 1;
+    web.${name} = 1;
+  };
+  networking = lib.mkIf true { hostname = "a"; };
+  services.web.enable = lib.mkMerge [ true ];
+  services.nonexistent = lib.mkDefault { };
+}
+//- eval.toml
+modules = ["configuration.nix", "full.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+
+[[options]]
+path = "services.web.settings"
+type = "attribute set of string"
+shape = { kind = "attrs-of", element = { kind = "string" } }
+
+[[options]]
+path = "services.web.hosts"
+type = "attribute set of (submodule)"
+shape = { kind = "attrs-of", element = { kind = "submodule" } }
+
+[[options]]
+path = "services.web.hosts.<name>.root"
+type = "path"
+shape = { kind = "path" }
+
+[[options]]
+path = "services.web.extra"
+type = "submodule"
+shape = { kind = "submodule", freeform = { kind = "anything" } }
+
+[[options]]
+path = "services.web.extra.known"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.oldPort"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+renamed = "services.web.port"
+
+[[options]]
+path = "services.web.gone"
+type = "unspecified value"
+removed = "Use services.web.port instead."
+
+[[options]]
+path = "networking.hostName"
+type = "string"
+shape = { kind = "string" }
+//- full.nix
+{ config, lib, ... }:
+{
+  options.local.thing = lib.mkOption { };
+  config = {
+    networking.hostNme = "b";
+  };
+  config.services.web.port = 1;
+}
+//- expected.snap
+-- configuration.nix
+configuration.nix:5:16: warning[unknown-option]: unknown option `services.web.enabel`. Did you mean `enable`?
+  |
+5 |   services.web.enabel = true;
+  |                ^^^^^^
+configuration.nix:6:12: warning[unknown-option]: unknown option `services.wbe`. Did you mean `web`?
+  |
+6 |   services.wbe.enable = true;
+  |            ^^^
+configuration.nix:8:9: warning[unknown-option]: unknown option `services.web.prot`. Did you mean `port`?
+  |
+8 |     web.prot = 80;
+  |         ^^^^
+configuration.nix:11:23: warning[unknown-option]: unknown option `services.web.hosts.example.rot`. Did you mean `root`?
+   |
+11 |     web.hosts.example.rot = ./.;
+   |                       ^^^
+configuration.nix:15:32: warning[unknown-option]: unknown option `networking.hostname`. Did you mean `hostName`?
+   |
+15 |   networking = lib.mkIf true { hostname = "a"; };
+   |                                ^^^^^^^^
+configuration.nix:17:12: warning[unknown-option]: unknown option `services.nonexistent`
+   |
+17 |   services.nonexistent = lib.mkDefault { };
+   |            ^^^^^^^^^^^
+
+-- full.nix
+full.nix:5:16: warning[unknown-option]: unknown option `networking.hostNme`. Did you mean `hostName`?
+  |
+5 |     networking.hostNme = "b";
+  |                ^^^^^^^
+
+=== no-graph
+//- eval.toml
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+
+[[options]]
+path = "services.web.settings"
+type = "attribute set of string"
+shape = { kind = "attrs-of", element = { kind = "string" } }
+
+[[options]]
+path = "services.web.hosts"
+type = "attribute set of (submodule)"
+shape = { kind = "attrs-of", element = { kind = "submodule" } }
+
+[[options]]
+path = "services.web.hosts.<name>.root"
+type = "path"
+shape = { kind = "path" }
+
+[[options]]
+path = "services.web.extra"
+type = "submodule"
+shape = { kind = "submodule", freeform = { kind = "anything" } }
+
+[[options]]
+path = "services.web.extra.known"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.oldPort"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+renamed = "services.web.port"
+
+[[options]]
+path = "services.web.gone"
+type = "unspecified value"
+removed = "Use services.web.port instead."
+
+[[options]]
+path = "networking.hostName"
+type = "string"
+shape = { kind = "string" }
+//- library.nix
+# Not shaped like a module.
+{ lib }:
+{
+  services.web.enabel = true;
+}
+//- module.nix
+{ config, ... }:
+{
+  services.web.enabel = true;
+}
+//- expected.snap
+-- library.nix
+no diagnostics
+
+-- module.nix
+module.nix:3:16: warning[unknown-option]: unknown option `services.web.enabel`. Did you mean `enable`?
+  |
+3 |   services.web.enabel = true;
+  |                ^^^^^^
+
+=== not-evaluated
+//- configuration.nix
+{ config, ... }:
+{
+  services.web.enabel = true;
+}
+//- expected.snap
+-- configuration.nix
+no diagnostics
+
+=== outside-the-graph
+//- configuration.nix
+{ config, ... }:
+{
+  services.web.enable = true;
+}
+//- eval.toml
+modules = ["configuration.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+
+[[options]]
+path = "services.web.settings"
+type = "attribute set of string"
+shape = { kind = "attrs-of", element = { kind = "string" } }
+
+[[options]]
+path = "services.web.hosts"
+type = "attribute set of (submodule)"
+shape = { kind = "attrs-of", element = { kind = "submodule" } }
+
+[[options]]
+path = "services.web.hosts.<name>.root"
+type = "path"
+shape = { kind = "path" }
+
+[[options]]
+path = "services.web.extra"
+type = "submodule"
+shape = { kind = "submodule", freeform = { kind = "anything" } }
+
+[[options]]
+path = "services.web.extra.known"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.oldPort"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+renamed = "services.web.port"
+
+[[options]]
+path = "services.web.gone"
+type = "unspecified value"
+removed = "Use services.web.port instead."
+
+[[options]]
+path = "networking.hostName"
+type = "string"
+shape = { kind = "string" }
+//- home.nix
+# A home-manager module in a NixOS configuration's repository.
+{ config, ... }:
+{
+  programs.git.enable = true;
+}
+//- expected.snap
+-- configuration.nix
+no diagnostics
+
+-- home.nix
+no diagnostics
+
+=== placeholders
+//- configuration.nix
+{ config, lib, name, ... }:
+{
+  # Below a dynamic name nothing is known.
+  systemd.tmpfiles.settings.vivado.${name}.d = {
+    user = "root";
+    mode = "0755";
+    whatever = 1;
+  };
+  # Quoted names stand for any name of an `attrsOf` like plain ones.
+  systemd.tmpfiles.settings."10-web"."/var/lib/web".d = {
+    user = "web";
+    mdoe = "0700";
+  };
+  systemd.tmpfiles.settings.web = {
+    "/srv/web".Z.mode = "0750";
+  };
+  systemd.tmpfiles.setting.web = { };
+}
+//- eval.toml
+modules = ["configuration.nix"]
+
+# `attrsOf (attrsOf (attrsOf (submodule ...)))` with the placeholders
+# `attrsWith { placeholder }` chose, as `systemd.tmpfiles.settings` has.
+[[options]]
+path = "systemd.tmpfiles.settings"
+type = "attribute set of attribute set of attribute set of (submodule)"
+shape = { kind = "attrs-of", element = { kind = "attrs-of", element = { kind = "attrs-of", element = { kind = "submodule" } } } }
+
+[[options]]
+path = "systemd.tmpfiles.settings.<config-name>.<path>.<tmpfiles-type>.mode"
+type = "string"
+shape = { kind = "string" }
+
+[[options]]
+path = "systemd.tmpfiles.settings.<config-name>.<path>.<tmpfiles-type>.user"
+type = "string"
+shape = { kind = "string" }
+
+//- expected.snap
+-- configuration.nix
+configuration.nix:12:5: warning[unknown-option]: unknown option `systemd.tmpfiles.settings.10-web./var/lib/web.d.mdoe`. Did you mean `mode`?
+   |
+12 |     mdoe = "0700";
+   |     ^^^^
+configuration.nix:17:20: warning[unknown-option]: unknown option `systemd.tmpfiles.setting`. Did you mean `settings`?
+   |
+17 |   systemd.tmpfiles.setting.web = { };
+   |                    ^^^^^^^
+
+=== renamed-and-removed
+//- configuration.nix
+{ config, ... }:
+{
+  services.web.oldPort = 8080;
+  services.web.gone = true;
+}
+//- dotted.nix
+{ config, ... }:
+{
+  services = {
+    web.oldPort = 8082;
+  };
+}
+//- eval.toml
+modules = ["configuration.nix", "nested.nix", "dotted.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+
+[[options]]
+path = "services.web.settings"
+type = "attribute set of string"
+shape = { kind = "attrs-of", element = { kind = "string" } }
+
+[[options]]
+path = "services.web.hosts"
+type = "attribute set of (submodule)"
+shape = { kind = "attrs-of", element = { kind = "submodule" } }
+
+[[options]]
+path = "services.web.hosts.<name>.root"
+type = "path"
+shape = { kind = "path" }
+
+[[options]]
+path = "services.web.extra"
+type = "submodule"
+shape = { kind = "submodule", freeform = { kind = "anything" } }
+
+[[options]]
+path = "services.web.extra.known"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.oldPort"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+renamed = "services.web.port"
+
+[[options]]
+path = "services.web.gone"
+type = "unspecified value"
+removed = "Use services.web.port instead."
+
+[[options]]
+path = "networking.hostName"
+type = "string"
+shape = { kind = "string" }
+//- nested.nix
+{ config, ... }:
+{
+  services.web = {
+    oldPort = 8081;
+  };
+}
+//- expected.snap
+-- configuration.nix
+configuration.nix:3:16: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
+  |
+3 |   services.web.oldPort = 8080;
+  |                ^^^^^^^
+  = fix (unsafe): Use `services.web.port`
+configuration.nix:4:16: warning[unknown-option]: `services.web.gone` was removed: Use services.web.port instead.
+  |
+4 |   services.web.gone = true;
+  |                ^^^^
+
+-- configuration.nix (fixed, safe and unsafe)
+{ config, ... }:
+{
+  services.web.port = 8080;
+  services.web.gone = true;
+}
+
+-- dotted.nix
+dotted.nix:4:9: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
+  |
+4 |     web.oldPort = 8082;
+  |         ^^^^^^^
+  = fix (unsafe): Use `services.web.port`
+
+-- dotted.nix (fixed, safe and unsafe)
+{ config, ... }:
+{
+  services = {
+    web.port = 8082;
+  };
+}
+
+-- nested.nix
+nested.nix:4:5: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
+  |
+4 |     oldPort = 8081;
+  |     ^^^^^^^
+  = fix (unsafe): Use `services.web.port`
+
+-- nested.nix (fixed, safe and unsafe)
+{ config, ... }:
+{
+  services.web = {
+    port = 8081;
+  };
+}
+
+=== stale
+//- configuration.nix
+{ config, ... }:
+{
+  # Declared since the options were evaluated, perhaps.
+  services.web.new = true;
+  services.web.oldPort = 1;
+}
+//- eval.toml
+stale = true
+modules = ["configuration.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+
+[[options]]
+path = "services.web.settings"
+type = "attribute set of string"
+shape = { kind = "attrs-of", element = { kind = "string" } }
+
+[[options]]
+path = "services.web.hosts"
+type = "attribute set of (submodule)"
+shape = { kind = "attrs-of", element = { kind = "submodule" } }
+
+[[options]]
+path = "services.web.hosts.<name>.root"
+type = "path"
+shape = { kind = "path" }
+
+[[options]]
+path = "services.web.extra"
+type = "submodule"
+shape = { kind = "submodule", freeform = { kind = "anything" } }
+
+[[options]]
+path = "services.web.extra.known"
+type = "boolean"
+shape = { kind = "bool" }
+
+[[options]]
+path = "services.web.oldPort"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+renamed = "services.web.port"
+
+[[options]]
+path = "services.web.gone"
+type = "unspecified value"
+removed = "Use services.web.port instead."
+
+[[options]]
+path = "networking.hostName"
+type = "string"
+shape = { kind = "string" }
+//- expected.snap
+-- configuration.nix
+configuration.nix:5:16: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
+  |
+5 |   services.web.oldPort = 1;
+  |                ^^^^^^^
+  = fix (unsafe): Use `services.web.port`
+
+-- configuration.nix (fixed, safe and unsafe)
+{ config, ... }:
+{
+  # Declared since the options were evaluated, perhaps.
+  services.web.new = true;
+  services.web.port = 1;
+}
+

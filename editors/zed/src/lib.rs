@@ -1,0 +1,38 @@
+//! Zed runs `nib lsp` by default. Binary and argument overrides are
+//! independent.
+
+use zed_extension_api::{self as zed, settings::LspSettings, LanguageServerId, Result};
+
+struct NibExtension;
+
+impl zed::Extension for NibExtension {
+  fn new() -> Self {
+    Self
+  }
+
+  fn language_server_command(
+    &mut self,
+    language_server_id: &LanguageServerId,
+    worktree: &zed::Worktree,
+  ) -> Result<zed::Command> {
+    let binary = LspSettings::for_worktree(language_server_id.as_ref(), worktree)
+      .ok()
+      .and_then(|settings| settings.binary);
+    let args = binary
+      .as_ref()
+      .and_then(|binary| binary.arguments.clone())
+      .unwrap_or_else(|| vec!["lsp".to_owned()]);
+    let path = binary
+      .and_then(|binary| binary.path)
+      .or_else(|| worktree.which("nib"))
+      .ok_or("Install nib on PATH or set `lsp.nib.binary.path` in Zed.")?;
+
+    Ok(zed::Command {
+      command: path,
+      args,
+      env: worktree.shell_env(),
+    })
+  }
+}
+
+zed::register_extension!(NibExtension);

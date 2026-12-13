@@ -1,0 +1,1816 @@
+=== attribute-path
+//- main.nix
+# nib-test: eval
+let
+  x = 1;
+  s = {
+    y = 2;
+    t = {
+      z = 3;
+    };
+  };
+in
+{
+  flat = {
+    a = { b = 1; c = 2; };
+  # ^ code-action
+  };
+  multiline = {
+    a = { b = 1;
+  # ^ code-action
+      # between
+      c = ''
+        kept
+      '';
+    };
+  };
+  inherits = rec {
+    a = { inherit x; inherit (s) y; inherit (s.t) z; };
+  # ^ code-action
+    d = a.x;
+  };
+  inLet = let a = { b.c = 1; }; in a;
+  #           ^ code-action
+  nested = {
+    a.b = 1;
+  # ^ code-action
+    a.c.d = 2;
+    e = 3;
+  };
+  deep = {
+    a.b.c = 1;
+    # ^ code-action
+  };
+  multilineNest = {
+    a.b = 1;
+    # comment
+    a.c = 2;
+  # ^ code-action
+  };
+  quoted = {
+    "a".b = 1;
+  #  ^ code-action
+    a.c = 2;
+  };
+  nonAscii = { a = { b = "ü"; c = "ö"; }; };
+  #            ^ code-action
+}
+//- expected.snap
+-- main.nix:13:5 code-action
+- Flatten into `a.…` bindings [refactor.rewrite]
+  -    a = { b = 1; c = 2; };
+  +    a.b = 1; a.c = 2;
+- Quote attribute `a` [refactor.rewrite]
+  -    a = { b = 1; c = 2; };
+  +    "a" = { b = 1; c = 2; };
+
+-- main.nix:17:5 code-action
+- Flatten into `a.…` bindings [refactor.rewrite]
+  -    a = { b = 1;
+  -  # ^ code-action
+  -      # between
+  -      c = ''
+  -        kept
+  -      '';
+  -    };
+  +    a.b = 1;
+  +  # ^ code-action
+  +      # between
+  +      a.c = ''
+  +        kept
+  +      '';
+- Quote attribute `a` [refactor.rewrite]
+  -    a = { b = 1;
+  +    "a" = { b = 1;
+
+-- main.nix:26:5 code-action
+- Flatten into `a.…` bindings [refactor.rewrite]
+  -    a = { inherit x; inherit (s) y; inherit (s.t) z; };
+  +    a.x = x; a.y = s.y; a.z = s.t.z;
+- Quote attribute `a` [refactor.rewrite]
+  -    a = { inherit x; inherit (s) y; inherit (s.t) z; };
+  +    "a" = { inherit x; inherit (s) y; inherit (s.t) z; };
+
+-- main.nix:30:15 code-action
+- Flatten into `a.…` bindings [refactor.rewrite]
+  -  inLet = let a = { b.c = 1; }; in a;
+  +  inLet = let a.b.c = 1; in a;
+- Inline `a` [refactor.inline]
+  -  inLet = let a = { b.c = 1; }; in a;
+  +  inLet = { b.c = 1; };
+- Quote attribute `a` [refactor.rewrite]
+  -  inLet = let a = { b.c = 1; }; in a;
+  +  inLet = let "a" = { b.c = 1; }; in a;
+
+-- main.nix:33:5 code-action
+- Nest into `a = { … }` [refactor.rewrite]
+  -    a.b = 1;
+  -  # ^ code-action
+  -    a.c.d = 2;
+  +    a = {
+  +      b = 1;
+  +    # ^ code-action
+  +      c.d = 2;
+  +    };
+- Quote attribute `a` [refactor.rewrite]
+  -    a.b = 1;
+  +    "a".b = 1;
+
+-- main.nix:39:7 code-action
+- Nest into `a = { … }` [refactor.rewrite]
+  -    a.b.c = 1;
+  +    a = { b.c = 1; };
+- Quote attribute `b` [refactor.rewrite]
+  -    a.b.c = 1;
+  +    a."b".c = 1;
+
+-- main.nix:45:5 code-action
+- Nest into `a = { … }` [refactor.rewrite]
+  -    a.b = 1;
+  -    # comment
+  -    a.c = 2;
+  +    a = {
+  +      b = 1;
+  +      # comment
+  +      c = 2;
+  +    };
+- Quote attribute `a` [refactor.rewrite]
+  -    a.c = 2;
+  +    "a".c = 2;
+
+-- main.nix:49:6 code-action
+- Nest into `"a" = { … }` [refactor.rewrite]
+  -    "a".b = 1;
+  -  #  ^ code-action
+  -    a.c = 2;
+  +    "a" = {
+  +      b = 1;
+  +    #  ^ code-action
+  +      c = 2;
+  +    };
+- Unquote attribute `a` [refactor.rewrite]
+  -    "a".b = 1;
+  +    a.b = 1;
+
+-- main.nix:53:16 code-action
+- Flatten into `a.…` bindings [refactor.rewrite]
+  -  nonAscii = { a = { b = "ü"; c = "ö"; }; };
+  +  nonAscii = { a.b = "ü"; a.c = "ö"; };
+- Quote attribute `a` [refactor.rewrite]
+  -  nonAscii = { a = { b = "ü"; c = "ö"; }; };
+  +  nonAscii = { "a" = { b = "ü"; c = "ö"; }; };
+
+=== attribute-path-refused
+//- main.nix
+let
+  k = "key";
+  s = { y = 1; };
+in
+{
+  # A `rec` set's scope would go.
+  recursive = { a = rec { b = 1; c = b; }; };
+  #             ^ code-action
+  # `a = { };` has no dotted form.
+  empty = { a = { }; };
+  #         ^ code-action
+  # Dynamic keys.
+  dynamic = { a = { ${k} = 1; }; };
+  #           ^ code-action
+  dynamicPath = { a.${k} = 1; };
+  #               ^ code-action
+  # Bound as a whole beside it.
+  whole = { a.b = 1; a = { c = 2; }; };
+  #         ^ code-action
+  # Not next to each other.
+  apart = { a.b = 1; c = 2; a.d = 3; };
+  #         ^ code-action
+  # A source that would be evaluated per name.
+  source = { a = { inherit (s // { }) y; }; };
+  #          ^ code-action
+  # A quoted name without a source.
+  quoted = let "x y" = 1; in { a = { inherit "x y"; }; };
+  #                            ^ code-action
+  # A comment that would have no place.
+  comment = { a = /* set */ { b = 1; }; };
+  #           ^ code-action
+  trailing = { a = { b = 1; /* end */ }; };
+  #            ^ code-action
+  # A comment inside the removed `a.`.
+  dotted = { a /* here */ .b = 1; };
+  #          ^ code-action
+}
+//- parenthesized.nix
+# Parenthesised: `redundant-parentheses` unwraps it first.
+{ a = ({ b = 1; }); }
+# ^ code-action
+//- expected.snap
+-- main.nix:7:17 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  recursive = { a = rec { b = 1; c = b; }; };
+  +  recursive = { "a" = rec { b = 1; c = b; }; };
+
+-- main.nix:10:13 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  empty = { a = { }; };
+  +  empty = { "a" = { }; };
+
+-- main.nix:13:15 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  dynamic = { a = { ${k} = 1; }; };
+  +  dynamic = { "a" = { ${k} = 1; }; };
+
+-- main.nix:15:19 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  dynamicPath = { a.${k} = 1; };
+  +  dynamicPath = { "a".${k} = 1; };
+
+-- main.nix:18:13 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  whole = { a.b = 1; a = { c = 2; }; };
+  +  whole = { "a".b = 1; a = { c = 2; }; };
+
+-- main.nix:21:13 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  apart = { a.b = 1; c = 2; a.d = 3; };
+  +  apart = { "a".b = 1; c = 2; a.d = 3; };
+
+-- main.nix:24:14 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  source = { a = { inherit (s // { }) y; }; };
+  +  source = { "a" = { inherit (s // { }) y; }; };
+
+-- main.nix:27:32 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  quoted = let "x y" = 1; in { a = { inherit "x y"; }; };
+  +  quoted = let "x y" = 1; in { "a" = { inherit "x y"; }; };
+
+-- main.nix:30:15 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  comment = { a = /* set */ { b = 1; }; };
+  +  comment = { "a" = /* set */ { b = 1; }; };
+
+-- main.nix:32:16 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  trailing = { a = { b = 1; /* end */ }; };
+  +  trailing = { "a" = { b = 1; /* end */ }; };
+
+-- main.nix:35:14 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  dotted = { a /* here */ .b = 1; };
+  +  dotted = { "a" /* here */ .b = 1; };
+
+-- parenthesized.nix:2:3 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -{ a = ({ b = 1; }); }
+  +{ "a" = ({ b = 1; }); }
+- Apply all safe fixes [source.fixAll.nib]
+  -{ a = ({ b = 1; }); }
+  +{ a = { b = 1; }; }
+
+=== create-file
+//- emptydir/readme.txt
+placeholder for an empty directory
+//- main.nix
+{
+  a = import ./missing.nix;
+#            ^ code-action
+  b = import ./emptydir;
+#            ^ code-action
+  c = ./data/new.json;
+#      ^ code-action
+  d = import ./main.nix;
+#            ^ code-action
+}
+//- expected.snap
+-- main.nix:2:14 code-action
+- Create `missing.nix` [quickfix]
+  creates file://$CASE/missing.nix
+- Extract `value` to `let` [refactor.extract]
+  -  a = import ./missing.nix;
+  +  a = let value = ./missing.nix; in import value;
+
+-- main.nix:4:14 code-action
+- Create `emptydir/default.nix` [quickfix]
+  creates file://$CASE/emptydir/default.nix
+- Extract `value` to `let` [refactor.extract]
+  -  b = import ./emptydir;
+  +  b = let value = ./emptydir; in import value;
+
+-- main.nix:6:8 code-action
+- Create `data/new.json` [quickfix]
+  creates file://$CASE/data/new.json
+- Extract `value` to `let` [refactor.extract]
+  -{
+  -  a = import ./missing.nix;
+  -#            ^ code-action
+  -  b = import ./emptydir;
+  -#            ^ code-action
+  -  c = ./data/new.json;
+  +let
+  +  value = ./data/new.json;
+  +in
+  +{
+  +  a = import ./missing.nix;
+  +#            ^ code-action
+  +  b = import ./emptydir;
+  +#            ^ code-action
+  +  c = value;
+
+-- main.nix:8:14 code-action
+- Extract `value` to `let` [refactor.extract]
+  -  d = import ./main.nix;
+  +  d = let value = ./main.nix; in import value;
+
+=== extract
+//- main.nix
+# nib-test: eval
+let
+  base = 10;
+in
+{
+  intoLet = let x = 1; in x + base * 2;
+  #                           ^^^^^^^^ code-action
+  outOfFunction = map (y: y + base * 3) [ 1 2 ];
+  #                           ^^^^^^^^ code-action
+  aroundBody = (y: [ (y * 2) 1 ]) 5;
+  #                   ^^^^^ code-action
+  cursor = builtins.length [ 1 2 ];
+  #                 ^ code-action
+  cursorOnList = builtins.length [ 1 2 ];
+  #                              ^ code-action
+  taken = let value = 1; in value + (base - 1);
+  #                                  ^^^^^^^^ code-action
+  nonAscii = "ü" + "x";
+  #                ^^^ code-action
+  inLetValue = let a = base + 1; in a;
+  #                    ^^^^^^^^ code-action
+  inherited = let v = { s = { t = 1; }; }; in { inherit (v.s) t; };
+  #                                                      ^^^ code-action
+}
+//- expected.snap
+-- main.nix:6:31-6:39 code-action
+- Extract `value` to `let` [refactor.extract]
+  -  intoLet = let x = 1; in x + base * 2;
+  +  intoLet = let x = 1; value = base * 2; in x + value;
+
+-- main.nix:8:31-8:39 code-action
+- Extract `value2` to `let` [refactor.extract]
+  -in
+  -{
+  -  intoLet = let x = 1; in x + base * 2;
+  -  #                           ^^^^^^^^ code-action
+  -  outOfFunction = map (y: y + base * 3) [ 1 2 ];
+  +  value2 = base * 3;
+  +in
+  +{
+  +  intoLet = let x = 1; in x + base * 2;
+  +  #                           ^^^^^^^^ code-action
+  +  outOfFunction = map (y: y + value2) [ 1 2 ];
+
+-- main.nix:10:23-10:28 code-action
+no actions
+
+-- main.nix:12:21 code-action
+- Quote attribute `length` [refactor.rewrite]
+  -  cursor = builtins.length [ 1 2 ];
+  +  cursor = builtins."length" [ 1 2 ];
+
+-- main.nix:14:34 code-action
+- Extract `value2` to `let` [refactor.extract]
+  -in
+  -{
+  -  intoLet = let x = 1; in x + base * 2;
+  -  #                           ^^^^^^^^ code-action
+  -  outOfFunction = map (y: y + base * 3) [ 1 2 ];
+  -  #                           ^^^^^^^^ code-action
+  -  aroundBody = (y: [ (y * 2) 1 ]) 5;
+  -  #                   ^^^^^ code-action
+  -  cursor = builtins.length [ 1 2 ];
+  -  #                 ^ code-action
+  -  cursorOnList = builtins.length [ 1 2 ];
+  +  value2 = [ 1 2 ];
+  +in
+  +{
+  +  intoLet = let x = 1; in x + base * 2;
+  +  #                           ^^^^^^^^ code-action
+  +  outOfFunction = map (y: y + base * 3) [ 1 2 ];
+  +  #                           ^^^^^^^^ code-action
+  +  aroundBody = (y: [ (y * 2) 1 ]) 5;
+  +  #                   ^^^^^ code-action
+  +  cursor = builtins.length [ 1 2 ];
+  +  #                 ^ code-action
+  +  cursorOnList = builtins.length value2;
+
+-- main.nix:16:38-16:46 code-action
+- Extract `value2` to `let` [refactor.extract]
+  -  taken = let value = 1; in value + (base - 1);
+  +  taken = let value = 1; value2 = base - 1; in value + (value2);
+
+-- main.nix:18:20-18:23 code-action
+- Extract `value2` to `let` [refactor.extract]
+  -in
+  -{
+  -  intoLet = let x = 1; in x + base * 2;
+  -  #                           ^^^^^^^^ code-action
+  -  outOfFunction = map (y: y + base * 3) [ 1 2 ];
+  -  #                           ^^^^^^^^ code-action
+  -  aroundBody = (y: [ (y * 2) 1 ]) 5;
+  -  #                   ^^^^^ code-action
+  -  cursor = builtins.length [ 1 2 ];
+  -  #                 ^ code-action
+  -  cursorOnList = builtins.length [ 1 2 ];
+  -  #                              ^ code-action
+  -  taken = let value = 1; in value + (base - 1);
+  -  #                                  ^^^^^^^^ code-action
+  -  nonAscii = "ü" + "x";
+  +  value2 = "x";
+  +in
+  +{
+  +  intoLet = let x = 1; in x + base * 2;
+  +  #                           ^^^^^^^^ code-action
+  +  outOfFunction = map (y: y + base * 3) [ 1 2 ];
+  +  #                           ^^^^^^^^ code-action
+  +  aroundBody = (y: [ (y * 2) 1 ]) 5;
+  +  #                   ^^^^^ code-action
+  +  cursor = builtins.length [ 1 2 ];
+  +  #                 ^ code-action
+  +  cursorOnList = builtins.length [ 1 2 ];
+  +  #                              ^ code-action
+  +  taken = let value = 1; in value + (base - 1);
+  +  #                                  ^^^^^^^^ code-action
+  +  nonAscii = "ü" + value2;
+- Use indented string [refactor.rewrite]
+  -  nonAscii = "ü" + "x";
+  +  nonAscii = "ü" + ''x'';
+
+-- main.nix:20:24-20:32 code-action
+- Extract `value` to `let` [refactor.extract]
+  -  inLetValue = let a = base + 1; in a;
+  +  inLetValue = let a = value; value = base + 1; in a;
+
+-- main.nix:22:58-22:61 code-action
+- Extract `s` to `let` [refactor.extract]
+  -  inherited = let v = { s = { t = 1; }; }; in { inherit (v.s) t; };
+  +  inherited = let v = { s = { t = 1; }; }; s = v.s; in { inherit (s) t; };
+
+=== extract-refused
+//- main.nix
+let
+  s = { a = 1; };
+in
+{
+  # Not one expression.
+  partial = 1 + 2 + 3;
+  #             ^^^^^ code-action
+  # An attribute name.
+  set = { name = 1; };
+  #       ^^^^ code-action
+  # Uses the `with`, whose body has no place for a binding.
+  withBody = with s; a + 1;
+  #                  ^^^^^ code-action
+  # A lone identifier at the cursor.
+  identifier = x: x;
+  #               ^ code-action
+}
+//- expected.snap
+-- main.nix:6:17-6:22 code-action
+no actions
+
+-- main.nix:9:11-9:15 code-action
+- Quote attribute `name` [refactor.rewrite]
+  -  set = { name = 1; };
+  +  set = { "name" = 1; };
+
+-- main.nix:12:22-12:27 code-action
+no actions
+
+-- main.nix:15:19 code-action
+no actions
+
+=== fill-hash
+//- lsp.toml
+nixpkgs = "nixpkgs"
+//- main.nix
+{
+  lib,
+  stdenv,
+  fetchurl,
+  fetchFromGitHub,
+  fetchzip,
+}:
+let
+  version = "1.0";
+  patches = [
+    (fetchurl {
+      url = "https://example.org/a.patch";
+      sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73";
+#     ^ code-action quickfix
+    })
+    (fetchzip { url = "https://example.org/b.zip"; })
+#    ^ code-action quickfix
+  ];
+in
+stdenv.mkDerivation (finalAttrs: {
+  pname = "hello";
+  inherit version patches;
+  src = fetchFromGitHub {
+    owner = "example";
+    repo = finalAttrs.pname;
+    tag = "v${finalAttrs.version}";
+#   ^ code-action quickfix
+    hash = lib.fakeHash;
+  };
+  extra = fetchurl {
+    url = "https://example.org/extra-${version}";
+#                                       ^ code-action quickfix
+  };
+  data = fetchurl {
+    url = "https://example.org/data";
+    hash = "";
+#          ^ code-action quickfix
+  };
+  meta = with lib; { license = licenses.mit; };
+})
+//- nixpkgs/default.nix
+# Stands in for nixpkgs, which the action only names: nothing is built.
+{ ... }: { }
+//- expected.snap
+-- main.nix:13:7 code-action quickfix
+- Update hash [quickfix]
+  runs nib.fillHash [{"after":"","before":"","expression":"let\n  __nibPackages = import \"$CASE/nixpkgs\" { };\n  fetchurl = __nibPackages.fetchurl;\nin\nfetchurl {\n      url = \"https://example.org/a.patch\";\n      sha256 = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\";\n#     ^ code-action quickfix\n    }","range":{"end":{"character":69,"line":12},"start":{"character":15,"line":12}},"uri":"file://$CASE/main.nix","version":1}]
+
+-- main.nix:16:6 code-action quickfix
+- Fill hash [quickfix]
+  runs nib.fillHash [{"after":";","before":" hash = ","expression":"let\n  __nibPackages = import \"$CASE/nixpkgs\" { };\n  fetchzip = __nibPackages.fetchzip;\nin\nfetchzip { url = \"https://example.org/b.zip\"; hash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"; }","range":{"end":{"character":50,"line":15},"start":{"character":50,"line":15}},"uri":"file://$CASE/main.nix","version":1}]
+
+-- main.nix:26:5 code-action quickfix
+- Fill hash [quickfix]
+  runs nib.fillHash [{"after":"","before":"","expression":"let\n  __nibPackages = import \"$CASE/nixpkgs\" { };\n  fetchFromGitHub = __nibPackages.fetchFromGitHub;\n  fetchurl = __nibPackages.fetchurl;\n  fetchzip = __nibPackages.fetchzip;\n  finalAttrs = {\n  pname = \"hello\";\n  inherit version patches;\n  src = fetchFromGitHub {\n    owner = \"example\";\n    repo = finalAttrs.pname;\n    tag = \"v${finalAttrs.version}\";\n#   ^ code-action quickfix\n    hash = lib.fakeHash;\n  };\n  extra = fetchurl {\n    url = \"https://example.org/extra-${version}\";\n#                                       ^ code-action quickfix\n  };\n  data = fetchurl {\n    url = \"https://example.org/data\";\n    hash = \"\";\n#          ^ code-action quickfix\n  };\n  meta = with lib; { license = licenses.mit; };\n};\n  lib = __nibPackages.lib;\n  patches = [\n    (fetchurl {\n      url = \"https://example.org/a.patch\";\n      sha256 = \"0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73\";\n#     ^ code-action quickfix\n    })\n    (fetchzip { url = \"https://example.org/b.zip\"; })\n#    ^ code-action quickfix\n  ];\n  version = \"1.0\";\nin\nfetchFromGitHub {\n    owner = \"example\";\n    repo = finalAttrs.pname;\n    tag = \"v${finalAttrs.version}\";\n#   ^ code-action quickfix\n    hash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\";\n  }","range":{"end":{"character":23,"line":27},"start":{"character":11,"line":27}},"uri":"file://$CASE/main.nix","version":1}]
+
+-- main.nix:31:41 code-action quickfix
+- Fill hash [quickfix]
+  runs nib.fillHash [{"after":";","before":"\n    hash = ","expression":"let\n  __nibPackages = import \"$CASE/nixpkgs\" { };\n  fetchurl = __nibPackages.fetchurl;\n  version = \"1.0\";\nin\nfetchurl {\n    url = \"https://example.org/extra-${version}\";\n    hash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\";\n#                                       ^ code-action quickfix\n  }","range":{"end":{"character":49,"line":30},"start":{"character":49,"line":30}},"uri":"file://$CASE/main.nix","version":1}]
+
+-- main.nix:36:12 code-action quickfix
+- Fill hash [quickfix]
+  runs nib.fillHash [{"after":"","before":"","expression":"let\n  __nibPackages = import \"$CASE/nixpkgs\" { };\n  fetchurl = __nibPackages.fetchurl;\nin\nfetchurl {\n    url = \"https://example.org/data\";\n    hash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\";\n#          ^ code-action quickfix\n  }","range":{"end":{"character":13,"line":35},"start":{"character":11,"line":35}},"uri":"file://$CASE/main.nix","version":1}]
+
+=== fill-hash-callees
+//- lsp.toml
+nixpkgs = "nixpkgs"
+//- main.nix
+{ stdenv, fetchurl }:
+{
+  # A hash in an indented string is read like a double-quoted one.
+  indented = fetchurl {
+    url = "https://example.org/a";
+    hash = ''sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='';
+#          ^ code-action quickfix
+  };
+  # A fixed-output `mkDerivation` has its hash in `outputHash`.
+  fixedOutput = stdenv.mkDerivation {
+    name = "fod";
+    outputHash = "";
+#                ^ code-action quickfix
+  };
+  # `mkDerivation` does not take `hash`.
+  hashOnDerivation = stdenv.mkDerivation { name = "x"; hash = ""; };
+#                                          ^ code-action quickfix
+  # The global `derivation` is a builtin, not built through nixpkgs.
+  primitive = derivation { name = "y"; builder = "b"; system = "s"; outputHash = ""; };
+#                          ^ code-action quickfix
+}
+//- nixpkgs/default.nix
+# Stands in for nixpkgs, which the action only names: nothing is built.
+{ ... }: { }
+//- expected.snap
+-- main.nix:6:12 code-action quickfix
+- Update hash [quickfix]
+  runs nib.fillHash [{"after":"","before":"","expression":"let\n  __nibPackages = import \"$CASE/nixpkgs\" { };\n  fetchurl = __nibPackages.fetchurl;\nin\nfetchurl {\n    url = \"https://example.org/a\";\n    hash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\";\n#          ^ code-action quickfix\n  }","range":{"end":{"character":66,"line":5},"start":{"character":11,"line":5}},"uri":"file://$CASE/main.nix","version":1}]
+
+-- main.nix:12:18 code-action quickfix
+- Fill hash [quickfix]
+  runs nib.fillHash [{"after":"","before":"","expression":"let\n  __nibPackages = import \"$CASE/nixpkgs\" { };\n  stdenv = __nibPackages.stdenv;\nin\nstdenv.mkDerivation {\n    name = \"fod\";\n    outputHash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\";\n#                ^ code-action quickfix\n  }","range":{"end":{"character":19,"line":11},"start":{"character":17,"line":11}},"uri":"file://$CASE/main.nix","version":1}]
+
+-- main.nix:16:44 code-action quickfix
+no actions
+
+-- main.nix:19:28 code-action quickfix
+no actions
+
+=== fill-hash-local
+//- main.nix
+{ fetchurl }:
+let
+  fetchLocal =
+    { url, hash }:
+    derivation {
+      name = "source";
+      system = "builtin";
+      builder = "builtin:fetchurl";
+      inherit url;
+      outputHash = hash;
+      outputHashMode = "flat";
+    };
+in
+{
+  # Without `<nixpkgs>`, nothing from the package set can be built.
+  remote = fetchurl { url = "https://example.org/a"; hash = ""; };
+#                     ^ code-action quickfix
+  local = fetchLocal { url = "file:///dev/null"; hash = ""; };
+#                      ^ code-action quickfix
+}
+//- expected.snap
+-- main.nix:16:23 code-action quickfix
+no actions
+
+-- main.nix:18:24 code-action quickfix
+- Fill hash [quickfix]
+  runs nib.fillHash [{"after":"","before":"","expression":"let\n  fetchLocal = { url, hash }:\n    derivation {\n      name = \"source\";\n      system = \"builtin\";\n      builder = \"builtin:fetchurl\";\n      inherit url;\n      outputHash = hash;\n      outputHashMode = \"flat\";\n    };\nin\nfetchLocal { url = \"file:///dev/null\"; hash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"; }","range":{"end":{"character":58,"line":17},"start":{"character":56,"line":17}},"uri":"file://$CASE/main.nix","version":1}]
+
+=== fill-hash-refused
+//- lsp.toml
+nixpkgs = "nixpkgs"
+//- main.nix
+{ pkgs, fetchurl }:
+{
+  builtin = builtins.fetchurl { url = "https://example.org/a"; sha256 = ""; };
+#                               ^ code-action quickfix
+  scoped = with pkgs; fetchzip { url = "https://example.org/b"; hash = ""; };
+#                                ^ code-action quickfix
+  computed = fetchurl { url = "https://example.org/c"; hash = pkgs.hashes.c; };
+#                       ^ code-action quickfix
+  argument = map (url: fetchurl { inherit url; hash = ""; }) [ "https://example.org/d" ];
+#                                 ^ code-action quickfix
+  other = pkgs.writeText { name = "e"; text = ""; };
+#                          ^ code-action quickfix
+}
+//- nixpkgs/default.nix
+# Stands in for nixpkgs, which the action only names: nothing is built.
+{ ... }: { }
+//- expected.snap
+-- main.nix:3:33 code-action quickfix
+no actions
+
+-- main.nix:5:34 code-action quickfix
+no actions
+
+-- main.nix:7:25 code-action quickfix
+no actions
+
+-- main.nix:9:35 code-action quickfix
+no actions
+
+-- main.nix:11:28 code-action quickfix
+no actions
+
+=== final-attrs
+//- main.nix
+{
+  stdenv,
+  fetchurl,
+}:
+stdenv.mkDerivation rec {
+#                   ^ code-action refactor.rewrite
+  pname = "hello";
+  version = "2.12.2";
+  src = fetchurl {
+    url = "mirror://gnu/hello/${pname}-${version}.tar.gz";
+    hash = "sha256-WpqZbcKSzCTc9BHO6H6S9qrluNE72caBm0x6nc4IGKs=";
+  };
+  passthru = {
+    inherit version;
+    tag = "ü${version}";
+  };
+  doCheck = true;
+  doInstallCheck = doCheck;
+  meta.description = "Hello, ${pname}";
+}
+//- wrapper.nix
+{
+  buildGoModule,
+  fetchFromGitHub,
+}:
+buildGoModule rec {
+# ^ code-action refactor.rewrite
+  pname = "tool";
+  version = "1.0.0";
+  src = fetchFromGitHub {
+    owner = "example";
+    repo = pname;
+    tag = "v${version}";
+    hash = "";
+  };
+  vendorHash = null;
+  ldflags = [ "-X main.version=${version}" ];
+}
+//- expected.snap
+-- main.nix:5:21 code-action refactor.rewrite
+- Replace `rec` with `finalAttrs` (changes overrides) [refactor.rewrite]
+  -stdenv.mkDerivation rec {
+  -#                   ^ code-action refactor.rewrite
+  -  pname = "hello";
+  -  version = "2.12.2";
+  -  src = fetchurl {
+  -    url = "mirror://gnu/hello/${pname}-${version}.tar.gz";
+  -    hash = "sha256-WpqZbcKSzCTc9BHO6H6S9qrluNE72caBm0x6nc4IGKs=";
+  -  };
+  -  passthru = {
+  -    inherit version;
+  -    tag = "ü${version}";
+  -  };
+  -  doCheck = true;
+  -  doInstallCheck = doCheck;
+  -  meta.description = "Hello, ${pname}";
+  -}
+  +stdenv.mkDerivation (finalAttrs: {
+  +#                   ^ code-action refactor.rewrite
+  +  pname = "hello";
+  +  version = "2.12.2";
+  +  src = fetchurl {
+  +    url = "mirror://gnu/hello/${finalAttrs.pname}-${finalAttrs.version}.tar.gz";
+  +    hash = "sha256-WpqZbcKSzCTc9BHO6H6S9qrluNE72caBm0x6nc4IGKs=";
+  +  };
+  +  passthru = {
+  +    inherit (finalAttrs) version;
+  +    tag = "ü${finalAttrs.version}";
+  +  };
+  +  doCheck = true;
+  +  doInstallCheck = finalAttrs.doCheck;
+  +  meta.description = "Hello, ${finalAttrs.pname}";
+  +})
+
+-- wrapper.nix:5:3 code-action refactor.rewrite
+- Replace `rec` with `finalAttrs` (changes overrides) [refactor.rewrite]
+  -buildGoModule rec {
+  -# ^ code-action refactor.rewrite
+  -  pname = "tool";
+  -  version = "1.0.0";
+  -  src = fetchFromGitHub {
+  -    owner = "example";
+  -    repo = pname;
+  -    tag = "v${version}";
+  -    hash = "";
+  -  };
+  -  vendorHash = null;
+  -  ldflags = [ "-X main.version=${version}" ];
+  -}
+  +buildGoModule (finalAttrs: {
+  +# ^ code-action refactor.rewrite
+  +  pname = "tool";
+  +  version = "1.0.0";
+  +  src = fetchFromGitHub {
+  +    owner = "example";
+  +    repo = finalAttrs.pname;
+  +    tag = "v${finalAttrs.version}";
+  +    hash = "";
+  +  };
+  +  vendorHash = null;
+  +  ldflags = [ "-X main.version=${finalAttrs.version}" ];
+  +})
+
+=== final-attrs-refused
+//- main.nix
+{
+  stdenv,
+  buildPythonPackage,
+  runCommand,
+  finalAttrs,
+}:
+{
+  # A name the wrapper consumes: `finalAttrs.doCheck` would not be it.
+  python = buildPythonPackage rec {
+  #                           ^ code-action refactor.rewrite
+    pname = "p";
+    version = "1";
+    doCheck = false;
+    doInstallCheck = doCheck;
+  };
+  # `finalAttrs` is already used inside.
+  used = stdenv.mkDerivation rec {
+  #                          ^ code-action refactor.rewrite
+    pname = "u";
+    version = finalAttrs.version;
+    name = "${pname}-${version}";
+  };
+  # An inner binding would capture it.
+  captured = stdenv.mkDerivation rec {
+  #                              ^ code-action refactor.rewrite
+    pname = "c";
+    passthru = finalAttrs: pname + finalAttrs;
+  };
+  # Not a builder that takes a function.
+  other = runCommand rec {
+  #                  ^ code-action refactor.rewrite
+    name = "r";
+    value = name;
+  };
+  # Not `rec`.
+  plain = stdenv.mkDerivation {
+  #              ^ code-action refactor.rewrite
+    pname = "plain";
+  };
+}
+//- expected.snap
+-- main.nix:9:31 code-action refactor.rewrite
+no actions
+
+-- main.nix:17:30 code-action refactor.rewrite
+no actions
+
+-- main.nix:24:34 code-action refactor.rewrite
+no actions
+
+-- main.nix:30:22 code-action refactor.rewrite
+no actions
+
+-- main.nix:36:18 code-action refactor.rewrite
+- Quote attribute `mkDerivation` [refactor.rewrite]
+  -  plain = stdenv.mkDerivation {
+  +  plain = stdenv."mkDerivation" {
+
+=== inline
+//- main.nix
+# nib-test: eval
+{
+  simple = let a = 1 + 2; in a * 3;
+  #            ^ code-action
+  onUse = let a = 2; b = 3; in a + b;
+  #                            ^ code-action
+  lambda = let g = y: y * 2; in g 4;
+  #            ^ code-action
+  inheritUse = let a = 1; in { inherit a; };
+  #                ^ code-action
+  multiInherit = let a = 1; b = 2; in { inherit a b; };
+  #                  ^ code-action
+  interpolated = let n = "x"; in "${n}-${n}";
+  #                  ^ code-action
+  sibling = let a = b + 1; b = 2; in a;
+  #             ^ code-action
+  nested = let a = 1; in (b: a + b) 2;
+  #                          ^ code-action
+  multiline =
+    let
+      list = [
+      # ^ code-action
+        1
+        2
+      ];
+      three = 3;
+    in
+    list ++ [ three ];
+  nonAscii = let s = "ü"; t = "t"; in s + t;
+  #                                       ^ code-action
+}
+//- expected.snap
+-- main.nix:3:16 code-action
+- Inline `a` [refactor.inline]
+  -  simple = let a = 1 + 2; in a * 3;
+  +  simple = (1 + 2) * 3;
+- Quote attribute `a` [refactor.rewrite]
+  -  simple = let a = 1 + 2; in a * 3;
+  +  simple = let "a" = 1 + 2; in a * 3;
+
+-- main.nix:5:32 code-action
+- Inline `a` [refactor.inline]
+  -  onUse = let a = 2; b = 3; in a + b;
+  +  onUse = let b = 3; in 2 + b;
+
+-- main.nix:7:16 code-action
+- Inline `g` [refactor.inline]
+  -  lambda = let g = y: y * 2; in g 4;
+  +  lambda = (y: y * 2) 4;
+- Quote attribute `g` [refactor.rewrite]
+  -  lambda = let g = y: y * 2; in g 4;
+  +  lambda = let "g" = y: y * 2; in g 4;
+
+-- main.nix:9:20 code-action
+- Inline `a` [refactor.inline]
+  -  inheritUse = let a = 1; in { inherit a; };
+  +  inheritUse = { a = 1; };
+- Quote attribute `a` [refactor.rewrite]
+  -  inheritUse = let a = 1; in { inherit a; };
+  +  inheritUse = let "a" = 1; in { inherit a; };
+
+-- main.nix:11:22 code-action
+- Inline `a` [refactor.inline]
+  -  multiInherit = let a = 1; b = 2; in { inherit a b; };
+  +  multiInherit = let b = 2; in { inherit b; a = 1; };
+- Quote attribute `a` [refactor.rewrite]
+  -  multiInherit = let a = 1; b = 2; in { inherit a b; };
+  +  multiInherit = let "a" = 1; b = 2; in { inherit a b; };
+
+-- main.nix:13:22 code-action
+- Inline `n` [refactor.inline]
+  -  interpolated = let n = "x"; in "${n}-${n}";
+  +  interpolated = "${"x"}-${"x"}";
+- Quote attribute `n` [refactor.rewrite]
+  -  interpolated = let n = "x"; in "${n}-${n}";
+  +  interpolated = let "n" = "x"; in "${n}-${n}";
+
+-- main.nix:15:17 code-action
+- Inline `a` [refactor.inline]
+  -  sibling = let a = b + 1; b = 2; in a;
+  +  sibling = let b = 2; in b + 1;
+- Quote attribute `a` [refactor.rewrite]
+  -  sibling = let a = b + 1; b = 2; in a;
+  +  sibling = let "a" = b + 1; b = 2; in a;
+
+-- main.nix:17:30 code-action
+- Inline `a` [refactor.inline]
+  -  nested = let a = 1; in (b: a + b) 2;
+  +  nested = (b: 1 + b) 2;
+
+-- main.nix:21:9 code-action
+- Inline `list` [refactor.inline]
+  -      list = [
+  -      # ^ code-action
+  -        1
+  -        2
+  -      ];
+  -      three = 3;
+  -    in
+  -    list ++ [ three ];
+  +      three = 3;
+  +    in
+  +    [
+  +      # ^ code-action
+  +        1
+  +        2
+  +      ] ++ [ three ];
+- Quote attribute `list` [refactor.rewrite]
+  -      list = [
+  +      "list" = [
+
+-- main.nix:29:43 code-action
+- Inline `t` [refactor.inline]
+  -  nonAscii = let s = "ü"; t = "t"; in s + t;
+  +  nonAscii = let s = "ü"; in s + "t";
+
+=== inline-refused
+//- main.nix
+let
+  s = { a = 1; };
+in
+[
+  # Refers to itself.
+  (let a = { x = 1; y = a.x; }; in a.y)
+  #    ^ code-action
+  # `b` would mean the inner binding at the use.
+  (let a = b; b = 1; in (b: a + b) 2)
+  #    ^ code-action
+  # `c` would come from a `with` at the use.
+  (let a = c; in with s; [ a d ])
+  #    ^ code-action
+  # A dotted binding is only part of the value.
+  (let a.b = 1; in a)
+  #    ^ code-action
+  # An `inherit` binds it.
+  (let inherit (s) a; in a)
+  #                ^ code-action
+  # Its comment would go.
+  (let
+    a = 1; # one
+    # ^ code-action
+  in a)
+  # Function arguments are not `let` bindings.
+  (x: x)
+  #   ^ code-action
+]
+//- unused.nix
+# Never used: `unused-binding` removes it.
+let a = 1; in 2
+#   ^ code-action
+//- expected.snap
+-- main.nix:6:8 code-action
+- Flatten into `a.…` bindings [refactor.rewrite]
+  -  (let a = { x = 1; y = a.x; }; in a.y)
+  +  (let a.x = 1; a.y = a.x; in a.y)
+- Quote attribute `a` [refactor.rewrite]
+  -  (let a = { x = 1; y = a.x; }; in a.y)
+  +  (let "a" = { x = 1; y = a.x; }; in a.y)
+
+-- main.nix:9:8 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  (let a = b; b = 1; in (b: a + b) 2)
+  +  (let "a" = b; b = 1; in (b: a + b) 2)
+
+-- main.nix:12:8 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  (let a = c; in with s; [ a d ])
+  +  (let "a" = c; in with s; [ a d ])
+
+-- main.nix:15:8 code-action
+- Nest into `a = { … }` [refactor.rewrite]
+  -  (let a.b = 1; in a)
+  +  (let a = { b = 1; }; in a)
+- Quote attribute `a` [refactor.rewrite]
+  -  (let a.b = 1; in a)
+  +  (let "a".b = 1; in a)
+
+-- main.nix:18:20 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  (let inherit (s) a; in a)
+  +  (let inherit (s) "a"; in a)
+
+-- main.nix:22:7 code-action
+no actions
+
+-- main.nix:26:7 code-action
+no actions
+
+-- unused.nix:2:5 code-action
+- Remove unused `let` [quickfix] (preferred)
+  -let a = 1; in 2
+  +2
+- Suppress `unused-binding` for this line [quickfix]
+  +# nib: ignore[unused-binding]
+- Suppress `unused-binding` for this file [quickfix]
+  +# nib: ignore-file[unused-binding]
+- Quote attribute `a` [refactor.rewrite]
+  -let a = 1; in 2
+  +let "a" = 1; in 2
+- Apply all safe fixes [source.fixAll.nib]
+  -let a = 1; in 2
+  +2
+
+=== merge-suppression
+//- main.nix
+let
+  # nib: ignore[unused-with]
+  unused = 1;
+# ^^^^^^ code-action
+in
+''
+  text
+''
+//- expected.snap
+-- main.nix:3:3-3:9 code-action
+- Remove `unused` [quickfix] (preferred)
+  -  unused = 1;
+- Suppress `unused-binding` for this line [quickfix]
+  -  # nib: ignore[unused-with]
+  +  # nib: ignore[unused-with, unused-binding]
+- Suppress `unused-binding` for this file [quickfix]
+  +# nib: ignore-file[unused-binding]
+- Quote attribute `unused` [refactor.rewrite]
+  -  unused = 1;
+  +  "unused" = 1;
+- Apply all safe fixes [source.fixAll.nib]
+  -  unused = 1;
+
+=== quote
+//- main.nix
+# nib-test: eval
+let
+  s = {
+    a = 1;
+    "b" = 2;
+    c = 3;
+  };
+in
+{
+  a = 1;
+# ^ code-action
+  "b" = 2;
+# ^ code-action
+  selected = s.a;
+  #            ^ code-action
+  selectedQuoted = s."b";
+  #                  ^ code-action
+  has = s ? a;
+  #         ^ code-action
+  inherit (s) c;
+  #           ^ code-action
+  inLet = let "c" = 3; in c;
+  #           ^ code-action
+  nested."ü".x = 1;
+  #          ^ code-action
+}
+//- expected.snap
+-- main.nix:10:3 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  a = 1;
+  +  "a" = 1;
+
+-- main.nix:12:3 code-action
+- Unquote attribute `b` [refactor.rewrite]
+  -  "b" = 2;
+  +  b = 2;
+
+-- main.nix:14:16 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  selected = s.a;
+  +  selected = s."a";
+
+-- main.nix:16:22 code-action
+- Unquote attribute `b` [refactor.rewrite]
+  -  selectedQuoted = s."b";
+  +  selectedQuoted = s.b;
+
+-- main.nix:18:13 code-action
+- Quote attribute `a` [refactor.rewrite]
+  -  has = s ? a;
+  +  has = s ? "a";
+
+-- main.nix:20:15 code-action
+- Quote attribute `c` [refactor.rewrite]
+  -  inherit (s) c;
+  +  inherit (s) "c";
+
+-- main.nix:22:15 code-action
+- Inline `c` [refactor.inline]
+  -  inLet = let "c" = 3; in c;
+  +  inLet = 3;
+- Unquote attribute `c` [refactor.rewrite]
+  -  inLet = let "c" = 3; in c;
+  +  inLet = let c = 3; in c;
+
+-- main.nix:24:14 code-action
+- Nest into `nested = { … }` [refactor.rewrite]
+  -  nested."ü".x = 1;
+  +  nested = { "ü".x = 1; };
+- Quote attribute `x` [refactor.rewrite]
+  -  nested."ü".x = 1;
+  +  nested."ü"."x" = 1;
+
+=== quote-noise
+//- main.nix
+# Quote and unquote are offered on the attribute name only.
+{
+  alpha = 1;
+#       ^ code-action refactor.rewrite
+  beta = 2;
+#         ^ code-action refactor.rewrite
+  gamma.delta = 3;
+#   ^ code-action refactor.rewrite
+  epsilon = 4;
+# ^^^^^^^^^^^^ code-action refactor.rewrite
+  zeta = 5;
+# ^^^^ code-action refactor.rewrite
+  "eta" = 6;
+#       ^ code-action refactor.rewrite
+  "th-eta" = 7;
+#   ^ code-action refactor.rewrite
+  "iota kappa" = 8;
+#   ^ code-action refactor.rewrite
+  "if" = 9;
+#   ^ code-action refactor.rewrite
+  lambda = x: x;
+#             ^ code-action refactor.rewrite
+}
+//- expected.snap
+-- main.nix:3:9 code-action refactor.rewrite
+no actions
+
+-- main.nix:5:11 code-action refactor.rewrite
+no actions
+
+-- main.nix:7:5 code-action refactor.rewrite
+- Nest into `gamma = { … }` [refactor.rewrite]
+  -  gamma.delta = 3;
+  +  gamma = { delta = 3; };
+- Quote attribute `gamma` [refactor.rewrite]
+  -  gamma.delta = 3;
+  +  "gamma".delta = 3;
+
+-- main.nix:9:3-9:15 code-action refactor.rewrite
+no actions
+
+-- main.nix:11:3-11:7 code-action refactor.rewrite
+- Quote attribute `zeta` [refactor.rewrite]
+  -  zeta = 5;
+  +  "zeta" = 5;
+
+-- main.nix:13:9 code-action refactor.rewrite
+no actions
+
+-- main.nix:15:5 code-action refactor.rewrite
+- Unquote attribute `th-eta` [refactor.rewrite]
+  -  "th-eta" = 7;
+  +  th-eta = 7;
+
+-- main.nix:17:5 code-action refactor.rewrite
+no actions
+
+-- main.nix:19:5 code-action refactor.rewrite
+no actions
+
+-- main.nix:21:15 code-action refactor.rewrite
+no actions
+
+=== quote-refused
+//- main.nix
+let
+  k = "key";
+in
+{
+  "if" = 1;
+# ^ code-action
+  "or" = 2;
+# ^ code-action
+  "a b" = 3;
+# ^ code-action
+  "\x61" = 4;
+# ^ code-action
+  "${k}" = 5;
+# ^ code-action
+  f = { x }: x;
+  #     ^ code-action
+}
+//- expected.snap
+-- main.nix:5:3 code-action
+no actions
+
+-- main.nix:7:3 code-action
+no actions
+
+-- main.nix:9:3 code-action
+no actions
+
+-- main.nix:11:3 code-action
+no actions
+
+-- main.nix:13:3 code-action
+no actions
+
+-- main.nix:15:9 code-action
+no actions
+
+=== string-refused
+//- main.nix
+# nib-test: eval
+{
+  # A single line starting with a space.
+  leading = "  leading";
+  #         ^ code-action refactor.rewrite
+  # Every line starts with a space.
+  indented = "  a\n  b\n";
+  #          ^ code-action refactor.rewrite
+  # A line ending in blanks.
+  trailing = "a\n\n  b\n   \nc";
+  #          ^ code-action refactor.rewrite
+  last = "last\n   ";
+  #      ^ code-action refactor.rewrite
+  tab = "a\t\nb";
+  #     ^ code-action refactor.rewrite
+  # A carriage return.
+  carriage = "carriage\rreturn\n";
+  #          ^ code-action refactor.rewrite
+  # Attribute names only take `"..."`.
+  "quoted name" = 1;
+  # ^ code-action refactor.rewrite
+}
+//- expected.snap
+-- main.nix:4:13 code-action refactor.rewrite
+no actions
+
+-- main.nix:7:14 code-action refactor.rewrite
+no actions
+
+-- main.nix:10:14 code-action refactor.rewrite
+no actions
+
+-- main.nix:12:10 code-action refactor.rewrite
+no actions
+
+-- main.nix:14:9 code-action refactor.rewrite
+no actions
+
+-- main.nix:17:14 code-action refactor.rewrite
+no actions
+
+-- main.nix:20:5 code-action refactor.rewrite
+no actions
+
+=== string-to-indented
+//- main.nix
+# nib-test: eval
+let
+  x = "X";
+in
+[
+  "plain"
+# ^ code-action refactor.rewrite
+  "one\ntwo\n"
+# ^ code-action refactor.rewrite
+  "one\ntwo"
+# ^ code-action refactor.rewrite
+  "\n"
+# ^ code-action refactor.rewrite
+  ""
+# ^ code-action refactor.rewrite
+  "tab\there\n\tline"
+# ^ code-action refactor.rewrite
+  "quote \" and \\ backslash\n"
+# ^ code-action refactor.rewrite
+  "dollar \${x} and $${x} and $x\n"
+# ^ code-action refactor.rewrite
+  "interp ${x}\n${x} start\n"
+# ^ code-action refactor.rewrite
+  "end $${x}"
+# ^ code-action refactor.rewrite
+  "two '' quotes ''' three\n'"
+# ^ code-action refactor.rewrite
+  "'${x}' and $'\n"
+# ^ code-action refactor.rewrite
+  "dollar at end $"
+# ^ code-action refactor.rewrite
+  "before \${x}\nquote at end '"
+# ^ code-action refactor.rewrite
+  "${x}"
+# ^ code-action refactor.rewrite
+  "ünïcødé\nzwei"
+#   ^ code-action refactor.rewrite
+# ^ code-action refactor.rewrite
+  "nested ${"in\nner"} string\n"
+# ^ code-action refactor.rewrite
+  "$"
+# ^ code-action refactor.rewrite
+  "'"
+# ^ code-action refactor.rewrite
+  "''"
+# ^ code-action refactor.rewrite
+  "\${"
+# ^ code-action refactor.rewrite
+  "a\n${x}"
+# ^ code-action refactor.rewrite
+  "$\n$"
+# ^ code-action refactor.rewrite
+  "x\n\n\n"
+# ^ code-action refactor.rewrite
+]
+//- expected.snap
+-- main.nix:6:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "plain"
+  +  ''plain''
+
+-- main.nix:8:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "one\ntwo\n"
+  +  ''
+  +    one
+  +    two
+  +  ''
+
+-- main.nix:10:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "one\ntwo"
+  +  ''
+  +    one
+  +    two''
+
+-- main.nix:12:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "\n"
+  +  ''
+  +
+  +  ''
+
+-- main.nix:14:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  ""
+  +  ''''
+
+-- main.nix:16:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "tab\there\n\tline"
+  +  ''
+  +    tab	here
+  +    	line''
+
+-- main.nix:18:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "quote \" and \\ backslash\n"
+  +  ''
+  +    quote " and \ backslash
+  +  ''
+
+-- main.nix:20:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "dollar \${x} and $${x} and $x\n"
+  +  ''
+  +    dollar ''${x} and $''${x} and $x
+  +  ''
+
+-- main.nix:22:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "interp ${x}\n${x} start\n"
+  +  ''
+  +    interp ${x}
+  +    ${x} start
+  +  ''
+
+-- main.nix:24:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "end $${x}"
+  +  ''end $''${x}''
+
+-- main.nix:26:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "two '' quotes ''' three\n'"
+  +  ''
+  +    two ''' quotes '''' three
+  +    ''\'''
+
+-- main.nix:28:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "'${x}' and $'\n"
+  +  ''
+  +    '${x}' and $'
+  +  ''
+
+-- main.nix:30:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "dollar at end $"
+  +  ''dollar at end $''
+
+-- main.nix:32:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "before \${x}\nquote at end '"
+  +  ''
+  +    before ''${x}
+  +    quote at end ''\'''
+
+-- main.nix:34:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "${x}"
+  +  ''${x}''
+
+-- main.nix:36:5 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "ünïcødé\nzwei"
+  +  ''
+  +    ünïcødé
+  +    zwei''
+
+-- main.nix:36:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "ünïcødé\nzwei"
+  +  ''
+  +    ünïcødé
+  +    zwei''
+
+-- main.nix:39:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "nested ${"in\nner"} string\n"
+  +  ''
+  +    nested ${"in\nner"} string
+  +  ''
+
+-- main.nix:41:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "$"
+  +  ''$''
+
+-- main.nix:43:3 code-action refactor.rewrite
+no actions
+
+-- main.nix:45:3 code-action refactor.rewrite
+no actions
+
+-- main.nix:47:3 code-action refactor.rewrite
+no actions
+
+-- main.nix:49:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "a\n${x}"
+  +  ''
+  +    a
+  +    ${x}''
+
+-- main.nix:51:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "$\n$"
+  +  ''
+  +    $
+  +    $''
+
+-- main.nix:53:3 code-action refactor.rewrite
+- Use indented string [refactor.rewrite]
+  -  "x\n\n\n"
+  +  ''
+  +    x
+  +
+  +
+  +  ''
+
+=== string-to-quoted
+//- main.nix
+# nib-test: eval
+let
+  x = "X";
+in
+[
+  ''plain''
+# ^ code-action refactor.rewrite
+  ''
+    one
+    two
+  ''
+# ^ code-action refactor.rewrite
+  ''
+      deeper
+    shallow
+  ''
+# ^ code-action refactor.rewrite
+  ''  first line counts''
+# ^ code-action refactor.rewrite
+  ''
+    a
+
+    b
+
+    c''
+#   ^ code-action refactor.rewrite
+  ''
+    escapes ''$ ''' ''\n ''\t ''\r ''\\ ''\x
+  ''
+# ^ code-action refactor.rewrite
+  ''
+    ''\  escaped space ends indentation
+      next
+  ''
+# ^ code-action refactor.rewrite
+  ''
+    interp ${x} ''${x} $${x}
+    ${x}
+  ''
+# ^ code-action refactor.rewrite
+  ''
+    trailing spaces kept
+  ''
+# ^ code-action refactor.rewrite
+  ''
+    lone ' and $ and '${x}'
+  ''
+# ^ code-action refactor.rewrite
+  ''''
+# ^ code-action refactor.rewrite
+  ''
+	tab is not indentation
+  ''
+# ^ code-action refactor.rewrite
+  ''
+    last line spaces
+     ''
+#    ^ code-action refactor.rewrite
+  ''
+    ${x}
+      after interpolation
+  ''
+# ^ code-action refactor.rewrite
+]
+//- expected.snap
+-- main.nix:6:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''plain''
+  +  "plain"
+
+-- main.nix:11:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    one
+  -    two
+  -  ''
+  +  "one\ntwo\n"
+
+-- main.nix:16:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -      deeper
+  -    shallow
+  -  ''
+  +  "  deeper\nshallow\n"
+
+-- main.nix:18:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''  first line counts''
+  +  "first line counts"
+
+-- main.nix:25:5 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    a
+  -
+  -    b
+  -
+  -    c''
+  +  "a\n\nb\n\nc"
+
+-- main.nix:29:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    escapes ''$ ''' ''\n ''\t ''\r ''\\ ''\x
+  -  ''
+  +  "escapes $ '' \n\t \r \\ x\n"
+
+-- main.nix:34:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    ''\  escaped space ends indentation
+  -      next
+  -  ''
+  +  "  escaped space ends indentation\n  next\n"
+
+-- main.nix:39:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    interp ${x} ''${x} $${x}
+  -    ${x}
+  -  ''
+  +  "interp ${x} \${x} $\${x}\n${x}\n"
+
+-- main.nix:43:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    trailing spaces kept
+  -  ''
+  +  "trailing spaces kept\n"
+
+-- main.nix:47:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    lone ' and $ and '${x}'
+  -  ''
+  +  "lone ' and $ and '${x}'\n"
+
+-- main.nix:49:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''''
+  +  ""
+
+-- main.nix:53:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -	tab is not indentation
+  -  ''
+  +  "\ttab is not indentation\n"
+
+-- main.nix:57:6 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    last line spaces
+  -     ''
+  +  "last line spaces\n"
+
+-- main.nix:62:3 code-action refactor.rewrite
+- Use double-quoted string [refactor.rewrite]
+  -  ''
+  -    ${x}
+  -      after interpolation
+  -  ''
+  +  "${x}\n  after interpolation\n"
+
+=== undefined-to-formals
+//- main.nix
+{ a }:
+a + b
+#   ^ code-action
+//- expected.snap
+-- main.nix:2:5 code-action
+- Add argument `b` (unsafe) [quickfix]
+  -{ a }:
+  +{ a, b }:
+- Suppress `undefined-variable` for this line [quickfix]
+  +# nib: ignore[undefined-variable]
+- Suppress `undefined-variable` for this file [quickfix]
+  +# nib: ignore-file[undefined-variable]
+
+=== unused-binding
+//- main.nix
+let
+  unused = 1;
+# ^^^^^^ code-action
+  used = 2;
+in
+used
+//- expected.snap
+-- main.nix:2:3-2:9 code-action
+- Remove `unused` [quickfix] (preferred)
+  -  unused = 1;
+- Suppress `unused-binding` for this line [quickfix]
+  +  # nib: ignore[unused-binding]
+- Suppress `unused-binding` for this file [quickfix]
+  +# nib: ignore-file[unused-binding]
+- Quote attribute `unused` [refactor.rewrite]
+  -  unused = 1;
+  +  "unused" = 1;
+- Apply all safe fixes [source.fixAll.nib]
+  -  unused = 1;
+
+=== with-inherit
+//- main.nix
+# nib-test: eval
+let
+  s = {
+    a = 1;
+    b = 2;
+    c = 3;
+  };
+in
+{
+  simple = with s; [ a b ];
+  #        ^^^^ code-action
+  shadowed = let a = 5; in with s; [ a b ];
+  #                        ^ code-action
+  inheritInBody = with s; { inherit a; x = c; };
+  #               ^ code-action
+  globalWins = with { true = 1; inherit (s) a; }; [ true a ];
+  #            ^ code-action
+  lazy = with { a = 1; b = throw "never forced"; }; a;
+  #      ^ code-action
+  multiline =
+    with s;
+    # ^ code-action
+    [
+      "ü"
+      c
+    ];
+}
+//- expected.snap
+-- main.nix:10:12-10:16 code-action
+- Use `let inherit` [refactor.rewrite]
+  -  simple = with s; [ a b ];
+  +  simple = let inherit (s) a b; in [ a b ];
+
+-- main.nix:12:28 code-action
+- Use `let inherit` [refactor.rewrite]
+  -  shadowed = let a = 5; in with s; [ a b ];
+  +  shadowed = let a = 5; in let inherit (s) b; in [ a b ];
+
+-- main.nix:14:19 code-action
+- Use `let inherit` [refactor.rewrite]
+  -  inheritInBody = with s; { inherit a; x = c; };
+  +  inheritInBody = let inherit (s) a c; in { inherit a; x = c; };
+
+-- main.nix:16:16 code-action
+- Use `let inherit` [refactor.rewrite]
+  -  globalWins = with { true = 1; inherit (s) a; }; [ true a ];
+  +  globalWins = let inherit ({ true = 1; inherit (s) a; }) a; in [ true a ];
+
+-- main.nix:18:10 code-action
+- Use `let inherit` [refactor.rewrite]
+  -  lazy = with { a = 1; b = throw "never forced"; }; a;
+  +  lazy = let inherit ({ a = 1; b = throw "never forced"; }) a; in a;
+
+-- main.nix:21:7 code-action
+- Use `let inherit` [refactor.rewrite]
+  -    with s;
+  +    let inherit (s) c; in
+
+=== with-inherit-refused
+//- main.nix
+let
+  s = { a = 1; };
+  t = { b = 2; };
+in
+[
+  # `a` may come from either `with`.
+  (with t; with s; a)
+  #        ^ code-action
+  (with t; with s; a)
+  #  ^ code-action
+  # The namespace names what the body looks up through it.
+  (with undefined; undefined)
+  #  ^ code-action
+  # A comment in the header has no place in the result.
+  (with /* the set */ s; a)
+  #  ^ code-action
+  # Not on the keyword.
+  (with s; a)
+  #        ^ code-action
+]
+//- unused.nix
+# Nothing comes from it; `unused-with` removes it.
+with { a = 1; }; 1
+# ^ code-action
+//- expected.snap
+-- main.nix:7:12 code-action
+no actions
+
+-- main.nix:9:6 code-action
+no actions
+
+-- main.nix:12:6 code-action
+no actions
+
+-- main.nix:15:6 code-action
+no actions
+
+-- main.nix:18:12 code-action
+no actions
+
+-- unused.nix:2:3 code-action
+- Remove `with` [quickfix] (preferred)
+  -with { a = 1; }; 1
+  +1
+- Suppress `unused-with` for this line [quickfix]
+  +# nib: ignore[unused-with]
+- Suppress `unused-with` for this file [quickfix]
+  +# nib: ignore-file[unused-with]
+- Apply all safe fixes [source.fixAll.nib]
+  -with { a = 1; }; 1
+  +1
+

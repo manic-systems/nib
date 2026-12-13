@@ -1,0 +1,91 @@
+=== attribute-name
+//- default.nix
+{ or = 1; }
+//- expected.snap
+-- default.nix
+default.nix:1:3: warning[or-as-identifier]: quote `or` as an attribute name
+  |
+1 | { or = 1; }
+  |   ^^
+  = fix (safe): Quote `or`
+
+-- default.nix (fixed, safe)
+{ "or" = 1; }
+
+=== has-attribute
+//- default.nix
+x: x ? or
+//- expected.snap
+-- default.nix
+default.nix:1:8: warning[or-as-identifier]: quote `or` as an attribute name
+  |
+1 | x: x ? or
+  |        ^^
+  = fix (safe): Quote `or`
+
+-- default.nix (fixed, safe)
+x: x ? "or"
+
+=== nested-path
+//- default.nix
+{ a.or.b = 1; }
+//- expected.snap
+-- default.nix
+default.nix:1:5: warning[or-as-identifier]: quote `or` as an attribute name
+  |
+1 | { a.or.b = 1; }
+  |     ^^
+  = fix (safe): Quote `or`
+
+-- default.nix (fixed, safe)
+{ a."or".b = 1; }
+
+=== or-default-missing
+//- default.nix
+# nib-test: eval
+{ }.a or 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== or-default-operator
+//- default.nix
+# nib-test: eval
+{ a = 1; }.a or 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== select
+//- default.nix
+x: x.or
+//- expected.snap
+-- default.nix
+default.nix:1:6: warning[or-as-identifier]: quote `or` as an attribute name
+  |
+1 | x: x.or
+  |      ^^
+  = fix (safe): Quote `or`
+
+-- default.nix (fixed, safe)
+x: x."or"
+
+=== set-and-select
+//- default.nix
+{ or = 1; }.or
+//- expected.snap
+-- default.nix
+default.nix:1:3: warning[or-as-identifier]: quote `or` as an attribute name
+  |
+1 | { or = 1; }.or
+  |   ^^
+  = fix (safe): Quote `or`
+default.nix:1:13: warning[or-as-identifier]: quote `or` as an attribute name
+  |
+1 | { or = 1; }.or
+  |             ^^
+  = fix (safe): Quote `or`
+
+-- default.nix (fixed, safe)
+{ "or" = 1; }."or"
+

@@ -1,0 +1,20 @@
+tack pins:
+  fenix: store /nix/store/xk1gx1mx6i31vwq7wz12dxxxblhcfiij-source (flake)
+    nixpkgs -> nixpkgs
+  nixpkgs: store /nix/store/r11n5gilgy5yslmy08hzb890y10wgm1g-source (flake)
+
+discovery:
+source: Tack
+nix: Disabled
+inputs:
+nested:
+lookup path:
+  nixpkgs=<fixtures>/nix-path/channels/nixpkgs
+unresolved:
+  fenix: NotFetched { store_path: "<store>/waprbml7ifxa90ylc2210jl4ilwip6qy-source" }
+  nixpkgs: NotFetched { store_path: "<store>/7hsa7rg2ip12gclc39ixqgwi0gzd3n03-source" }
+warnings:
+<nixpkgs>: <fixtures>/nix-path/channels/nixpkgs
+<nixpkgs/default.nix>: <fixtures>/nix-path/channels/nixpkgs/default.nix
+<extra>: not found
+<sub/flake.nix>: not found

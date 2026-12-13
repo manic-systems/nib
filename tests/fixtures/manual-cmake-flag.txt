@@ -1,0 +1,54 @@
+=== ambiguous
+//- default.nix
+{ stdenv, option }:
+let lib = { }; in
+stdenv.mkDerivation {
+  cmakeFlags = [ "-DNAME:BOOL=TRUE" "-DNAME:STRING=${option}" ];
+  makeFlags = [ "-DOTHER:BOOL=FALSE" ];
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== typed
+//- default.nix
+{ lib, stdenv }:
+stdenv.mkDerivation {
+  cmakeFlags = [
+    "-DENABLE_FOO:BOOL=TRUE"
+    "-DBUILD_TESTS:BOOL=FALSE"
+    "-DENGINE:STRING=sdl2"
+    "-DUNTYPED=ON"
+    "-DSOMETHING:PATH=/opt"
+  ];
+}
+//- expected.snap
+-- default.nix
+default.nix:4:5: hint[manual-cmake-flag]: use `lib.cmakeBool` for this flag
+  |
+4 |     "-DENABLE_FOO:BOOL=TRUE"
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.cmakeBool`
+default.nix:5:5: hint[manual-cmake-flag]: use `lib.cmakeBool` for this flag
+  |
+5 |     "-DBUILD_TESTS:BOOL=FALSE"
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.cmakeBool`
+default.nix:6:5: hint[manual-cmake-flag]: use `lib.cmakeFeature` for this flag
+  |
+6 |     "-DENGINE:STRING=sdl2"
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.cmakeFeature`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, stdenv }:
+stdenv.mkDerivation {
+  cmakeFlags = [
+    (lib.cmakeBool "ENABLE_FOO" true)
+    (lib.cmakeBool "BUILD_TESTS" false)
+    (lib.cmakeFeature "ENGINE" "sdl2")
+    "-DUNTYPED=ON"
+    "-DSOMETHING:PATH=/opt"
+  ];
+}
+

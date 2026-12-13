@@ -1,0 +1,87 @@
+=== misspelt
+//- configuration.nix
+{ config, pkgs, ... }:
+let
+  other = import <nixpkgs> { };
+in
+{
+  environment.systemPackages = [
+    pkgs.helo
+    pkgs.hello
+    pkgs.nothingLikeIt
+    (pkgs.missing or pkgs.hello)
+    pkgs.python3Packages.requests
+    other.helo
+    (pkgs: pkgs.helo) pkgs
+  ];
+}
+//- eval.toml
+modules = ["configuration.nix"]
+
+[[packages]]
+name = "hello"
+
+[[packages]]
+name = "python3Packages"
+
+[[packages]]
+name = "nix-direnv-flakes"
+alias = true
+alias-of = "nix-direnv"
+
+[[packages]]
+name = "nix-direnv"
+
+[[packages]]
+name = "oldThing"
+alias = true
+//- library.nix
+# Not a module: `pkgs` may be any package set.
+{ pkgs }:
+[ pkgs.helo ]
+//- expected.snap
+-- configuration.nix
+configuration.nix:7:5: warning[unknown-package]: unknown package `pkgs.helo`. Did you mean `pkgs.hello`?
+  |
+7 |     pkgs.helo
+  |     ^^^^^^^^^
+configuration.nix:9:5: warning[unknown-package]: unknown package `pkgs.nothingLikeIt`
+  |
+9 |     pkgs.nothingLikeIt
+  |     ^^^^^^^^^^^^^^^^^^
+
+-- library.nix
+no diagnostics
+
+=== stale
+//- configuration.nix
+{ pkgs, ... }:
+{
+  # From an overlay added since, perhaps.
+  environment.systemPackages = [ pkgs.helo ];
+}
+//- eval.toml
+stale = true
+modules = ["configuration.nix"]
+
+[[packages]]
+name = "hello"
+
+[[packages]]
+name = "python3Packages"
+
+[[packages]]
+name = "nix-direnv-flakes"
+alias = true
+alias-of = "nix-direnv"
+
+[[packages]]
+name = "nix-direnv"
+
+[[packages]]
+name = "oldThing"
+alias = true
+//- expected.snap
+-- configuration.nix
+no diagnostics
+

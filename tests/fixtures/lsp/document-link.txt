@@ -1,0 +1,41 @@
+=== paths
+//- lib/default.nix
+{ }
+//- main.nix
+{
+  lib = import ./lib;
+# ^ links
+  helper = ./sub/helper.nix;
+  data = ./sub/../sub/data.txt;
+  missing = ./missing.nix;
+  noDefault = ./sub;
+  interpolated = ./sub/${"helper"}.nix;
+  search = <nixpkgs>;
+  # ./lib in a comment
+  string = "./lib";
+}
+//- sub/data.txt
+data
+//- sub/helper.nix
+x: x
+//- expected.snap
+-- main.nix:2:3-2:4 links
+2:16-2:21
+  2 |   lib = import ./lib;
+    |                ^^^^^
+  -> lib/default.nix:1:1
+  1 | { }
+    | ^
+4:12-4:28
+  4 |   helper = ./sub/helper.nix;
+    |            ^^^^^^^^^^^^^^^^
+  -> sub/helper.nix:1:1
+  1 | x: x
+    | ^
+5:10-5:31
+  5 |   data = ./sub/../sub/data.txt;
+    |          ^^^^^^^^^^^^^^^^^^^^^
+  -> sub/data.txt:1:1
+  1 | data
+    | ^
+

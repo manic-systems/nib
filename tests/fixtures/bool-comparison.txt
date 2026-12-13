@@ -1,0 +1,154 @@
+=== comment-between
+//- default.nix
+let flag = 1 < 2; in flag == # yes
+  true
+//- expected.snap
+-- default.nix
+default.nix:1:22: warning[bool-comparison]: redundant boolean comparison
+  |
+1 | let flag = 1 < 2; in flag == # yes
+  |                      ^^^^^^^^^^^^^
+2 |   true
+  |   ^^^^
+
+=== equal-false
+//- default.nix
+# nib-test: eval
+let flag = 1 < 2; in flag == false
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[bool-comparison]: use `!` for negation
+  |
+2 | let flag = 1 < 2; in flag == false
+  |                      ^^^^^^^^^^^^^
+  = fix (safe): Use `!`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let flag = 1 < 2; in !flag
+
+=== inside-conjunction
+//- default.nix
+# nib-test: eval
+let a = true; b = 1 < 2; in a && b == false
+//- expected.snap
+-- default.nix
+default.nix:2:34: warning[bool-comparison]: use `!` for negation
+  |
+2 | let a = true; b = 1 < 2; in a && b == false
+  |                                  ^^^^^^^^^^
+  = fix (safe): Use `!`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = true; b = 1 < 2; in a && !b
+
+=== let-bound-bool
+//- default.nix
+# nib-test: eval
+let flag = 1 < 2; in flag == true
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[bool-comparison]: redundant boolean comparison
+  |
+2 | let flag = 1 < 2; in flag == true
+  |                      ^^^^^^^^^^^^
+  = fix (safe): Remove comparison
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let flag = 1 < 2; in flag
+
+=== literal-on-left
+//- default.nix
+# nib-test: eval
+let flag = 1 < 2; in true == flag
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[bool-comparison]: redundant boolean comparison
+  |
+2 | let flag = 1 < 2; in true == flag
+  |                      ^^^^^^^^^^^^
+  = fix (safe): Remove comparison
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let flag = 1 < 2; in flag
+
+=== negate-conjunction
+//- default.nix
+# nib-test: eval
+let a = true; b = false; in (a && b) == false
+//- expected.snap
+-- default.nix
+default.nix:2:29: warning[bool-comparison]: use `!` for negation
+  |
+2 | let a = true; b = false; in (a && b) == false
+  |                             ^^^^^^^^^^^^^^^^^
+  = fix (safe): Use `!`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = true; b = false; in !(a && b)
+
+=== no-bool-literal
+//- default.nix
+# nib-test: eval
+let a = 1; b = 1; in a == b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== not-equal-false
+//- default.nix
+# nib-test: eval
+let flag = 1 < 2; in flag != false
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[bool-comparison]: redundant boolean comparison
+  |
+2 | let flag = 1 < 2; in flag != false
+  |                      ^^^^^^^^^^^^^
+  = fix (safe): Remove comparison
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let flag = 1 < 2; in flag
+
+=== parenthesized-comparison
+//- default.nix
+# nib-test: eval
+let a = 1; b = 2; in (a == b) == true
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[bool-comparison]: redundant boolean comparison
+  |
+2 | let a = 1; b = 2; in (a == b) == true
+  |                      ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove comparison
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; in (a == b)
+
+=== shadowed-true
+//- default.nix
+let true = 1; x = 1; in x == true
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== unknown-type-formal
+//- default.nix
+let f = x: x == true; in f
+//- expected.snap
+-- default.nix
+default.nix:1:12: warning[bool-comparison]: redundant boolean comparison
+  |
+1 | let f = x: x == true; in f
+  |            ^^^^^^^^^
+  = fix (unsafe): Remove comparison
+
+-- default.nix (fixed, safe and unsafe)
+let f = x: x; in f
+

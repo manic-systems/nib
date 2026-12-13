@@ -1,0 +1,39 @@
+[shorturls]
+gh = "github:{path}"
+amaan = "gh:amaanq/{path}"
+manic = "gh:manic-systems/{path}"
+
+[inputs.flake-parts]
+url = "gh:hercules-ci/flake-parts"
+group = "follows"
+
+[inputs.nixpkgs]
+url = "gh:nixos/nixpkgs/nixpkgs-unstable"
+group = "toolchain"
+patches = [
+    "patches/nixpkgs/tilegx.patch",
+    "patches/nixpkgs/limine-boot-assessment.patch",
+]
+
+[inputs.paperwm-spoon]
+url = "gh:mogenson/PaperWM.spoon"
+group = "darwinslop"
+type = "fetch"
+
+[inputs.roamgate]
+url = "https://github.com/powerfooI/roamgate/releases/download/{tag}/roamgate-{tag}-linux-x64.tar.xz"
+group = "slop"
+type = "fixed"
+unpack = "tarball"
+tag = "v{version}"
+
+[inputs.t3code-nightly]
+url = "https://github.com/pingdotgg/t3code/releases/download/{tag}/T3-Code-0.1.4-nightly.{version}-x86_64.AppImage"
+group = "slop"
+type = "fixed"
+unpack = "file"
+tag = "v0.1.4-nightly.{version}"
+
+[inputs.niri]
+url = "amaan:niri-flake/default-module"
+group = "desktop"

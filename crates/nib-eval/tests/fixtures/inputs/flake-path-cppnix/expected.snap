@@ -1,0 +1,27 @@
+flake.lock version 7:
+  self: local <root> (flake)
+    data -> data
+    sub -> sub
+  data: local <root>/data (not a flake)
+  sub: local <root>/sub (flake)
+    data -> data
+
+discovery:
+source: Flake
+nix: Disabled
+inputs:
+  data: <root>/data
+  self: <root>
+  sub: <root>/sub
+nested:
+  <root>/sub:
+    data: <root>/data
+lookup path:
+  data=<root>/data
+  sub=<root>/sub
+unresolved:
+warnings:
+<nixpkgs>: not found
+<nixpkgs/default.nix>: not found
+<extra>: not found
+<sub/flake.nix>: <root>/sub/flake.nix

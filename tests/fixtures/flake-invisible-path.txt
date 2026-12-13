@@ -1,0 +1,95 @@
+=== ignored
+//- .gitignore
+secret.json
+local/
+//- flake.nix
+# .gitignore lists; none on `./public.json`
+{
+  outputs = { self }: {
+    a = builtins.fromJSON (builtins.readFile ./secret.json);
+    b = ./local/settings.json;
+    c = ./public.json;
+  };
+}
+//- local/settings.json
+{ }
+//- public.json
+{ }
+//- secret.json
+{ }
+//- expected.snap
+-- flake.nix
+flake.nix:4:46: warning[flake-invisible-path]: Git ignores `./secret.json`
+  |
+4 |     a = builtins.fromJSON (builtins.readFile ./secret.json);
+  |                                              ^^^^^^^^^^^^^
+  = note: flakes only see tracked files in Git repositories
+flake.nix:5:9: warning[flake-invisible-path]: Git ignores `./local/settings.json`
+  |
+5 |     b = ./local/settings.json;
+  |         ^^^^^^^^^^^^^^^^^^^^^
+  = note: flakes only see tracked files in Git repositories
+
+=== missing
+//- flake.nix
+# directory without default.nix); none on `./optional.nix`, which the code
+# checks with `pathExists`, on `./generated` (`maybeMissing`) or on the
+# prefix `./patches/fix-`
+{
+  outputs = { self }: {
+    a = import ./missing.nix;
+    b = ./data/missing.txt;
+    c = import ./lib;
+    d = if builtins.pathExists ./optional.nix then import ./optional.nix else null;
+    e = ./lib/helper.nix;
+    f = ./patches/fix- + "1.patch";
+    g = self.lib.fileset.maybeMissing ./generated;
+  };
+}
+//- lib/helper.nix
+{ }
+//- expected.snap
+-- flake.nix
+flake.nix:6:16: warning[flake-invisible-path]: `./missing.nix` does not exist
+  |
+6 |     a = import ./missing.nix;
+  |                ^^^^^^^^^^^^^
+flake.nix:7:9: warning[flake-invisible-path]: `./data/missing.txt` does not exist
+  |
+7 |     b = ./data/missing.txt;
+  |         ^^^^^^^^^^^^^^^^^^
+flake.nix:8:16: warning[flake-invisible-path]: `./lib` has no `default.nix`
+  |
+8 |     c = import ./lib;
+  |                ^^^^^
+
+-- lib/helper.nix
+no diagnostics
+
+=== reached-file
+//- flake.nix
+{ outputs = { self }: { nixosModules.default = import ./module.nix; }; }
+//- module.nix
+{ environment.etc.motd.source = ./motd.txt; }
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+-- module.nix
+module.nix:1:33: warning[flake-invisible-path]: `./motd.txt` does not exist
+  |
+1 | { environment.etc.motd.source = ./motd.txt; }
+  |                                 ^^^^^^^^^^
+
+=== unreached
+//- flake.nix
+{ outputs = { self }: { }; }
+//- other.nix
+import ./missing.nix
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+-- other.nix
+no diagnostics
+

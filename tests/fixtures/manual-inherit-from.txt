@@ -1,0 +1,230 @@
+=== comment-and-whitespace
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in {
+  # take a from x
+  a   =   x.a ; # done
+  z = 0;
+}
+//- expected.snap
+-- default.nix
+default.nix:4:3: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+4 |   a   =   x.a ; # done
+  |   ^^^^^^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; }; in {
+  # take a from x
+  inherit (x) a; # done
+  z = 0;
+}
+
+=== comment-inside
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in { a = /* from x */ x.a; }
+//- expected.snap
+-- default.nix
+default.nix:2:26: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+2 | let x = { a = 1; }; in { a = /* from x */ x.a; }
+  |                          ^^^^^^^^^^^^^^^^^^^^^
+
+=== different-name
+//- default.nix
+# nib-test: eval
+let x = { b = 1; }; in { a = x.b; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== dotted-key
+//- default.nix
+# nib-test: eval
+let x = { b = 1; }; in { a.b = x.b; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== dynamic-component
+//- default.nix
+# nib-test: eval
+let x = { y = { a = 1; }; }; n = "y"; in { a = x.${n}.a; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== function-call
+//- default.nix
+# nib-test: eval
+let f = { a = 1; }; in { a = (f).a + 0; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== in-function-body
+//- default.nix
+x: { a = x.a; b = 1; }
+//- expected.snap
+-- default.nix
+default.nix:1:6: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+1 | x: { a = x.a; b = 1; }
+  |      ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+
+-- default.nix (fixed, safe)
+x: { inherit (x) a; b = 1; }
+
+=== let-binding
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; y = 2; in let x = { a = 3; }; a = x.a; in a + y
+//- expected.snap
+-- default.nix
+default.nix:2:51: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+2 | let x = { a = 1; }; y = 2; in let x = { a = 3; }; a = x.a; in a + y
+  |                                                   ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; }; y = 2; in let x = { a = 3; }; inherit (x) a; in a + y
+
+=== nested-path
+//- default.nix
+# nib-test: eval
+let x = { y = { a = 1; }; }; in { a = x.y.a; }
+//- expected.snap
+-- default.nix
+default.nix:2:35: warning[manual-inherit-from]: use `inherit (x.y) a;`
+  |
+2 | let x = { y = { a = 1; }; }; in { a = x.y.a; }
+  |                                   ^^^^^^^^^^
+  = fix (safe): Replace with `inherit (x.y) a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { y = { a = 1; }; }; in { inherit (x.y) a; }
+
+=== or-default
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in { a = x.a or 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== plain-set-shadowing-key
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in { x = { a = 2; }; a = x.a; }
+//- expected.snap
+-- default.nix
+default.nix:2:42: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+2 | let x = { a = 1; }; in { x = { a = 2; }; a = x.a; }
+  |                                          ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; }; in { x = { a = 2; }; inherit (x) a; }
+
+=== quoted-key
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in { "a" = x.a; }
+//- expected.snap
+-- default.nix
+default.nix:2:26: warning[manual-inherit-from]: use `inherit (x) "a";`
+  |
+2 | let x = { a = 1; }; in { "a" = x.a; }
+  |                          ^^^^^^^^^^
+  = fix (safe): Replace with `inherit (x) "a";`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; }; in { inherit (x) "a"; }
+
+=== rec-sibling
+//- default.nix
+# nib-test: eval
+rec { x = { a = 1; }; a = x.a; }
+//- expected.snap
+-- default.nix
+default.nix:2:23: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+2 | rec { x = { a = 1; }; a = x.a; }
+  |                       ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+rec { x = { a = 1; }; inherit (x) a; }
+
+=== same-source-multiple
+//- default.nix
+# nib-test: eval
+let x = { a = 1; b = 2; }; in { a = x.a; b = x.b; }
+//- expected.snap
+-- default.nix
+default.nix:2:33: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+2 | let x = { a = 1; b = 2; }; in { a = x.a; b = x.b; }
+  |                                 ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+default.nix:2:42: warning[manual-inherit-from]: use `inherit (x) b;`
+  |
+2 | let x = { a = 1; b = 2; }; in { a = x.a; b = x.b; }
+  |                                          ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) b;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; b = 2; }; in { inherit (x) a; inherit (x) b; }
+
+=== self-source
+//- default.nix
+# nib-test: eval
+let a = { a = 1; }; in { a = a.a; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in { a = x.a; }
+//- expected.snap
+-- default.nix
+default.nix:2:26: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+2 | let x = { a = 1; }; in { a = x.a; }
+  |                          ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; }; in { inherit (x) a; }
+
+=== with-source
+//- default.nix
+# nib-test: eval
+let s = { x = { a = 1; }; }; in with s; { a = x.a; }
+//- expected.snap
+-- default.nix
+default.nix:2:43: warning[manual-inherit-from]: use `inherit (x) a;`
+  |
+2 | let s = { x = { a = 1; }; }; in with s; { a = x.a; }
+  |                                           ^^^^^^^^
+  = fix (safe): Replace with `inherit (x) a;`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let s = { x = { a = 1; }; }; in with s; { inherit (x) a; }
+

@@ -1,0 +1,113 @@
+=== full
+//- main.nix
+{ lib, ... }@args:
+# ^ semantic-tokens
+let
+  /* two
+     lines */
+  f = x: "a\n${x}ü";
+  s = ''
+    ''${not} ''\t
+  '';
+in
+  if lib.isString s then f 1.5 else ./path.nix
+//- expected.snap
+-- main.nix:1:3-1:4 semantic-tokens
+1:3 parameter.declaration "lib"
+1:14 parameter.declaration "args"
+2:1 comment "# ^ semantic-tokens"
+3:1 keyword "let"
+4:3 comment "/* two"
+5:1 comment "     lines */"
+6:3 function.declaration "f"
+6:7 parameter.declaration "x"
+6:10 string "\""
+6:11 string "a"
+6:12 escapeSequence "\\n"
+6:14 punctuation.interpolation "${"
+6:16 parameter "x"
+6:17 punctuation.interpolation "}"
+6:18 string "ü"
+6:19 string "\""
+7:3 variable.declaration "s"
+7:7 string "''"
+8:1 string "    "
+8:5 escapeSequence "''$"
+8:8 string "{not} "
+8:14 escapeSequence "''\\t"
+9:1 string "  "
+9:3 string "''"
+10:1 keyword "in"
+11:3 keyword "if"
+11:6 parameter "lib"
+11:10 property "isString"
+11:19 variable "s"
+11:21 keyword "then"
+11:26 function "f"
+11:28 number "1.5"
+11:32 keyword "else"
+11:37 path "./path.nix"
+
+=== resolution
+//- main.nix
+{ formal ? 1 }:
+let
+  fn = x: x;
+  value = rec { key = value; other = key; };
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ semantic-tokens-range
+  inherit (value) other;
+# ^^^^^^^^^^^^^^^^^^^^^ semantic-tokens-range
+in
+  with value;
+  [ fn formal value.key key builtins.map missing other ]
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ semantic-tokens-range
+  ++ [ (x: x) { a.b = 1; inherit fn; } (true || x.y or false) ]
+#    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ semantic-tokens-range
+  ++ [ "ü😀" fn ]
+#      ^^^^^^^^ semantic-tokens-range
+//- expected.snap
+-- main.nix:4:3-4:44 semantic-tokens-range
+4:3 variable.declaration "value"
+4:11 keyword "rec"
+4:17 property.declaration "key"
+4:23 variable "value"
+4:30 property.declaration "other"
+4:38 property "key"
+
+-- main.nix:6:3-6:24 semantic-tokens-range
+6:3 keyword "inherit"
+6:12 variable "value"
+6:19 variable.declaration "other"
+
+-- main.nix:10:3-10:55 semantic-tokens-range
+10:5 function "fn"
+10:8 parameter "formal"
+10:15 variable "value"
+10:21 property "key"
+10:25 property.withAttribute "key"
+10:29 variable.defaultLibrary "builtins"
+10:38 property "map"
+10:42 property.withAttribute "missing"
+10:50 variable "other"
+
+-- main.nix:12:6-12:63 semantic-tokens-range
+12:9 parameter.declaration "x"
+12:12 parameter "x"
+12:17 property.declaration "a"
+12:19 property.declaration "b"
+12:23 number "1"
+12:26 keyword "inherit"
+12:34 property.declaration "fn"
+12:41 variable.defaultLibrary "true"
+12:46 operator "||"
+12:49 property.withAttribute "x"
+12:51 property "y"
+12:53 keyword "or"
+12:56 variable.defaultLibrary "false"
+
+-- main.nix:14:8-14:16 semantic-tokens-range
+14:8 string "\""
+14:9 string "ü😀"
+14:11 string "\""
+14:13 function "fn"
+

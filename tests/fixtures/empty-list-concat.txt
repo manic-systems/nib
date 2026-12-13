@@ -1,0 +1,128 @@
+=== both-empty
+//- default.nix
+# nib-test: eval
+[ ] ++ [ ]
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+2 | [ ] ++ [ ]
+  | ^^^^^^^^^^
+  = fix (safe): Remove empty list
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+[ ]
+
+=== both-sides
+//- default.nix
+# nib-test: eval
+let x = [ 1 ]; in [] ++ x ++ [ ]
+//- expected.snap
+-- default.nix
+default.nix:2:19: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+2 | let x = [ 1 ]; in [] ++ x ++ [ ]
+  |                   ^^^^^^^^^^^^^^
+  = fix (safe): Remove empty list
+default.nix:2:25: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+2 | let x = [ 1 ]; in [] ++ x ++ [ ]
+  |                         ^^^^^^^^
+  = fix (safe): Remove empty list
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = [ 1 ]; in x
+
+=== comment-adjacent
+//- default.nix
+let x = [ 1 ]; in
+x ++ # nothing to add
+[ ]
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+2 | x ++ # nothing to add
+  | ^^^^^^^^^^^^^^^^^^^^^
+3 | [ ]
+  | ^^^
+
+=== comment-in-list
+//- default.nix
+let x = [ 1 ]; in [ # nothing
+] ++ x
+//- expected.snap
+-- default.nix
+default.nix:1:19: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+1 | let x = [ 1 ]; in [ # nothing
+  |                   ^^^^^^^^^^^
+2 | ] ++ x
+  | ^^^^^^
+
+=== empty-left
+//- default.nix
+# nib-test: eval
+let x = [ 1 ]; in [] ++ x
+//- expected.snap
+-- default.nix
+default.nix:2:19: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+2 | let x = [ 1 ]; in [] ++ x
+  |                   ^^^^^^^
+  = fix (safe): Remove empty list
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = [ 1 ]; in x
+
+=== empty-right
+//- default.nix
+# nib-test: eval
+let x = [ 1 ]; in x ++ []
+//- expected.snap
+-- default.nix
+default.nix:2:19: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+2 | let x = [ 1 ]; in x ++ []
+  |                   ^^^^^^^
+  = fix (safe): Remove empty list
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = [ 1 ]; in x
+
+=== empty-string-not-list
+//- default.nix
+# nib-test: eval
+"" + "a"
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== middle
+//- default.nix
+# nib-test: eval
+let x = [ 1 ]; y = [ 2 ]; in x ++ [ ] ++ y
+//- expected.snap
+-- default.nix
+default.nix:2:35: warning[empty-list-concat]: redundant concatenation with `[]`
+  |
+2 | let x = [ 1 ]; y = [ 2 ]; in x ++ [ ] ++ y
+  |                                   ^^^^^^^^
+  = fix (safe): Remove empty list
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = [ 1 ]; y = [ 2 ]; in x ++ y
+
+=== non-empty
+//- default.nix
+# nib-test: eval
+let x = [ 1 ]; in [ 0 ] ++ x
+//- expected.snap
+-- default.nix
+no diagnostics
+

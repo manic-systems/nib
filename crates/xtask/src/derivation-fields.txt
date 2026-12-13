@@ -1,0 +1,8 @@
+__contentAddressed __darwinAllowLocalNetworking __impureHostDeps
+__ignoreNulls __propagatedImpureHostDeps __structuredAttrs
+allowSubstitutes allowedReferences allowedRequisites args builder
+disallowedReferences disallowedRequisites exportReferencesGraph
+impureEnvVars meta name outputChecks outputHash outputHashAlgo
+outputHashMode outputs passAsFile passthru pname pos preferLocalBuild
+realBuilder requiredSystemFeatures src srcs system version env
+sourceRoot setSourceRoot patches patchFlags

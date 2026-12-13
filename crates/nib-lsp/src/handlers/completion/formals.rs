@@ -1,0 +1,289 @@
+//! Infer missing formals from call sites, package scopes and module
+//! arguments. Keep `perSystem` arguments local to that module, including
+//! its own `_module.args`. Without evaluation, offer `pkgs` and `modulesPath`
+//! for configuration modules.
+
+use std::collections::BTreeSet;
+
+use gen_lsp_types as lsp;
+use nib_analysis::{
+  module::{default_arguments, first_name, is_module, module_set},
+  nixon::{
+    Element,
+    Node,
+    SyntaxKind,
+    TextRange,
+    ast::{Apply, AstNode as _, AttributeEntry, AttributeSet, Binding, Lambda},
+  },
+  parse,
+  resolve::unparenthesise,
+  types::{Type, parameter_of, reflect, type_of},
+};
+
+use super::{Input, Item, formal_item, given_names};
+use crate::ide;
+
+enum Module<'a> {
+  File,
+  /// A flake-parts module and its enclosing `mkFlake` call, if any.
+  Flake {
+    call: Option<Apply<'a, 'a>>,
+  },
+  PerSystem,
+}
+
+pub(super) fn formals(
+  input: &Input<'_>,
+  lambda: Lambda<'_, '_>,
+  word: TextRange,
+  prefix: &str,
+) -> (Vec<Item>, bool) {
+  let mut given = lambda
+    .formal_set()
+    .into_iter()
+    .flat_map(nib_analysis::nixon::ast::FormalSet::formals)
+    .filter_map(nib_analysis::nixon::ast::Formal::name)
+    .filter(|name| !name.range().contains_range(word))
+    .map(|name| name.text().to_owned())
+    .collect::<BTreeSet<_>>();
+  let mut items = Vec::new();
+  let mut push = |item: Item| {
+    if given.insert(item.label.clone()) {
+      items.push(item);
+    }
+  };
+  let argument = argument_type(input, lambda);
+  for (name, field) in argument.fields() {
+    push(formal_item(input, name, field));
+  }
+  let mut incomplete = false;
+  let module = module(input, lambda);
+  let package = module.is_none() && argument.is_unknown();
+  if let Some(module) = module {
+    module_arguments(input, lambda, &module, push);
+  } else if package {
+    (items, incomplete) = super::packages::complete(input, lambda, prefix, &given);
+  }
+  let (lead, trail) = separators(input, word, package && !items.is_empty());
+  for item in &mut items {
+    item.insert = format!("{lead}{}{trail}", item.label);
+  }
+  (items, incomplete)
+}
+
+fn module_arguments(
+  input: &Input<'_>,
+  lambda: Lambda<'_, '_>,
+  module: &Module<'_>,
+  mut push: impl FnMut(Item),
+) {
+  let argument =
+    |name: &str, detail: &str| Item::new(name, lsp::CompletionItemKind::Variable).detail(detail);
+  for name in default_arguments("module") {
+    push(argument(name, "module argument"));
+  }
+  match &module {
+    Module::File => {
+      if let Some(evaluated) = reflect::module_arguments(input.db, input.file.path(input.db)) {
+        for name in evaluated.args.iter() {
+          push(argument(name, "module argument, `_module.args`"));
+        }
+        for name in evaluated.special.iter() {
+          push(argument(name, "module argument, `specialArgs`"));
+        }
+      } else {
+        for name in ["pkgs", "modulesPath"] {
+          push(argument(name, "module argument"));
+        }
+      }
+    },
+    Module::Flake { call } => {
+      for name in default_arguments("flake") {
+        push(argument(name, "flake-parts argument"));
+      }
+      for name in call.and_then(mk_flake_special_args).into_iter().flatten() {
+        push(argument(&name, "flake-parts argument, `specialArgs`"));
+      }
+    },
+    Module::PerSystem => {
+      for name in default_arguments("system") {
+        push(argument(name, "flake-parts per-system argument"));
+      }
+    },
+  }
+  let own = lambda
+    .body()
+    .map_or_default(|body| own_arguments(body.syntax(), !matches!(module, Module::PerSystem)));
+  for name in own {
+    push(argument(&name, "module argument, `_module.args`"));
+  }
+}
+
+/// What an item inserted over `word` needs before and after it to keep the
+/// formals apart.
+fn separators(input: &Input<'_>, word: TextRange, package: bool) -> (&'static str, &'static str) {
+  let text = input.parsed.text();
+  let lead = if text[..word.start().as_usize()].ends_with(',') {
+    " "
+  } else {
+    ""
+  };
+  let after = &text[word.end().as_usize()..];
+  let next = after.trim_start();
+  let trail =
+    if package && next.starts_with('}') && after[..after.len() - next.len()].contains('\n') {
+      ","
+    } else if next.starts_with([',', '}', '@', '?']) || next.is_empty() {
+      ""
+    } else if after.starts_with(char::is_whitespace) {
+      ","
+    } else {
+      ", "
+    };
+  (lead, trail)
+}
+
+/// The type of the argument `lambda` is applied to, or that the function
+/// it is passed to gives its own argument.
+fn argument_type(input: &Input<'_>, lambda: Lambda<'_, '_>) -> Type {
+  let node = ide::outermost_parentheses(lambda.syntax());
+  let Some(apply) = node.parent().and_then(Apply::cast) else {
+    return Type::Unknown;
+  };
+  if apply
+    .function()
+    .is_some_and(|function| function.syntax() == node)
+  {
+    return apply.argument().map_or(Type::Unknown, |argument| {
+      type_of(input.db, input.file, argument.syntax().id())
+    });
+  }
+  let Some(function) = ide::callee(input.db, input.file, apply) else {
+    return Type::Unknown;
+  };
+  match parameter_of(input.db, &function) {
+    Type::Function(passed) => parameter_of(input.db, &passed),
+    _ => Type::Unknown,
+  }
+}
+
+fn module<'a>(input: &Input<'_>, lambda: Lambda<'a, 'a>) -> Option<Module<'a>> {
+  let node = ide::outermost_parentheses(lambda.syntax());
+  let parent = node.parent()?;
+  if let Some(binding) = Binding::cast(parent)
+    && binding.value().is_some_and(|value| value.syntax() == node)
+  {
+    return is_per_system(binding).then_some(Module::PerSystem);
+  }
+  if let Some(apply) = Apply::cast(parent)
+    && apply
+      .argument()
+      .is_some_and(|argument| argument.syntax() == node)
+    && let Some(call) = apply
+      .function()
+      .and_then(|function| Apply::cast(unparenthesise(function.syntax())))
+    && call.function().is_some_and(|function| {
+      nib_analysis::syntax::last_name(function.syntax()).as_deref() == Some("mkFlake")
+    })
+  {
+    return Some(Module::Flake { call: Some(call) });
+  }
+  let parsed = parse(input.db, input.file);
+  let root = parsed.root().child_nodes().next()?;
+  let (set, root_lambda) = module_set(root);
+  if root_lambda.is_none_or(|root_lambda| root_lambda.syntax() != lambda.syntax()) {
+    return None;
+  }
+  let flake_module = set.is_some_and(|set| {
+    set.entries().any(|entry| {
+      first_name(entry)
+        .is_some_and(|name| matches!(name.as_ref(), "perSystem" | "flake" | "systems"))
+    })
+  });
+  if flake_module {
+    Some(Module::Flake { call: None })
+  } else {
+    is_module(input.db, input.file).then_some(Module::File)
+  }
+}
+
+fn is_per_system(binding: Binding<'_, '_>) -> bool {
+  binding
+    .path()
+    .and_then(|path| path.components().last())
+    .and_then(nib_analysis::nixon::ast::AttributeComponent::static_name)
+    .is_some_and(|name| name == "perSystem")
+}
+
+/// The names of the `specialArgs` set given to the `mkFlake` call `call`.
+fn mk_flake_special_args(call: Apply<'_, '_>) -> Option<BTreeSet<String>> {
+  let arguments = AttributeSet::cast(unparenthesise(call.argument()?.syntax()))?;
+  let special = arguments.entries().find_map(|entry| {
+    let AttributeEntry::Binding(binding) = entry else {
+      return None;
+    };
+    (first_name(entry).as_deref() == Some("specialArgs")).then(|| binding.value())?
+  })?;
+  let set = unparenthesise(special.syntax());
+  // No entry holds the set's end, so every name counts.
+  let end = TextRange::new(set.range().end(), set.range().end());
+  (set.kind() == SyntaxKind::AttributeSet).then(|| given_names(set, end).into_iter().collect())
+}
+
+/// The names of the `_module.args` a module sets below `body`, also as
+/// `config._module.args`; those inside a `perSystem` only when not
+/// `skip_per_system`.
+fn own_arguments(body: Node<'_, '_>, skip_per_system: bool) -> BTreeSet<String> {
+  let mut names = BTreeSet::new();
+  for node in body.descendants().filter_map(Element::as_node) {
+    let Some(binding) = Binding::cast(node) else {
+      continue;
+    };
+    if skip_per_system
+      && node
+        .ancestors()
+        .take_while(|ancestor| *ancestor != body)
+        .filter_map(Binding::cast)
+        .any(is_per_system)
+    {
+      continue;
+    }
+    let Some(path) = full_path(binding) else {
+      continue;
+    };
+    let path = path
+      .strip_prefix(&["config".to_owned()][..])
+      .unwrap_or(&path);
+    if let [module, args, name, ..] = path
+      && module == "_module"
+      && args == "args"
+    {
+      names.insert(name.clone());
+    }
+  }
+  names
+}
+
+/// The path a binding defines: its own, below those of the bindings whose
+/// set values hold it.
+fn full_path(binding: Binding<'_, '_>) -> Option<Vec<String>> {
+  let mut path = Vec::new();
+  let mut current = binding;
+  loop {
+    let own = current
+      .path()?
+      .components()
+      .map(|component| component.static_name().map(std::borrow::Cow::into_owned))
+      .collect::<Option<Vec<_>>>()?;
+    path.splice(0..0, own);
+    let set = current.syntax().parent()?;
+    let Some(outer) = set
+      .parent()
+      .filter(|_| set.kind() == SyntaxKind::AttributeSet)
+      .and_then(Binding::cast)
+    else {
+      return Some(path);
+    };
+    current = outer;
+  }
+}

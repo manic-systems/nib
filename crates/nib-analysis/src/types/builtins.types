@@ -1,0 +1,127 @@
+# The types of the attributes of `builtins`, one per line, in the
+# signature syntax of `text.rs`. A test checks that every builtin nib
+# knows (its static list and the recorded CppNix and Lix lists) has an
+# entry and that every entry names one.
+
+abort :: String -> Never
+add :: Number -> Number -> Number
+addDrvOutputDependencies :: String -> String
+addErrorContext :: String -> a -> a
+all :: (a -> Bool) -> [a] -> Bool
+any :: (a -> Bool) -> [a] -> Bool
+appendContext :: String -> AttrSet -> String
+attrNames :: AttrSet -> [String]
+attrValues :: { [String] :: a } -> [a]
+baseNameOf :: String | Path -> String
+bitAnd :: Int -> Int -> Int
+bitOr :: Int -> Int -> Int
+bitXor :: Int -> Int -> Int
+break :: a -> a
+builtins :: AttrSet
+catAttrs :: String -> [AttrSet] -> List
+ceil :: Number -> Int
+compareVersions :: String -> String -> Int
+concatLists :: [[a]] -> [a]
+concatMap :: (a -> [b]) -> [a] -> [b]
+concatStringsSep :: String -> [String] -> String
+convertHash :: { hash :: String; algo? :: String; toHashFormat :: String } -> String
+currentSystem :: String
+currentTime :: Int
+deepSeq :: a -> b -> b
+derivation :: AttrSet -> Derivation
+derivationStrict :: AttrSet -> { drvPath :: String; ... }
+dirOf :: a -> a
+div :: Number -> Number -> Number
+elem :: a -> [a] -> Bool
+elemAt :: [a] -> Int -> a
+exec :: [String] -> Any
+false :: Bool
+fetchClosure :: AttrSet -> String
+fetchGit :: String | AttrSet -> { outPath :: String; rev :: String; shortRev :: String; narHash :: String; lastModified :: Int; lastModifiedDate :: String; ... }
+fetchMercurial :: String | AttrSet -> { outPath :: String; rev :: String; shortRev :: String; ... }
+fetchTarball :: String | AttrSet -> String
+fetchTree :: String | AttrSet -> { outPath :: String; ... }
+fetchurl :: String | AttrSet -> String
+filter :: (a -> Bool) -> [a] -> [a]
+filterSource :: (String -> String -> Bool) -> Path -> String
+findFile :: [{ path :: String; prefix :: String; ... }] -> String -> Path
+flakeRefToString :: AttrSet -> String
+floor :: Number -> Int
+foldl' :: (a -> b -> a) -> a -> [b] -> a
+fromJSON :: String -> Any
+fromTOML :: String -> AttrSet
+functionArgs :: Function -> { [String] :: Bool }
+genList :: (Int -> a) -> Int -> [a]
+genericClosure :: { startSet :: [a]; operator :: a -> [a]; ... } -> [a]
+getAttr :: String -> AttrSet -> Any
+getContext :: String -> { [String] :: { path? :: Bool; allOutputs? :: Bool; outputs? :: [String] } }
+getEnv :: String -> String
+getFlake :: String -> AttrSet
+groupBy :: (a -> String) -> [a] -> { [String] :: [a] }
+hasAttr :: String -> AttrSet -> Bool
+hasContext :: String -> Bool
+hashFile :: String -> Path | String -> String
+hashString :: String -> String -> String
+head :: [a] -> a
+import :: Path | String -> Any
+importNative :: Path -> String -> Any
+intersectAttrs :: AttrSet -> AttrSet -> AttrSet
+isAttrs :: Any -> Bool
+isBool :: Any -> Bool
+isFloat :: Any -> Bool
+isFunction :: Any -> Bool
+isInt :: Any -> Bool
+isList :: Any -> Bool
+isNull :: Any -> Bool
+isPath :: Any -> Bool
+isString :: Any -> Bool
+langVersion :: Int
+length :: [a] -> Int
+lessThan :: a -> a -> Bool
+listToAttrs :: [{ name :: String; value :: a; ... }] -> { [String] :: a }
+map :: (a -> b) -> [a] -> [b]
+mapAttrs :: (String -> a -> b) -> { [String] :: a } -> { [String] :: b }
+match :: String -> String -> Null | [Null | String]
+mul :: Number -> Number -> Number
+nixPath :: [{ path :: String; prefix :: String; ... }]
+nixVersion :: String
+null :: Null
+outputOf :: String -> String -> String
+parseDrvName :: String -> { name :: String; version :: String }
+parseFlakeRef :: String -> AttrSet
+partition :: (a -> Bool) -> [a] -> { right :: [a]; wrong :: [a] }
+path :: { path :: Path | String; name? :: String; filter? :: String -> String -> Bool; recursive? :: Bool; sha256? :: String } -> String
+pathExists :: Path | String -> Bool
+placeholder :: String -> String
+readDir :: Path | String -> { [String] :: String }
+readFile :: Path | String -> String
+readFileType :: Path | String -> String
+removeAttrs :: AttrSet -> [String] -> AttrSet
+replaceStrings :: [String] -> [String] -> String -> String
+scopedImport :: AttrSet -> Path | String -> Any
+seq :: a -> b -> b
+sort :: (a -> a -> Bool) -> [a] -> [a]
+split :: String -> String -> [String | [Null | String]]
+splitVersion :: String -> [String]
+storeDir :: String
+storePath :: Path | String -> String
+stringLength :: String -> Int
+sub :: Number -> Number -> Number
+substring :: Int -> Int -> String -> String
+tail :: [a] -> [a]
+throw :: String -> Never
+toFile :: String -> String -> String
+toJSON :: Any -> String
+toPath :: Path | String -> Path | String
+toString :: Any -> String
+toXML :: Any -> String
+trace :: Any -> a -> a
+traceVerbose :: Any -> a -> a
+true :: Bool
+tryEval :: a -> { success :: Bool; value :: a | Bool }
+typeOf :: Any -> String
+unsafeDiscardOutputDependency :: String -> String
+unsafeDiscardStringContext :: String -> String
+unsafeGetAttrPos :: String -> AttrSet -> Null | { file :: String; line :: Int; column :: Int }
+warn :: String -> a -> a
+zipAttrsWith :: (String -> [a] -> b) -> [{ [String] :: a }] -> { [String] :: b }

@@ -1,0 +1,32 @@
+=== failing
+//- main.nix
+{
+  a = 1;
+  b =    2;
+  c = 3;
+  # ^ format
+}
+//- nib.toml
+[format]
+command = ["sh", "-c", "echo 'main.nix: cannot parse' >&2; exit 1"]
+//- expected.snap
+-- main.nix:4:5-4:6 format
+error -32803: `sh` failed (exit status: 1): main.nix: cannot parse
+
+=== stand-in
+//- main.nix
+{
+  a = 1;
+  b =    2;
+  c = 3;
+  # ^ format
+}
+//- nib.toml
+[format]
+command = ["sh", "-c", "sed 's/=  */= /'"]
+//- expected.snap
+-- main.nix:4:5-4:6 format
+edit 3:1-4:1: "  b = 2;\n"
+  -  b =    2;
+  +  b = 2;
+

@@ -1,0 +1,261 @@
+=== already-follows
+//- flake.lock
+{
+  "nodes": {
+    "home-manager": {
+      "inputs": { "nixpkgs": "nixpkgs_2" },
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "owner": "nix-community", "repo": "home-manager", "rev": "1111111111111111111111111111111111111111", "type": "github" },
+      "original": { "owner": "nix-community", "repo": "home-manager", "type": "github" }
+    },
+    "nixpkgs": {
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", "owner": "NixOS", "repo": "nixpkgs", "rev": "2222222222222222222222222222222222222222", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "nixpkgs_2": {
+      "locked": { "lastModified": 1690000000, "narHash": "sha256-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=", "owner": "NixOS", "repo": "nixpkgs", "rev": "3333333333333333333333333333333333333333", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "root": { "inputs": { "home-manager": "home-manager", "nixpkgs": "nixpkgs" } }
+  },
+  "root": "root",
+  "version": 7
+}
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.home-manager.url = "github:nix-community/home-manager";
+  inputs.home-manager.inputs.nixpkgs.follows = "nixpkgs";
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+=== different-source
+//- flake.lock
+{
+  "nodes": {
+    "home-manager": {
+      "inputs": { "nixpkgs": "nixpkgs_2" },
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "owner": "nix-community", "repo": "home-manager", "rev": "1111111111111111111111111111111111111111", "type": "github" },
+      "original": { "owner": "nix-community", "repo": "home-manager", "type": "github" }
+    },
+    "nixpkgs": {
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", "owner": "NixOS", "repo": "nixpkgs", "rev": "2222222222222222222222222222222222222222", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "nixpkgs_2": {
+      "locked": { "lastModified": 1690000000, "narHash": "sha256-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=", "owner": "someone-else", "repo": "nixpkgs", "rev": "3333333333333333333333333333333333333333", "type": "github" },
+      "original": { "owner": "someone-else", "repo": "nixpkgs", "type": "github" }
+    },
+    "root": { "inputs": { "home-manager": "home-manager", "nixpkgs": "nixpkgs" } }
+  },
+  "root": "root",
+  "version": 7
+}
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.home-manager.url = "github:nix-community/home-manager";
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+=== dotted
+//- flake.lock
+{
+  "nodes": {
+    "home-manager": {
+      "inputs": { "nixpkgs": "nixpkgs_2" },
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "owner": "nix-community", "repo": "home-manager", "rev": "1111111111111111111111111111111111111111", "type": "github" },
+      "original": { "owner": "nix-community", "repo": "home-manager", "type": "github" }
+    },
+    "nixpkgs": {
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", "owner": "NixOS", "repo": "nixpkgs", "rev": "2222222222222222222222222222222222222222", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "nixpkgs_2": {
+      "locked": { "lastModified": 1690000000, "narHash": "sha256-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=", "owner": "nixos", "repo": "nixpkgs", "rev": "3333333333333333333333333333333333333333", "type": "github" },
+      "original": { "owner": "nixos", "repo": "nixpkgs", "type": "github" }
+    },
+    "root": { "inputs": { "home-manager": "home-manager", "nixpkgs": "nixpkgs" } }
+  },
+  "root": "root",
+  "version": 7
+}
+//- flake.nix
+# ours (the owner differs only in case); the fix adds a dotted `follows` line
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.home-manager.url = "github:nix-community/home-manager"; # the module system
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:10: warning[duplicate-flake-input]: `home-manager.inputs.nixpkgs` duplicates `nixpkgs` (lock node `nixpkgs_2`)
+  |
+4 |   inputs.home-manager.url = "github:nix-community/home-manager"; # the module system
+  |          ^^^^^^^^^^^^
+  = note: add `inputs.home-manager.inputs.nixpkgs.follows = "nixpkgs";` and run `nix flake lock`
+  = fix (unsafe): Make `home-manager` follow `nixpkgs`
+
+-- flake.nix (fixed, safe and unsafe)
+# ours (the owner differs only in case); the fix adds a dotted `follows` line
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.home-manager.url = "github:nix-community/home-manager"; # the module system
+  inputs.home-manager.inputs.nixpkgs.follows = "nixpkgs";
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+
+=== nested
+//- flake.lock
+{
+  "nodes": {
+    "home-manager": {
+      "inputs": { "nixpkgs": "nixpkgs_2" },
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "owner": "nix-community", "repo": "home-manager", "rev": "1111111111111111111111111111111111111111", "type": "github" },
+      "original": { "owner": "nix-community", "repo": "home-manager", "type": "github" }
+    },
+    "nixpkgs": {
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", "owner": "NixOS", "repo": "nixpkgs", "rev": "2222222222222222222222222222222222222222", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "nixpkgs_2": {
+      "locked": { "lastModified": 1690000000, "narHash": "sha256-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=", "owner": "NixOS", "repo": "nixpkgs", "rev": "3333333333333333333333333333333333333333", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "root": { "inputs": { "home-manager": "home-manager", "nixpkgs": "nixpkgs" } }
+  },
+  "root": "root",
+  "version": 7
+}
+//- flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs";
+    home-manager = {
+      url = "github:nix-community/home-manager";
+    };
+  };
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:5: warning[duplicate-flake-input]: `home-manager.inputs.nixpkgs` duplicates `nixpkgs` (lock node `nixpkgs_2`)
+  |
+4 |     home-manager = {
+  |     ^^^^^^^^^^^^
+  = note: add `inputs.home-manager.inputs.nixpkgs.follows = "nixpkgs";` and run `nix flake lock`
+  = fix (unsafe): Make `home-manager` follow `nixpkgs`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs";
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+
+=== nested-dotted
+//- flake.lock
+{
+  "nodes": {
+    "home-manager": {
+      "inputs": { "nixpkgs": "nixpkgs_2" },
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "owner": "nix-community", "repo": "home-manager", "rev": "1111111111111111111111111111111111111111", "type": "github" },
+      "original": { "owner": "nix-community", "repo": "home-manager", "type": "github" }
+    },
+    "nixpkgs": {
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", "owner": "NixOS", "repo": "nixpkgs", "rev": "2222222222222222222222222222222222222222", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "nixpkgs_2": {
+      "locked": { "lastModified": 1690000000, "narHash": "sha256-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=", "owner": "NixOS", "repo": "nixpkgs", "rev": "3333333333333333333333333333333333333333", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "root": { "inputs": { "home-manager": "home-manager", "nixpkgs": "nixpkgs" } }
+  },
+  "root": "root",
+  "version": 7
+}
+//- flake.nix
+# inside `inputs`
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs";
+    home-manager.url = "github:nix-community/home-manager";
+  };
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:5:5: warning[duplicate-flake-input]: `home-manager.inputs.nixpkgs` duplicates `nixpkgs` (lock node `nixpkgs_2`)
+  |
+5 |     home-manager.url = "github:nix-community/home-manager";
+  |     ^^^^^^^^^^^^
+  = note: add `inputs.home-manager.inputs.nixpkgs.follows = "nixpkgs";` and run `nix flake lock`
+  = fix (unsafe): Make `home-manager` follow `nixpkgs`
+
+-- flake.nix (fixed, safe and unsafe)
+# inside `inputs`
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs";
+    home-manager.url = "github:nix-community/home-manager";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
+  };
+  outputs = { self, nixpkgs, home-manager }: { };
+}
+
+=== their-name
+//- flake.lock
+{
+  "nodes": {
+    "hm": {
+      "inputs": { "pkgs": "nixpkgs_2" },
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "owner": "nix-community", "repo": "home-manager", "rev": "1111111111111111111111111111111111111111", "type": "github" },
+      "original": { "owner": "nix-community", "repo": "home-manager", "type": "github" }
+    },
+    "nixpkgs": {
+      "locked": { "lastModified": 1700000000, "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", "owner": "NixOS", "repo": "nixpkgs", "rev": "2222222222222222222222222222222222222222", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "nixpkgs_2": {
+      "locked": { "lastModified": 1690000000, "narHash": "sha256-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=", "owner": "NixOS", "repo": "nixpkgs", "rev": "3333333333333333333333333333333333333333", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "root": { "inputs": { "hm": "hm", "nixpkgs": "nixpkgs" } }
+  },
+  "root": "root",
+  "version": 7
+}
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.hm.url = "github:nix-community/home-manager";
+  outputs = { self, nixpkgs, hm }: { };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:3:10: warning[duplicate-flake-input]: `hm.inputs.pkgs` duplicates `nixpkgs` (lock node `nixpkgs_2`)
+  |
+3 |   inputs.hm.url = "github:nix-community/home-manager";
+  |          ^^
+  = note: add `inputs.hm.inputs.pkgs.follows = "nixpkgs";` and run `nix flake lock`
+  = fix (unsafe): Make `hm` follow `nixpkgs`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.hm.url = "github:nix-community/home-manager";
+  inputs.hm.inputs.pkgs.follows = "nixpkgs";
+  outputs = { self, nixpkgs, hm }: { };
+}
+

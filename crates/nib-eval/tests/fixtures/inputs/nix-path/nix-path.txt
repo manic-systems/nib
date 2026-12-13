@@ -1,0 +1,1 @@
+nixpkgs=@ROOT@/channels/nixpkgs:home-manager=https://github.com/nix-community/home-manager/archive/master.tar.gz:@ROOT@/channels:nixos=flake:nixpkgs:channel:nixos-unstable:relative/dir:missing=/nonexistent/nib-fixture

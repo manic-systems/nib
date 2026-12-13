@@ -1,0 +1,219 @@
+=== angle-bracket-in-flake-nix
+//- default.nix
+{ }
+//- flake.nix
+{ outputs = { self }: { pkgs = import <nixpkgs> { }; }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- flake.nix
+flake.nix:1:39: warning[impure-in-flake]: `<nixpkgs>` is unavailable in pure evaluation
+  |
+1 | { outputs = { self }: { pkgs = import <nixpkgs> { }; }; }
+  |                                       ^^^^^^^^^
+
+=== angle-bracket-path
+//- default.nix
+import <nixpkgs> { }
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+default.nix:1:8: warning[impure-in-flake]: `<nixpkgs>` is unavailable in pure evaluation
+  |
+1 | import <nixpkgs> { }
+  |        ^^^^^^^^^
+
+-- flake.nix
+no diagnostics
+
+=== current-system
+//- default.nix
+{ system = builtins.currentSystem; }
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+default.nix:1:12: warning[impure-in-flake]: `builtins.currentSystem` fails in pure evaluation
+  |
+1 | { system = builtins.currentSystem; }
+  |            ^^^^^^^^^^^^^^^^^^^^^^
+
+-- flake.nix
+no diagnostics
+
+=== current-time
+//- default.nix
+{ now = builtins.currentTime; }
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+default.nix:1:9: warning[impure-in-flake]: `builtins.currentTime` fails in pure evaluation
+  |
+1 | { now = builtins.currentTime; }
+  |         ^^^^^^^^^^^^^^^^^^^^
+
+-- flake.nix
+no diagnostics
+
+=== formal-default
+//- default.nix
+{ system ? builtins.currentSystem, time ? builtins.currentTime or 0 }: system
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+
+=== formal-default-search-path
+//- default.nix
+{ pkgs ? import <nixpkgs> { } }: pkgs
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+
+=== get-env
+//- default.nix
+{ home = builtins.getEnv "HOME"; }
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+default.nix:1:10: warning[impure-in-flake]: `builtins.getEnv` returns an empty string in pure evaluation
+  |
+1 | { home = builtins.getEnv "HOME"; }
+  |          ^^^^^^^^^^^^^^^^^^^^^^
+
+-- flake.nix
+no diagnostics
+
+=== get-env-or
+//- default.nix
+(builtins.getEnv or (name: "")) "HOME"
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+default.nix:1:2: warning[impure-in-flake]: `builtins.getEnv` returns an empty string in pure evaluation
+  |
+1 | (builtins.getEnv or (name: "")) "HOME"
+  |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+-- flake.nix
+no diagnostics
+
+=== local-lookalike
+//- default.nix
+# nib-test: eval
+let builtins = { currentSystem = "x"; }; in builtins.currentSystem
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+
+=== no-flake-directory
+//- default.nix
+{ a = import <nixpkgs> { }; b = builtins.currentSystem; c = builtins.getEnv "X"; d = builtins.currentTime; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== or-default
+//- default.nix
+builtins.currentSystem or "x86_64-linux"
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+
+=== prefixed-global
+//- default.nix
+{ system = __currentSystem; }
+//- flake.nix
+{ outputs = { self }: { value = import ./default.nix; }; }
+//- expected.snap
+-- default.nix
+default.nix:1:12: warning[impure-in-flake]: `__currentSystem` fails in pure evaluation
+  |
+1 | { system = __currentSystem; }
+  |            ^^^^^^^^^^^^^^^
+
+-- flake.nix
+no diagnostics
+
+=== pure-flake
+//- default.nix
+{ a = 1; }
+//- flake.nix
+{ inputs.nixpkgs.url = "github:NixOS/nixpkgs"; outputs = { self, nixpkgs }: { x = nixpkgs.lib; }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+
+=== reached-by-path-literal
+//- flake.nix
+{
+  outputs = { self }: {
+    modules = [ ./host.nix ];
+  };
+}
+//- host.nix
+{ nixpkgs.hostPlatform = builtins.currentSystem; }
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+-- host.nix
+host.nix:1:26: warning[impure-in-flake]: `builtins.currentSystem` fails in pure evaluation
+  |
+1 | { nixpkgs.hostPlatform = builtins.currentSystem; }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^
+
+=== subdirectory
+//- flake.nix
+{ outputs = { self }: { lib = import ./lib; }; }
+//- lib/default.nix
+builtins.getEnv
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+-- lib/default.nix
+lib/default.nix:1:1: warning[impure-in-flake]: `builtins.getEnv` returns an empty string in pure evaluation
+  |
+1 | builtins.getEnv
+  | ^^^^^^^^^^^^^^^
+
+=== unreached-file
+//- default.nix
+{ system = builtins.currentSystem; }
+//- flake.nix
+{ outputs = { self }: { }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+

@@ -1,0 +1,33 @@
+warning: unknown experimental feature 'ca-derivations'
+warning: unknown experimental feature 'dynamic-derivations'
+warning: unknown experimental feature 'pipe-operators'
+error:
+       … while evaluating attribute 'a'
+         at /fixture/throw.nix:5:3:
+            4| {
+            5|   a = f "z";
+             |   ^
+            6| }
+
+       … from call site
+         at /fixture/throw.nix:5:7:
+            4| {
+            5|   a = f "z";
+             |       ^
+            6| }
+
+       … while calling 'f'
+         at /fixture/throw.nix:2:7:
+            1| let
+            2|   f = x: throw "nope ${x}";
+             |       ^
+            3| in
+
+       … caused by explicit throw
+         at /fixture/throw.nix:2:10:
+            1| let
+            2|   f = x: throw "nope ${x}";
+             |          ^
+            3| in
+
+       error: nope z

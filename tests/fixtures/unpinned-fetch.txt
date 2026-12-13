@@ -1,0 +1,204 @@
+=== commit-in-url
+//- default.nix
+[
+  (builtins.fetchTarball "https://github.com/o/r/archive/0123456789abcdef0123456789abcdef01234567.tar.gz")
+  (fetchTarball { url = "https://github.com/o/r/archive/0123456789abcdef0123456789abcdef01234567.tar.gz"; })
+  (builtins.fetchGit { url = "https://example.org/r.git?rev=0123456789abcdef0123456789abcdef01234567"; })
+  (builtins.fetchTree "github:o/r/0123456789abcdef0123456789abcdef01234567")
+  (builtins.fetchTarball "https://github.com/o/r/archive/0123456789abcdef0123456789abcdef0123456.tar.gz")
+  (builtins.fetchTarball "https://github.com/o/r/archive/refs/heads/main.tar.gz")
+  (builtins.fetchTarball "https://github.com/o/r/archive/${rev}.tar.gz")
+]
+//- expected.snap
+-- default.nix
+default.nix:6:4: warning[unpinned-fetch]: pin `fetchTarball` with a set containing `url` and `sha256`
+  |
+6 |   (builtins.fetchTarball "https://github.com/o/r/archive/0123456789abcdef0123456789abcdef0123456.tar.gz")
+  |    ^^^^^^^^^^^^^^^^^^^^^
+default.nix:7:4: warning[unpinned-fetch]: pin `fetchTarball` with a set containing `url` and `sha256`
+  |
+7 |   (builtins.fetchTarball "https://github.com/o/r/archive/refs/heads/main.tar.gz")
+  |    ^^^^^^^^^^^^^^^^^^^^^
+default.nix:8:4: warning[unpinned-fetch]: pin `fetchTarball` with a set containing `url` and `sha256`
+  |
+8 |   (builtins.fetchTarball "https://github.com/o/r/archive/${rev}.tar.gz")
+  |    ^^^^^^^^^^^^^^^^^^^^^
+
+=== dynamic-arguments
+//- default.nix
+{ args, name, base }: [
+  (builtins.fetchGit args)
+  (builtins.fetchTarball (base // { sha256 = "x"; }))
+  (builtins.fetchTarball { ${name} = "x"; url = "u"; })
+  (builtins.fetchTarball { inherit (base) url sha256; })
+  (builtins.fetchTarball)
+  (map builtins.fetchTarball [ "u" ])
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== fetchgit
+//- default.nix
+[
+  (fetchGit { url = "https://example.org/r.git"; })
+  (builtins.fetchGit { url = "https://example.org/r.git"; ref = "main"; })
+  (builtins.fetchGit "https://example.org/r.git")
+  (fetchGit { url = "https://example.org/r.git"; rev = "0123456789abcdef0123456789abcdef01234567"; })
+  (fetchGit { url = "https://example.org/r.git"; ref = "main"; inherit rev; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[unpinned-fetch]: pin `fetchGit` with `rev`
+  |
+2 |   (fetchGit { url = "https://example.org/r.git"; })
+  |    ^^^^^^^^
+default.nix:3:4: warning[unpinned-fetch]: pin `fetchGit` with `rev`
+  |
+3 |   (builtins.fetchGit { url = "https://example.org/r.git"; ref = "main"; })
+  |    ^^^^^^^^^^^^^^^^^
+default.nix:4:4: warning[unpinned-fetch]: pin `fetchGit` with a set containing `url` and `rev`
+  |
+4 |   (builtins.fetchGit "https://example.org/r.git")
+  |    ^^^^^^^^^^^^^^^^^
+
+=== fetchmercurial
+//- default.nix
+[
+  (builtins.fetchMercurial { url = "https://example.org/hg"; })
+  (fetchMercurial { url = "https://example.org/hg"; name = "x"; })
+  (builtins.fetchMercurial { url = "https://example.org/hg"; rev = "0123456789abcdef0123456789abcdef01234567"; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[unpinned-fetch]: pin `fetchMercurial` with `rev`
+  |
+2 |   (builtins.fetchMercurial { url = "https://example.org/hg"; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^
+default.nix:3:4: warning[unpinned-fetch]: pin `fetchMercurial` with `rev`
+  |
+3 |   (fetchMercurial { url = "https://example.org/hg"; name = "x"; })
+  |    ^^^^^^^^^^^^^^
+
+=== fetchtarball
+//- default.nix
+[
+  (builtins.fetchTarball "https://example.org/source.tar.gz")
+  (fetchTarball { url = "https://example.org/source.tar.gz"; })
+  (fetchTarball { url = "https://example.org/a.tar.gz"; name = "a"; })
+  (builtins.fetchTarball { url = "https://example.org/b.tar.gz"; sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+  (fetchTarball { url = "https://example.org/c.tar.gz"; sha256 = lib.fakeSha256; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[unpinned-fetch]: pin `fetchTarball` with a set containing `url` and `sha256`
+  |
+2 |   (builtins.fetchTarball "https://example.org/source.tar.gz")
+  |    ^^^^^^^^^^^^^^^^^^^^^
+default.nix:3:4: warning[unpinned-fetch]: pin `fetchTarball` with `sha256`
+  |
+3 |   (fetchTarball { url = "https://example.org/source.tar.gz"; })
+  |    ^^^^^^^^^^^^
+default.nix:4:4: warning[unpinned-fetch]: pin `fetchTarball` with `sha256`
+  |
+4 |   (fetchTarball { url = "https://example.org/a.tar.gz"; name = "a"; })
+  |    ^^^^^^^^^^^^
+
+=== fetchtree
+//- default.nix
+[
+  (fetchTree { type = "github"; owner = "o"; repo = "r"; })
+  (builtins.fetchTree "github:o/r")
+  (fetchTree { type = "tarball"; url = "https://example.org/a.tar.gz"; })
+  (fetchTree { type = "github"; owner = "o"; repo = "r"; rev = "0123456789abcdef0123456789abcdef01234567"; })
+  (fetchTree { type = "tarball"; url = "https://example.org/a.tar.gz"; narHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+  (fetchTree { type = "path"; path = ./.; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[unpinned-fetch]: pin `fetchTree` with `rev` or `narHash`
+  |
+2 |   (fetchTree { type = "github"; owner = "o"; repo = "r"; })
+  |    ^^^^^^^^^
+default.nix:3:4: warning[unpinned-fetch]: pin `fetchTree` with a set containing `url` and `rev` or `narHash`
+  |
+3 |   (builtins.fetchTree "github:o/r")
+  |    ^^^^^^^^^^^^^^^^^^
+default.nix:4:4: warning[unpinned-fetch]: pin `fetchTree` with `rev` or `narHash`
+  |
+4 |   (fetchTree { type = "tarball"; url = "https://example.org/a.tar.gz"; })
+  |    ^^^^^^^^^
+
+=== fetchurl
+//- default.nix
+[
+  (builtins.fetchurl "https://example.org/file")
+  (builtins.fetchurl { url = "https://example.org/file"; })
+  (builtins.fetchurl { url = "https://example.org/file"; sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[unpinned-fetch]: pin `fetchurl` with a set containing `url` and `sha256`
+  |
+2 |   (builtins.fetchurl "https://example.org/file")
+  |    ^^^^^^^^^^^^^^^^^
+default.nix:3:4: warning[unpinned-fetch]: pin `fetchurl` with `sha256`
+  |
+3 |   (builtins.fetchurl { url = "https://example.org/file"; })
+  |    ^^^^^^^^^^^^^^^^^
+
+=== nested-and-piped
+//- default.nix
+let
+  a = builtins.fetchurl { url = "https://example.org/a"; };
+in
+builtins.fetchGit { url = (builtins.fetchTarball "https://example.org/r.tar.gz"); }
+//- expected.snap
+-- default.nix
+default.nix:2:7: warning[unpinned-fetch]: pin `fetchurl` with `sha256`
+  |
+2 |   a = builtins.fetchurl { url = "https://example.org/a"; };
+  |       ^^^^^^^^^^^^^^^^^
+default.nix:4:1: warning[unpinned-fetch]: pin `fetchGit` with `rev`
+  |
+4 | builtins.fetchGit { url = (builtins.fetchTarball "https://example.org/r.tar.gz"); }
+  | ^^^^^^^^^^^^^^^^^
+default.nix:4:28: warning[unpinned-fetch]: pin `fetchTarball` with a set containing `url` and `sha256`
+  |
+4 | builtins.fetchGit { url = (builtins.fetchTarball "https://example.org/r.tar.gz"); }
+  |                            ^^^^^^^^^^^^^^^^^^^^^
+
+=== nonascii-comments
+//- default.nix
+{
+  # Größe
+  src = builtins.fetchTarball { # ünï
+    url = "https://example.org/größe.tar.gz"; # 日本語
+    name = "größe";
+  };
+}
+//- expected.snap
+-- default.nix
+default.nix:3:9: warning[unpinned-fetch]: pin `fetchTarball` with `sha256`
+  |
+3 |   src = builtins.fetchTarball { # ünï
+  |         ^^^^^^^^^^^^^^^^^^^^^
+
+=== shadowed
+//- default.nix
+{ fetchurl, fetchTarball, pkgs, lib }:
+let
+  fetchGit = args: args;
+in
+[
+  (fetchurl { url = "https://example.org/a"; })
+  (fetchTarball { url = "https://example.org/b"; })
+  (fetchGit { url = "https://example.org/c.git"; })
+  (pkgs.fetchurl { url = "https://example.org/d"; })
+  (lib.fetchTree { type = "github"; })
+  (with builtins; fetchTarball "https://example.org/e")
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+

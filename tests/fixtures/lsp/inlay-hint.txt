@@ -1,0 +1,76 @@
+=== flake
+//- flake.lock
+{
+  "nodes": {
+    "home-manager": {
+      "inputs": { "nixpkgs": [ "nixpkgs" ] },
+      "locked": {
+        "lastModified": 1699999000,
+        "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "rev": "0123456789abcdef0123456789abcdef01234567",
+        "type": "github"
+      },
+      "original": { "owner": "nix-community", "repo": "home-manager", "type": "github" }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1696284800,
+        "narHash": "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "fedcba9876543210fedcba9876543210fedcba98",
+        "type": "github"
+      },
+      "original": { "owner": "NixOS", "ref": "nixos-unstable", "repo": "nixpkgs", "type": "github" }
+    },
+    "root": {
+      "inputs": {
+        "home-manager": "home-manager",
+        "nixpkgs": "nixpkgs",
+        "pinned": [ "nixpkgs" ],
+        "utils": "utils"
+      }
+    },
+    "utils": {
+      "locked": {
+        "lastModified": 1636284800,
+        "narHash": "sha256-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=",
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "rev": "1111111222222233333334444444555555566666",
+        "type": "github"
+      },
+      "original": { "owner": "numtide", "repo": "flake-utils", "type": "github" }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
+//- flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    utils = {
+      url = "github:numtide/flake-utils";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    unlocked.url = "path:./sub";
+  };
+  inputs.home-manager.url = "github:nix-community/home-manager";
+  inputs.home-manager.inputs.nixpkgs.follows = "nixpkgs";
+  inputs.pinned.follows = "nixpkgs";
+# ^ inlay-hints
+
+  outputs = { self, ... }: { };
+}
+//- lsp.toml
+clock = 1700000000
+//- expected.snap
+-- flake.nix:12:3-12:4 inlay-hints
+3:57 "fedcba9 (43d ago)" (locked revision fedcba9876543210fedcba9876543210fedcba98)
+5:42 "1111111 (2y ago)" (locked revision 1111111222222233333334444444555555566666)
+10:65 "0123456 (today)" (locked revision 0123456789abcdef0123456789abcdef01234567)
+12:37 "follows nixpkgs" (locked revision fedcba9876543210fedcba9876543210fedcba98)
+

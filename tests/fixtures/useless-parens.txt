@@ -1,0 +1,514 @@
+=== after-colon
+//- default.nix
+# nib-test: eval
+(y:(y)) 1
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[useless-parens]: unnecessary parentheses
+  |
+2 | (y:(y)) 1
+  |    ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+(y: y) 1
+
+=== application-as-argument
+//- default.nix
+# nib-test: eval
+let f = x: x; g = x: x; in f (g 1)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== application-in-list
+//- default.nix
+# nib-test: eval
+let f = x: x; in [ (f 1) (f 2) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== attribute-value
+//- default.nix
+# nib-test: eval
+{ a = (1 + 2); }
+//- expected.snap
+-- default.nix
+default.nix:2:7: warning[useless-parens]: unnecessary parentheses
+  |
+2 | { a = (1 + 2); }
+  |       ^^^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ a = 1 + 2; }
+
+=== comment-inside
+//- default.nix
+# nib-test: eval
+( # note
+  1
+)
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[useless-parens]: unnecessary parentheses
+  |
+2 | ( # note
+  | ^^^^^^^^
+3 |   1
+  |   ^
+4 | )
+  | ^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+ # note
+  1
+
+
+=== double
+//- default.nix
+# nib-test: eval
+let x = 1; in ((x))
+//- expected.snap
+-- default.nix
+default.nix:2:15: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let x = 1; in ((x))
+  |               ^^^^^
+  = fix (safe): Remove parentheses
+default.nix:2:16: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let x = 1; in ((x))
+  |                ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = 1; in x
+
+=== doubled-argument
+//- default.nix
+# nib-test: eval
+let f = x: x; g = x: x; in f ((g 1))
+//- expected.snap
+-- default.nix
+default.nix:2:31: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let f = x: x; g = x: x; in f ((g 1))
+  |                               ^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = x: x; g = x: x; in f (g 1)
+
+=== function-application-attr-value
+//- default.nix
+{ a = (f x); }
+//- expected.snap
+-- default.nix
+default.nix:1:7: warning[useless-parens]: unnecessary parentheses
+  |
+1 | { a = (f x); }
+  |       ^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+{ a = f x; }
+
+=== function-position
+//- default.nix
+# nib-test: eval
+let f = x: y: x + y; in [ ((f) 1 2) ((f 1) 2) ]
+//- expected.snap
+-- default.nix
+default.nix:2:28: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let f = x: y: x + y; in [ ((f) 1 2) ((f 1) 2) ]
+  |                            ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = x: y: x + y; in [ (f 1 2) ((f 1) 2) ]
+
+=== has-attr-chain
+//- default.nix
+# nib-test: eval
+({ } ? b) == false
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== if-operands
+//- default.nix
+# nib-test: eval
+if (true) then (1 + 1) else (2)
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[useless-parens]: unnecessary parentheses
+  |
+2 | if (true) then (1 + 1) else (2)
+  |    ^^^^^^
+  = fix (safe): Remove parentheses
+default.nix:2:16: warning[useless-parens]: unnecessary parentheses
+  |
+2 | if (true) then (1 + 1) else (2)
+  |                ^^^^^^^
+  = fix (safe): Remove parentheses
+default.nix:2:29: warning[useless-parens]: unnecessary parentheses
+  |
+2 | if (true) then (1 + 1) else (2)
+  |                             ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+if true then 1 + 1 else 2
+
+=== interpolation
+//- default.nix
+# nib-test: eval
+let x = "a"; in "${(x + "b")}"
+//- expected.snap
+-- default.nix
+default.nix:2:20: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let x = "a"; in "${(x + "b")}"
+  |                    ^^^^^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = "a"; in "${x + "b"}"
+
+=== lambda-argument
+//- default.nix
+# nib-test: eval
+map (a: a) [ 1 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== lambda-body
+//- default.nix
+# nib-test: eval
+(x: (x + 1)) 1
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[useless-parens]: unnecessary parentheses
+  |
+2 | (x: (x + 1)) 1
+  |     ^^^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+(x: x + 1) 1
+
+=== lambda-in-list
+//- default.nix
+# nib-test: eval
+builtins.length [ (x: x) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== let-body
+//- default.nix
+# nib-test: eval
+let a = 1; in (a)
+//- expected.snap
+-- default.nix
+default.nix:2:15: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let a = 1; in (a)
+  |               ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; in a
+
+=== let-in-binding
+//- default.nix
+# nib-test: eval
+{ a = (let b = 1; in b); }
+//- expected.snap
+-- default.nix
+default.nix:2:7: warning[useless-parens]: unnecessary parentheses
+  |
+2 | { a = (let b = 1; in b); }
+  |       ^^^^^^^^^^^^^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ a = let b = 1; in b; }
+
+=== line-comment-after-open
+//- default.nix
+# nib-test: eval
+let f = x: x; in f ( # the argument
+  1
+)
+//- expected.snap
+-- default.nix
+default.nix:2:20: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let f = x: x; in f ( # the argument
+  |                    ^^^^^^^^^^^^^^^^
+3 |   1
+  |   ^
+4 | )
+  | ^
+
+=== list-elements
+//- default.nix
+# nib-test: eval
+[ (1) ("s") ]
+//- expected.snap
+-- default.nix
+default.nix:2:3: warning[useless-parens]: unnecessary parentheses
+  |
+2 | [ (1) ("s") ]
+  |   ^^^
+  = fix (safe): Remove parentheses
+default.nix:2:7: warning[useless-parens]: unnecessary parentheses
+  |
+2 | [ (1) ("s") ]
+  |       ^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+[ 1 "s" ]
+
+=== negated-application
+//- default.nix
+# nib-test: eval
+let f = x: x; in -(f 1)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== negated-number
+//- default.nix
+# nib-test: eval
+-(1)
+//- expected.snap
+-- default.nix
+default.nix:2:2: warning[useless-parens]: unnecessary parentheses
+  |
+2 | -(1)
+  |  ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+-1
+
+=== no-space-application
+//- default.nix
+# nib-test: eval
+let f = y: y; x = 1; in f(x)
+//- expected.snap
+-- default.nix
+default.nix:2:26: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let f = y: y; x = 1; in f(x)
+  |                          ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = y: y; x = 1; in f x
+
+=== no-space-minus
+//- default.nix
+# nib-test: eval
+let a- = x: x; b = 1; in a-(b)
+//- expected.snap
+-- default.nix
+default.nix:2:28: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let a- = x: x; b = 1; in a-(b)
+  |                            ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a- = x: x; b = 1; in a- b
+
+=== non-associative
+//- default.nix
+# nib-test: eval
+(1 == 1) == true
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== not-operand
+//- default.nix
+# nib-test: eval
+let x = true; y = false; in [ (!(x)) (!(x && y)) ]
+//- expected.snap
+-- default.nix
+default.nix:2:33: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let x = true; y = false; in [ (!(x)) (!(x && y)) ]
+  |                                 ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = true; y = false; in [ (!x) (!(x && y)) ]
+
+=== number
+//- default.nix
+# nib-test: eval
+(1)
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[useless-parens]: unnecessary parentheses
+  |
+2 | (1)
+  | ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+1
+
+=== number-subject
+//- default.nix
+# nib-test: eval
+(1).a or 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== operand-atoms
+//- default.nix
+# nib-test: eval
+let a = 3; in 1 + (2) * (a)
+//- expected.snap
+-- default.nix
+default.nix:2:19: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let a = 3; in 1 + (2) * (a)
+  |                   ^^^
+  = fix (safe): Remove parentheses
+default.nix:2:25: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let a = 3; in 1 + (2) * (a)
+  |                         ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 3; in 1 + 2 * a
+
+=== operator-precedence
+//- default.nix
+# nib-test: eval
+(1 + 2) * 3
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== path-subject
+//- default.nix
+# nib-test: eval
+(./p).a or 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== right-associative
+//- default.nix
+# nib-test: eval
+([ 1 ] ++ [ 2 ]) ++ [ 3 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== select-or-argument
+//- default.nix
+# nib-test: eval
+let f = x: x; s = { }; in f (s.y or 1)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== select-subject
+//- default.nix
+# nib-test: eval
+let a = { b = { c = 1; }; }; in [ (a.b).c ]
+//- expected.snap
+-- default.nix
+default.nix:2:35: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let a = { b = { c = 1; }; }; in [ (a.b).c ]
+  |                                   ^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = { b = { c = 1; }; }; in [ a.b.c ]
+
+=== select-subject-with-default
+//- default.nix
+# nib-test: eval
+let a = { b = { }; }; in (a.b).c or 5
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== string-argument
+//- default.nix
+# nib-test: eval
+let f = x: x; in f ("s")
+//- expected.snap
+-- default.nix
+default.nix:2:20: warning[useless-parens]: unnecessary parentheses
+  |
+2 | let f = x: x; in f ("s")
+  |                    ^^^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = x: x; in f "s"
+
+=== with-assert
+//- default.nix
+# nib-test: eval
+with ({ a = 1; }); assert (a == 1); (a)
+//- expected.snap
+-- default.nix
+default.nix:2:6: warning[useless-parens]: unnecessary parentheses
+  |
+2 | with ({ a = 1; }); assert (a == 1); (a)
+  |      ^^^^^^^^^^^^
+  = fix (safe): Remove parentheses
+default.nix:2:27: warning[useless-parens]: unnecessary parentheses
+  |
+2 | with ({ a = 1; }); assert (a == 1); (a)
+  |                           ^^^^^^^^
+  = fix (safe): Remove parentheses
+default.nix:2:37: warning[useless-parens]: unnecessary parentheses
+  |
+2 | with ({ a = 1; }); assert (a == 1); (a)
+  |                                     ^^^
+  = fix (safe): Remove parentheses
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+with { a = 1; }; assert a == 1; a
+

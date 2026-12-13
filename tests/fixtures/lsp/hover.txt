@@ -1,0 +1,1426 @@
+=== builtins-plain-text
+//- lsp.toml
+builtins = "lix-2.95"
+markdown = false
+//- main.nix
+builtins.attrNames
+#        ^ hover
+//- expected.snap
+-- main.nix:1:10-1:11 hover
+range 1:1-1:19 (plaintext)
+  | builtins.attrNames set
+  |
+  | builtin function, 1 argument: set
+  |
+  | type: { ... } -> [String]
+  |
+  | Return the names of the attributes in the set *set* in an
+  | alphabetically sorted list. For instance, `builtins.attrNames { y
+  | = 1; x = "foo"; }` evaluates to `[ "x" "y" ]`.
+
+=== builtins-recorded
+//- lsp.toml
+builtins = "cppnix-2.36"
+//- main.nix
+[ (builtins.foldl' __add 0 [ ]) (map import) builtins.getFlake ]
+#           ^ hover
+#                  ^ hover
+#                                ^ hover
+#                                    ^ hover
+#                                                     ^ hover
+//- expected.snap
+-- main.nix:1:13-1:14 hover
+range 1:4-1:19 (markdown)
+  | ```nix
+  | builtins.foldl' op nul list
+  | ```
+  |
+  | builtin function, 3 arguments: op nul list
+  |
+  | type: `(a -> b -> a) -> a -> [b] -> a`
+  |
+  | Reduce a list by applying a binary operator, from left to right,
+  | e.g.
+  | ```nix
+  | foldl' op nul [ x0 x1 x2 ]
+  |   =
+  |     let
+  |       strictly = f: a: builtins.seq a (f a);
+  |       y0 = op nul x0;
+  |       y1 = strictly op y0 x1;
+  |       y2 = strictly op y1 x2;
+  |     in
+  |       y2
+  |
+  |   # and, ignoring strictness/laziness
+  |   ==
+  |     op (op (op nul x0) x1) x2
+  | ```
+  |
+  | For example, `foldl' (acc: elem: acc + elem) 0 [1 2 3]` evaluates
+  | to `6` and `foldl' (acc: elem: { "${elem}" = elem; } // acc) {}
+  | ["a" "b"]` evaluates to `{ a = "a"; b = "b"; }`.
+  |
+  | The first argument of `op` is the accumulator whereas the second
+  | argument is the current element being processed.
+  |
+  | The return value of each application of `op` is evaluated immediately,
+  | even for intermediate values.
+  | This way, `foldl'` can operate in constant stack space, allowing it to operate on large lists,
+  | regardless of [max-call-depth](@docroot@/command-ref/conf-file.md#conf-max-call-depth).
+  |
+  | Conventionally, a fold function without the `'` ("prime") preserves laziness,
+  | but lacks these benefits.
+  | See also [Nixpkgs `lib.foldl`](https://nixos.org/manual/nixpkgs/unstable/#function-library-lib.lists.foldl).
+  |
+  | Has linear time complexity in the size of the list.
+
+-- main.nix:1:20-1:21 hover
+range 1:20-1:25 (markdown)
+  | ```nix
+  | __add e1 e2
+  | ```
+  |
+  | builtin function, 2 arguments: e1 e2
+  |
+  | type: `Number -> Number -> Number`
+  |
+  | Return the sum of the numbers *e1* and *e2*.
+
+-- main.nix:1:34-1:35 hover
+range 1:34-1:37 (markdown)
+  | ```nix
+  | map f list
+  | ```
+  |
+  | builtin function, 2 arguments: f list
+  |
+  | type: `(a -> b) -> [a] -> [b]`
+  |
+  | Apply the function *f* to each element in the list *list*. For
+  | example,
+  |
+  | ```nix
+  | map (x: "foo" + x) [ "bar" "bla" "abc" ]
+  | ```
+  |
+  | evaluates to `[ "foobar" "foobla" "fooabc" ]`.
+  |
+  | Has `O(n)` time complexity, where `n` is the size of the *list*.
+  | Note that no calls to *f* are performed by the builtin, but *f* itself is evaluated and its type is checked eagerly.
+  | The function *f* is called on demand when a resulting list element is evaluated.
+
+-- main.nix:1:38-1:39 hover
+range 1:38-1:44 (markdown)
+  | ```nix
+  | import path
+  | ```
+  |
+  | builtin function, 1 argument: path
+  |
+  | type: `Path | String -> Any`
+  |
+  | Load, parse, and return the Nix expression in the file *path*.
+  |
+  | > **Note**
+  | >
+  | > Unlike some languages, `import` is a regular function in Nix.
+  |
+  | The *path* argument must meet the same criteria as an [interpolated expression](@docroot@/language/string-interpolation.md#interpolated-expression).
+  |
+  | If *path* is a directory, the file `default.nix` in that directory is used if it exists.
+  |
+  | > **Example**
+  | >
+  | > ```console
+  | > $ echo 123 > default.nix
+  | > ```
+  | >
+  | > Import `default.nix` from the current directory.
+  | >
+  | > ```nix
+  | > import ./.
+  | > ```
+  | >
+  | >     123
+  |
+  | Evaluation aborts if the file doesn’t exist or contains an invalid Nix expression.
+  |
+  | A Nix expression loaded by `import` must not contain any *free variables*, that is, identifiers that are not defined in the Nix expression itself and are not built-in.
+  | Therefore, it cannot refer to variables that are in scope at the call site.
+  |
+  | > **Example**
+  | >
+  | > If you have a calling expression
+  | >
+  | > ```nix
+  | > rec {
+  | >   x = 123;
+  | >   y = import ./foo.nix;
+  | > }
+  | > ```
+  | >
+  | >  then the following `foo.nix` throws an error:
+  | >
+  | >  ```nix
+  | >  # foo.nix
+  | >  x + 456
+  | >  ```
+  | >
+  | >  since `x` is not in scope in `foo.nix`.
+  | > If you want `x` to be available in `foo.nix`, pass it as a function argument:
+  | >
+  | >  ```nix
+  | >  rec {
+  | >    x = 123;
+  | >    y = import ./foo.nix x;
+  | >  }
+  | >  ```
+  | >
+  | >  and
+  | >
+  | >  ```nix
+  | >  # foo.nix
+  | >  x: x + 456
+  | >  ```
+  | >
+  | >  The function argument doesn’t have to be called `x` in `foo.nix`; any name would work.
+
+-- main.nix:1:55-1:56 hover
+range 1:46-1:63 (markdown)
+  | ```nix
+  | builtins.getFlake args
+  | ```
+  |
+  | builtin function, 1 argument: args; needs experimental feature `flakes`
+  |
+  | type: `String -> { ... }`
+  |
+  | Requires `flakes`.
+  |
+  | Fetch a flake from a flake reference or a path, and return its output attributes and some metadata. For example:
+  |
+  | ```nix
+  | (builtins.getFlake "nix/55bc52401966fbffa525c574c14f67b00bc4fb3a").packages.x86_64-linux.nix
+  | ```
+  |
+  | Unless impure evaluation is allowed (`--impure`), the flake reference
+  | must be "locked", e.g. contain a Git revision or content hash. An
+  | example of an unlocked usage is:
+  |
+  | ```nix
+  | (builtins.getFlake "github:edolstra/dwarffs").rev
+  | ```
+
+=== builtins-static
+//- main.nix
+[ builtins.toJSON map ]
+#          ^ hover
+#                 ^ hover
+//- expected.snap
+-- main.nix:1:12-1:13 hover
+range 1:3-1:18 (markdown)
+  | ```nix
+  | builtins.toJSON
+  | ```
+  |
+  | builtin
+  |
+  | type: `Any -> String`
+
+-- main.nix:1:19-1:20 hover
+range 1:19-1:22 (markdown)
+  | ```nix
+  | map
+  | ```
+  |
+  | builtin
+  |
+  | type: `(a -> b) -> [a] -> [b]`
+
+=== cross-file
+//- function.nix
+{
+  /** Whether to do it. */
+  flag ? false,
+}:
+{ inherit flag; }
+//- lib.nix
+{
+  strings = {
+    /** Joins two strings. */
+    concat = a: b: a + b;
+  };
+  version = "1.0";
+}
+//- main.nix
+let
+  lib = import ./lib.nix;
+in
+{
+  a = lib.strings.concat;
+#                 ^ hover
+  b = lib.version;
+#         ^ hover
+  c = with lib; version;
+#                 ^ hover
+  d = import ./function.nix { flag = true; };
+#                             ^ hover
+}
+//- expected.snap
+-- main.nix:5:19-5:20 hover
+range 5:19-5:25 (markdown)
+  | attribute `concat`
+  |
+  | ```nix
+  | concat = a: b: a + b;
+  | ```
+  |
+  | type: `Any -> Any -> Any`
+  |
+  | in `lib.nix`
+  |
+  | Joins two strings.
+
+-- main.nix:7:11-7:12 hover
+range 7:11-7:18 (markdown)
+  | attribute `version`
+  |
+  | ```nix
+  | version = "1.0";
+  | ```
+  |
+  | type: `String`
+  |
+  | in `lib.nix`
+
+-- main.nix:9:19-9:20 hover
+range 9:17-9:24 (markdown)
+  | attribute `version`
+  |
+  | ```nix
+  | version = "1.0";
+  | ```
+  |
+  | type: `String`
+  |
+  | in `lib.nix`
+  |
+  | from `with lib;`
+
+-- main.nix:11:31-11:32 hover
+range 11:31-11:35 (markdown)
+  | formal `flag`, default `false`
+  |
+  | ```nix
+  | flag ? false
+  | ```
+  |
+  | in `function.nix`
+  |
+  | Whether to do it.
+
+=== definition-site
+//- main.nix
+let
+  answer = { value = 42; text = "forty-two"; };
+# ^ hover
+in
+rec { self = answer; other = self; }
+#     ^ hover
+#                            ^ hover
+//- expected.snap
+-- main.nix:2:3-2:4 hover
+range 2:3-2:9 (markdown)
+  | let binding `answer`
+  |
+  | ```nix
+  | answer = { value = 42; text = "forty-two"; };
+  | ```
+  |
+  | type: `{ text :: String; value :: Int; }`
+
+-- main.nix:5:7-5:8 hover
+range 5:7-5:11 (markdown)
+  | rec attribute `self`
+  |
+  | ```nix
+  | self = answer;
+  | ```
+  |
+  | type: `{ text :: String; value :: Int; }`
+
+-- main.nix:5:30-5:31 hover
+range 5:30-5:34 (markdown)
+  | rec attribute `self`
+  |
+  | ```nix
+  | self = answer;
+  | ```
+  |
+  | type: `{ text :: String; value :: Int; }`
+
+=== evaluated
+//- configuration.nix
+{ config, pkgs, ... }:
+{
+  services.web.enable = true;
+# ^ hover
+#          ^ hover
+#              ^ hover
+  services.web.port = if config.services.web.enable then 8080 else 80;
+#              ^ hover
+#                                            ^ hover
+  environment.packages = [ pkgs.hello pkgs.openssl_1_1 pkgs.helloAlias ];
+#                               ^ hover
+#                                          ^ hover
+#                                                           ^ hover
+}
+//- eval.toml
+modules = ["configuration.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+description = "Whether to serve."
+default = "false"
+declared = "modules/web.nix:3"
+value = "true"
+definitions = [{ file = "configuration.nix", value = "true" }]
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+description = "The port."
+default = "80"
+example = "8080"
+declared = "modules/web.nix:4"
+
+[[packages]]
+name = "hello"
+version = "2.12"
+description = "Says hello."
+position = "pkgs/hello.nix:4"
+
+[[packages]]
+name = "openssl_1_1"
+version = "1.1.1w"
+description = "A TLS library."
+insecure = true
+
+[[packages]]
+name = "helloAlias"
+alias = true
+throws = "helloAlias has been renamed to hello"
+//- expected.snap
+-- configuration.nix:3:3-3:4 hover
+range 3:3-3:11 (markdown)
+  | attribute `services`
+  |
+  | type: `{ web :: { enable :: Bool; port :: Int; ... }; ... }`
+
+-- configuration.nix:3:12-3:13 hover
+range 3:12-3:15 (markdown)
+  | attribute `web`
+  |
+  | type: `{ enable :: Bool; port :: Int; ... }`
+
+-- configuration.nix:3:16-3:17 hover
+range 3:16-3:22 (markdown)
+  | attribute `enable`
+  |
+  | type: `Bool`
+  |
+  | option `services.web.enable`
+  |
+  | option type: boolean
+  |
+  | Whether to serve.
+  |
+  | default: `false`
+  |
+  | declared in `$CASE/modules/web.nix:3`
+  |
+  | value: `true`
+  |
+  | defined in:
+  | - `$CASE/configuration.nix`: `true`
+
+-- configuration.nix:7:16-7:17 hover
+range 7:16-7:20 (markdown)
+  | attribute `port`
+  |
+  | type: `Int`
+  |
+  | option `services.web.port`
+  |
+  | option type: 16 bit unsigned integer
+  |
+  | The port.
+  |
+  | default: `80`
+  |
+  | example: `8080`
+  |
+  | declared in `$CASE/modules/web.nix:4`
+  |
+  | *being evaluated*
+
+-- configuration.nix:7:46-7:47 hover
+range 7:46-7:52 (markdown)
+  | attribute `enable`
+  |
+  | type: `Bool`
+  |
+  | option `services.web.enable`
+  |
+  | option type: boolean
+  |
+  | Whether to serve.
+  |
+  | default: `false`
+  |
+  | declared in `$CASE/modules/web.nix:3`
+  |
+  | value: `true`
+  |
+  | defined in:
+  | - `$CASE/configuration.nix`: `true`
+
+-- configuration.nix:10:33-10:34 hover
+range 10:33-10:38 (markdown)
+  | attribute `hello`
+  |
+  | type: `{ ... }`
+  |
+  | package `hello-2.12`
+  |
+  | Says hello.
+
+-- configuration.nix:10:44-10:45 hover
+range 10:44-10:55 (markdown)
+  | attribute `openssl_1_1`
+  |
+  | type: `{ ... }`
+  |
+  | package `openssl_1_1-1.1.1w`
+  |
+  | **insecure**
+  |
+  | A TLS library.
+
+-- configuration.nix:10:61-10:62 hover
+range 10:61-10:71 (markdown)
+  | attribute `helloAlias`
+  |
+  | type: `{ ... }`
+  |
+  | **alias**
+  |
+  | evaluation failed: helloAlias has been renamed to hello
+
+=== extensible
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs =
+    { self, nixpkgs, ... }@inputs:
+    let
+      direct = nixpkgs.lib.extend (self: super: { nvim = { a = 1; }; });
+      lib = import ./lib/stdlib-extended.nix { inherit inputs self; };
+    in
+    {
+      plain = [ nixpkgs.lib.nixosSystem nixpkgs.lib.trivial.id ];
+#                           ^ hover
+#                                                           ^ hover
+      extended = [ direct.nvim direct.mkOption ];
+#                         ^ hover
+#                                     ^ hover
+      imported = [ lib.mkOption lib.nvim.option ];
+#                      ^ hover
+#                                        ^ hover
+    };
+}
+//- lib/nvim.nix
+{ lib, ... }:
+{
+  option = lib.mkOption { default = 1; };
+}
+//- lib/stdlib-extended.nix
+{ inputs, ... }@args:
+inputs.nixpkgs.lib.extend (
+  self: super: {
+    nvim = import ./nvim.nix { lib = self; };
+  }
+)
+//- lsp.toml
+inputs = { nixpkgs = "store/nixpkgs" }
+//- store/nixpkgs/flake.nix
+# The shape of nixpkgs' flake.nix: its `lib` extends the library twice.
+{
+  outputs =
+    { self }:
+    let
+      libVersionInfoOverlay = import ./lib/flake-version-info.nix self;
+      lib = (import ./lib).extend libVersionInfoOverlay;
+    in
+    {
+      lib = lib.extend (
+        final: prev: {
+          /**
+            Creates a NixOS system configuration.
+          */
+          nixosSystem = args: { inherit args; lib = final; };
+        }
+      );
+    };
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix.
+let
+  makeExtensible' =
+    rattrs:
+    let
+      self = rattrs self // {
+        /**
+          Patches the library.
+        */
+        extend = f: lib.makeExtensible (lib.extends f rattrs);
+      };
+    in
+    self;
+
+  lib = makeExtensible' (
+    self:
+    let
+      callLibs = file: import file { lib = self; };
+    in
+    {
+      trivial = callLibs ./trivial.nix;
+      fixedPoints = callLibs ./fixed-points.nix;
+      options = callLibs ./options.nix;
+
+      inherit (self.trivial) id const version;
+      inherit (self.fixedPoints)
+        fix
+        fix'
+        extends
+        makeExtensible
+        makeExtensibleWithCustomName
+        ;
+      inherit (self.options) mkOption;
+    }
+  );
+in
+lib
+//- store/nixpkgs/lib/fixed-points.nix
+{ lib, ... }:
+rec {
+  /**
+    The fixed point of `f`.
+
+    # Type
+
+    ```
+    fix :: (a -> a) -> a
+    ```
+  */
+  fix =
+    f:
+    let
+      x = f x;
+    in
+    x;
+
+  /**
+    A fixed point that records `f`.
+
+    # Type
+
+    ```
+    fix' :: (a -> a) -> a
+    ```
+  */
+  fix' =
+    f:
+    let
+      x = f x // {
+        __unfix__ = f;
+      };
+    in
+    x;
+
+  /**
+    Applies an overlay to a fixed-point function.
+
+    # Type
+
+    ```
+    extends :: (AttrSet -> AttrSet -> AttrSet) -> (AttrSet -> AttrSet) -> (AttrSet -> AttrSet)
+    ```
+  */
+  extends =
+    overlay: f:
+    (
+      final:
+      let
+        prev = f final;
+      in
+      prev // overlay final prev
+    );
+
+  /**
+    An extensible set.
+  */
+  makeExtensible = makeExtensibleWithCustomName "extend";
+
+  /**
+    An extensible set with a custom extender name.
+  */
+  makeExtensibleWithCustomName =
+    extenderName: rattrs:
+    fix' (
+      self:
+      (rattrs self)
+      // {
+        ${extenderName} = f: makeExtensibleWithCustomName extenderName (extends f rattrs);
+      }
+    );
+}
+//- store/nixpkgs/lib/flake-version-info.nix
+self: finalLib: prevLib:
+{
+  trivial = prevLib.trivial // {
+    versionSuffix = ".${self.shortRev or "dirty"}";
+  };
+}
+//- store/nixpkgs/lib/options.nix
+{ lib }:
+{
+  /**
+    Creates an option.
+  */
+  mkOption =
+    {
+      default ? null,
+      description ? null,
+      type ? null,
+    }@attrs:
+    attrs // { _type = "option"; };
+}
+//- store/nixpkgs/lib/trivial.nix
+{ lib }:
+{
+  /**
+    The identity function.
+
+    # Type
+
+    ```
+    id :: a -> a
+    ```
+  */
+  id = x: x;
+
+  /**
+    The constant function.
+  */
+  const = x: y: x;
+
+  version = "26.05" + lib.trivial.versionSuffix;
+  versionSuffix = "pre";
+}
+//- expected.snap
+-- flake.nix:10:29-10:30 hover
+range 10:29-10:40 (markdown)
+  | attribute `nixosSystem`
+  |
+  | ```nix
+  | nixosSystem = args: { inherit args; lib = final; };
+  | ```
+  |
+  | type: `Any -> { args :: Any; lib :: { __unfix__ :: Any; const :: Function; extend :: Function; extends :: Function; fix :: Function; fix' :: Function; fixedPoints :: { … }; id :: Function; makeExtensible :: Function; makeExtensibleWithCustomName :: Function; mkOption :: Function; nixosSystem :: Function; …; }; }`
+  |
+  | in `store/nixpkgs/flake.nix`
+  |
+  | Creates a NixOS system configuration.
+
+-- flake.nix:10:61-10:62 hover
+range 10:61-10:63 (markdown)
+  | attribute `id`
+  |
+  | ```nix
+  | id = x: x;
+  | ```
+  |
+  | type: `a -> a`
+  |
+  | in `store/nixpkgs/lib/trivial.nix`
+  |
+  | The identity function.
+  |
+  | # Type
+  |
+  | ```
+  | id :: a -> a
+  | ```
+
+-- flake.nix:13:27-13:28 hover
+range 13:27-13:31 (markdown)
+  | attribute `nvim`
+  |
+  | ```nix
+  | nvim = { a = 1; };
+  | ```
+  |
+  | type: `{ a :: Int; }`
+
+-- flake.nix:13:39-13:40 hover
+range 13:39-13:47 (markdown)
+  | attribute `mkOption`
+  |
+  | ```nix
+  | inherit (self.options) mkOption;
+  | ```
+  |
+  | type: `{ default? :: Any; description? :: Any; type? :: Any; } -> { _type :: String; default? :: Any; description? :: Any; type? :: Any; }`
+  |
+  | in `store/nixpkgs/lib/default.nix`
+  |
+  | Creates an option.
+
+-- flake.nix:16:24-16:25 hover
+range 16:24-16:32 (markdown)
+  | attribute `mkOption`
+  |
+  | ```nix
+  | inherit (self.options) mkOption;
+  | ```
+  |
+  | type: `{ default? :: Any; description? :: Any; type? :: Any; } -> { _type :: String; default? :: Any; description? :: Any; type? :: Any; }`
+  |
+  | in `store/nixpkgs/lib/default.nix`
+  |
+  | Creates an option.
+
+-- flake.nix:16:42-16:43 hover
+range 16:42-16:48 (markdown)
+  | attribute `option`
+  |
+  | ```nix
+  | option = lib.mkOption { default = 1; };
+  | ```
+  |
+  | type: `{ _type :: String; default :: Int; }`
+  |
+  | in `lib/nvim.nix`
+
+=== formals
+//- main.nix
+args @ {
+  /** The package name. */
+  name,
+  version ? "1.0",
+  ...
+}:
+x: [ name version args x ]
+#    ^ hover
+#         ^ hover
+#                 ^ hover
+#                      ^ hover
+//- expected.snap
+-- main.nix:7:6-7:7 hover
+range 7:6-7:10 (markdown)
+  | formal `name`
+  |
+  | ```nix
+  | name
+  | ```
+  |
+  | The package name.
+
+-- main.nix:7:11-7:12 hover
+range 7:11-7:18 (markdown)
+  | formal `version`, default `"1.0"`
+  |
+  | ```nix
+  | version ? "1.0"
+  | ```
+
+-- main.nix:7:19-7:20 hover
+range 7:19-7:23 (markdown)
+  | `@` alias `args`
+  |
+  | ```nix
+  | args @ {
+  |   /** The package name. */
+  |   name,
+  |   version ? "1.0",
+  |   ...
+  | }:
+  | ```
+  |
+  | type: `{ name :: Any; version? :: Any; ... }`
+
+-- main.nix:7:24-7:25 hover
+range 7:24-7:25 (markdown)
+  | parameter `x`
+  |
+  | ```nix
+  | x:
+  | ```
+
+=== inherit
+//- main.nix
+let
+  source = { a = 1; };
+  inherit (source) a;
+in
+{ inherit a; }
+#         ^ hover
+//- expected.snap
+-- main.nix:5:11-5:12 hover
+range 5:11-5:12 (markdown)
+  | inherited let binding `a`
+  |
+  | ```nix
+  | inherit (source) a;
+  | ```
+  |
+  | type: `Int`
+
+=== let-doc-comment
+//- main.nix
+let
+  /**
+    Adds one to `x`.
+
+    # Example
+
+    ```nix
+    inc 1
+    ```
+  */
+  inc = x: x + 1;
+in
+(inc 2)
+#^ hover
+//- expected.snap
+-- main.nix:13:2-13:3 hover
+range 13:2-13:5 (markdown)
+  | let binding `inc`
+  |
+  | ```nix
+  | inc = x: x + 1;
+  | ```
+  |
+  | type: `Any -> Number`
+  |
+  | Adds one to `x`.
+  |
+  | # Example
+  |
+  | ```nix
+  | inc 1
+  | ```
+
+=== lib-formal
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { nixpkgs, ... }: { };
+}
+//- lsp.toml
+inputs = { nixpkgs = "store/nixpkgs" }
+//- module.nix
+{ config, lib, ... }:
+{
+  library = [ lib.id lib.modules.mkIf lib.nvim.option ];
+#                 ^ hover
+#                                ^ hover
+#                                          ^ hover
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix, without its fixed point.
+let
+  lib = {
+    modules = import ./modules.nix { inherit lib; };
+    inherit (lib.modules) mkIf;
+    /**
+      The identity function.
+    */
+    id = x: x;
+  };
+in
+lib
+//- store/nixpkgs/lib/modules.nix
+{ lib }:
+{
+  /**
+    Makes a definition conditional.
+  */
+  mkIf = condition: content: {
+    _type = "if";
+    inherit condition content;
+  };
+}
+//- expected.snap
+-- module.nix:3:19-3:20 hover
+range 3:19-3:21 (markdown)
+  | attribute `id`
+  |
+  | ```nix
+  | id = x: x;
+  | ```
+  |
+  | type: `Any -> Any`
+  |
+  | in `store/nixpkgs/lib/default.nix`
+  |
+  | The identity function.
+
+-- module.nix:3:34-3:35 hover
+range 3:34-3:38 (markdown)
+  | attribute `mkIf`
+  |
+  | ```nix
+  | mkIf = condition: content: {
+  |   _type = "if";
+  |   inherit condition content;
+  | };
+  | ```
+  |
+  | type: `Any -> Any -> { _type :: String; condition :: Any; content :: Any; }`
+  |
+  | in `store/nixpkgs/lib/modules.nix`
+  |
+  | Makes a definition conditional.
+
+-- module.nix:3:44-3:45 hover
+range 3:43-3:47 (markdown)
+  | attribute `nvim`
+  |
+  | type: `{ option :: Any; ... }`
+
+=== library
+//- lib/default.nix
+let
+  lib = self: let callLibs = file: import file { lib = self; }; in {
+    lists = callLibs ./lists.nix;
+    inherit (self.lists) singleton;
+  };
+  fix = f: let x = f x; in x;
+in
+fix lib
+//- lib/lists.nix
+{ lib }:
+{
+  /**
+    Create a list with one element.
+
+    # Type
+
+    ```
+    singleton :: a -> [a]
+    ```
+  */
+  singleton = x: [ x ];
+  /** The number of elements. */
+  count = list: builtins.length list;
+}
+//- main.nix
+let
+  lib = import ./lib;
+in
+lib.singleton (lib.lists.count [ ])
+#   ^ hover
+#                        ^ hover
+//- expected.snap
+-- main.nix:4:5-4:6 hover
+range 4:5-4:14 (markdown)
+  | attribute `singleton`
+  |
+  | ```nix
+  | inherit (self.lists) singleton;
+  | ```
+  |
+  | type: `a -> [a]`
+  |
+  | in `lib/default.nix`
+  |
+  | Create a list with one element.
+  |
+  | # Type
+  |
+  | ```
+  | singleton :: a -> [a]
+  | ```
+
+-- main.nix:4:26-4:27 hover
+range 4:26-4:31 (markdown)
+  | attribute `count`
+  |
+  | ```nix
+  | count = list: builtins.length list;
+  | ```
+  |
+  | type: `Any -> Int`
+  |
+  | in `lib/lists.nix`
+  |
+  | The number of elements.
+
+=== long-source
+//- main.nix
+let
+  long = {
+    a = 1;
+    b = 2;
+    c = 3;
+    d = 4;
+    e = 5;
+    f = 6;
+  };
+  flag = 1 == 2;
+in
+[ long.c long flag ]
+#      ^ hover
+#        ^ hover
+#             ^ hover
+//- expected.snap
+-- main.nix:12:8-12:9 hover
+range 12:8-12:9 (markdown)
+  | attribute `c`
+  |
+  | ```nix
+  | c = 3;
+  | ```
+  |
+  | type: `Int`
+
+-- main.nix:12:10-12:11 hover
+range 12:10-12:14 (markdown)
+  | let binding `long`
+  |
+  | ```nix
+  | long = {
+  |   a = 1;
+  |   b = 2;
+  |   c = 3;
+  |   d = 4;
+  |   e = 5;
+  | …
+  | ```
+  |
+  | type: `{ a :: Int; b :: Int; c :: Int; d :: Int; e :: Int; f :: Int; }`
+
+-- main.nix:12:15-12:16 hover
+range 12:15-12:19 (markdown)
+  | let binding `flag`
+  |
+  | ```nix
+  | flag = 1 == 2;
+  | ```
+  |
+  | type: `Bool`
+
+=== no-hover
+//- main.nix
+# a comment
+let x = "a string"; y = 10; in if x == "" then y else  x
+#          ^ hover
+#                        ^ hover
+#                              ^ hover
+#                                                ^ hover
+#                                                     ^ hover
+//- expected.snap
+-- main.nix:2:12-2:13 hover
+no hover
+
+-- main.nix:2:26-2:27 hover
+no hover
+
+-- main.nix:2:32-2:33 hover
+no hover
+
+-- main.nix:2:50-2:51 hover
+no hover
+
+-- main.nix:2:55-2:56 hover
+no hover
+
+=== non-ascii
+//- main.nix
+let s = "größe 🎉"; cafe = 1; in [ "ä🎉" cafe s ]
+#                                      ^ hover
+//- expected.snap
+-- main.nix:1:40-1:41 hover
+range 1:40-1:44 (markdown)
+  | let binding `cafe`
+  |
+  | ```nix
+  | cafe = 1;
+  | ```
+  |
+  | type: `Int`
+
+=== paths
+//- main.nix
+[ ./main.nix ./sub ./sub/../missing.nix ./a/${"b"}/c ]
+# ^ hover
+#            ^ hover
+#                  ^ hover
+#                                                  ^ hover
+//- sub/keep.nix
+1
+//- expected.snap
+-- main.nix:1:3-1:4 hover
+range 1:3-1:13 (markdown)
+  | `$CASE/main.nix`
+  |
+  | an existing file
+
+-- main.nix:1:14-1:15 hover
+range 1:14-1:19 (markdown)
+  | `$CASE/sub`
+  |
+  | an existing directory
+
+-- main.nix:1:20-1:21 hover
+range 1:20-1:40 (markdown)
+  | `$CASE/missing.nix`
+  |
+  | does not exist
+
+-- main.nix:1:52-1:53 hover
+no hover
+
+=== plain-comments
+//- main.nix
+let
+  # Not documentation: only `/** */` counts.
+  plain = 1;
+  /** Hidden by the comment below. */
+  # A remark.
+  hidden = "two";
+  /* Block comments do not count either. */
+  block = [ 1 2 ];
+in
+[ plain hidden block ]
+# ^ hover
+#       ^ hover
+#              ^ hover
+//- expected.snap
+-- main.nix:10:3-10:4 hover
+range 10:3-10:8 (markdown)
+  | let binding `plain`
+  |
+  | ```nix
+  | plain = 1;
+  | ```
+  |
+  | type: `Int`
+
+-- main.nix:10:9-10:10 hover
+range 10:9-10:15 (markdown)
+  | let binding `hidden`
+  |
+  | ```nix
+  | hidden = "two";
+  | ```
+  |
+  | type: `String`
+
+-- main.nix:10:16-10:17 hover
+range 10:16-10:21 (markdown)
+  | let binding `block`
+  |
+  | ```nix
+  | block = [ 1 2 ];
+  | ```
+  |
+  | type: `[Int]`
+
+=== types
+//- keys.nix
+{
+  plain = 1;
+# ^ hover
+  dotted.inner = "x";
+#        ^ hover
+  nested = { deep = [ true ]; };
+#            ^ hover
+}
+//- main.nix
+let
+  mk = { name, version ? "1.0" }: { inherit name version; };
+#  ^ hover
+  pkg = mk { name = "x"; };
+# ^ hover
+  check = cfg: cfg.enable && cfg.port > 0;
+#              ^ hover
+  mapped = map (x: x * 2) [ 1 2 ];
+# ^ hover
+#          ^ hover
+in
+pkg.version
+#   ^ hover
+//- expected.snap
+-- keys.nix:2:3-2:4 hover
+range 2:3-2:8 (markdown)
+  | attribute `plain`
+  |
+  | ```nix
+  | plain = 1;
+  | ```
+  |
+  | type: `Int`
+
+-- keys.nix:4:10-4:11 hover
+range 4:10-4:15 (markdown)
+  | attribute `inner`
+  |
+  | ```nix
+  | dotted.inner = "x";
+  | ```
+  |
+  | type: `String`
+
+-- keys.nix:6:14-6:15 hover
+range 6:14-6:18 (markdown)
+  | attribute `deep`
+  |
+  | ```nix
+  | deep = [ true ];
+  | ```
+  |
+  | type: `[Bool]`
+
+-- main.nix:2:4-2:5 hover
+range 2:3-2:5 (markdown)
+  | let binding `mk`
+  |
+  | ```nix
+  | mk = { name, version ? "1.0" }: { inherit name version; };
+  | ```
+  |
+  | type: `{ name :: Any; version? :: Any; } -> { name :: Any; version :: Any; }`
+
+-- main.nix:4:3-4:4 hover
+range 4:3-4:6 (markdown)
+  | let binding `pkg`
+  |
+  | ```nix
+  | pkg = mk { name = "x"; };
+  | ```
+  |
+  | type: `{ name :: String; version :: String; }`
+
+-- main.nix:6:16-6:17 hover
+range 6:16-6:19 (markdown)
+  | parameter `cfg`
+  |
+  | ```nix
+  | cfg:
+  | ```
+  |
+  | type: `{ enable :: Any; port :: Any; ... }`
+
+-- main.nix:8:3-8:4 hover
+range 8:3-8:9 (markdown)
+  | let binding `mapped`
+  |
+  | ```nix
+  | mapped = map (x: x * 2) [ 1 2 ];
+  | ```
+  |
+  | type: `[Int]`
+
+-- main.nix:8:12-8:13 hover
+range 8:12-8:15 (markdown)
+  | ```nix
+  | map
+  | ```
+  |
+  | builtin
+  |
+  | type: `(a -> b) -> [a] -> [b]`
+
+-- main.nix:12:5-12:6 hover
+range 12:5-12:12 (markdown)
+  | attribute `version`
+  |
+  | ```nix
+  | inherit name version;
+  | ```
+  |
+  | type: `String`
+
+=== with-names
+//- lsp.toml
+builtins = "cppnix-2.36"
+//- main.nix
+let
+  lib = {
+    /** Concatenates with a separator. */
+    join = sep: list: sep;
+  };
+in
+with lib;
+with builtins;
+[ join toJSON unknownName ]
+# ^ hover
+#      ^ hover
+#             ^ hover
+//- expected.snap
+-- main.nix:9:3-9:4 hover
+range 9:3-9:7 (markdown)
+  | attribute `join`
+  |
+  | ```nix
+  | join = sep: list: sep;
+  | ```
+  |
+  | type: `Any -> Any -> Any`
+  |
+  | Concatenates with a separator.
+  |
+  | from `with lib;`
+
+-- main.nix:9:8-9:9 hover
+range 9:8-9:14 (markdown)
+  | ```nix
+  | builtins.toJSON e
+  | ```
+  |
+  | builtin function, 1 argument: e
+  |
+  | type: `Any -> String`
+  |
+  | Return a string containing a JSON representation of *e*. Strings,
+  | integers, floats, booleans, nulls and lists are mapped to their JSON
+  | equivalents. Sets (except derivations) are represented as objects.
+  | Derivations are translated to a JSON string containing the
+  | derivation’s output path. Paths are copied to the store and
+  | represented as a JSON string of the resulting store path.
+  |
+  | from `with builtins;`
+
+-- main.nix:9:15-9:16 hover
+range 9:15-9:26 (markdown)
+  | `unknownName`: not an attribute of `with builtins;` or `with lib;`
+
+=== with-unknown
+//- main.nix
+{ lib, pkgs }:
+with lib;
+with pkgs;
+[ mkIf ]
+# ^ hover
+//- expected.snap
+-- main.nix:4:3-4:4 hover
+range 4:3-4:7 (markdown)
+  | `mkIf`, from one of `with pkgs;`, `with lib;`
+

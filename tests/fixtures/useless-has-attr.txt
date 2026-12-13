@@ -1,0 +1,218 @@
+=== call-subject
+//- default.nix
+# nib-test: eval
+let f = _: { a = 1; }; in if f 0 ? a then (f 0).a else 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== complex-default
+//- default.nix
+# nib-test: eval
+let x = { }; in if x ? a then x.a else 1 + 2
+//- expected.snap
+-- default.nix
+default.nix:2:17: warning[useless-has-attr]: use `x.a or ...`
+  |
+2 | let x = { }; in if x ? a then x.a else 1 + 2
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.a or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { }; in x.a or (1 + 2)
+
+=== default-needs-parens
+//- default.nix
+# nib-test: eval
+let x = { }; in (if x ? a then x.a else y: y) 3
+//- expected.snap
+-- default.nix
+default.nix:2:18: warning[useless-has-attr]: use `x.a or ...`
+  |
+2 | let x = { }; in (if x ? a then x.a else y: y) 3
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.a or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { }; in (x.a or (y: y)) 3
+
+=== different-attr
+//- default.nix
+# nib-test: eval
+let x = { a = 1; b = 2; }; in if x ? a then x.b else 0
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== different-subject
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; y = { a = 2; }; in if x ? a then y.a else 0
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== dynamic-path
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; n = "a"; in if x ? ${n} then x.${n} else 0
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== extra-logic
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; y = true; in if x ? a && y then x.a else 0
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== multiline-with-comments
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in
+if x ? a # check
+then x.a
+else 0 # fallback
+//- expected.snap
+-- default.nix
+default.nix:3:1: warning[useless-has-attr]: use `x.a or ...`
+  |
+3 | if x ? a # check
+  | ^^^^^^^^^^^^^^^^
+4 | then x.a
+  | ^^^^^^^^
+5 | else 0 # fallback
+  | ^^^^^^
+
+=== nested-path
+//- default.nix
+# nib-test: eval
+let x = { a.b = 1; }; in if x ? a.b then x.a.b else 2
+//- expected.snap
+-- default.nix
+default.nix:2:26: warning[useless-has-attr]: use `x.a.b or ...`
+  |
+2 | let x = { a.b = 1; }; in if x ? a.b then x.a.b else 2
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.a.b or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a.b = 1; }; in x.a.b or 2
+
+=== nested-subject
+//- default.nix
+# nib-test: eval
+let x = { y = { a = 1; }; }; in if x.y ? a then x.y.a else 0
+//- expected.snap
+-- default.nix
+default.nix:2:33: warning[useless-has-attr]: use `x.y.a or ...`
+  |
+2 | let x = { y = { a = 1; }; }; in if x.y ? a then x.y.a else 0
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.y.a or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { y = { a = 1; }; }; in x.y.a or 0
+
+=== not-a-set
+//- default.nix
+# nib-test: eval
+let x = 1; in if x ? a then x.a else 2
+//- expected.snap
+-- default.nix
+default.nix:2:15: warning[useless-has-attr]: use `x.a or ...`
+  |
+2 | let x = 1; in if x ? a then x.a else 2
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.a or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = 1; in x.a or 2
+
+=== parenthesized-parts
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in if (x ? a) then (x.a) else 2
+//- expected.snap
+-- default.nix
+default.nix:2:24: warning[useless-has-attr]: use `x.a or ...`
+  |
+2 | let x = { a = 1; }; in if (x ? a) then (x.a) else 2
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.a or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; }; in x.a or 2
+
+=== quoted-and-plain
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in if x ? "a" then x.a else 0
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in if x ? a then x.a else 2
+//- expected.snap
+-- default.nix
+default.nix:2:24: warning[useless-has-attr]: use `x.a or ...`
+  |
+2 | let x = { a = 1; }; in if x ? a then x.a else 2
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.a or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = 1; }; in x.a or 2
+
+=== swapped-branches
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in if x ? a then 0 else x.a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== then-has-default
+//- default.nix
+# nib-test: eval
+let x = { }; in if x ? a then x.a or 1 else 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== then-not-select
+//- default.nix
+# nib-test: eval
+let x = { a = 1; }; in if x ? a then 1 else 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== whitespace-differs
+//- default.nix
+# nib-test: eval
+let x = { a = { b = 1; }; }; in if x ? a . b then x.a.b else 0
+//- expected.snap
+-- default.nix
+default.nix:2:33: warning[useless-has-attr]: use `x.a.b or ...`
+  |
+2 | let x = { a = { b = 1; }; }; in if x ? a . b then x.a.b else 0
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Replace with `x.a.b or ...`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { a = { b = 1; }; }; in x.a.b or 0
+

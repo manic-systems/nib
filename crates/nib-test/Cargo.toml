@@ -1,0 +1,29 @@
+[package]
+name                   = "nib-test"
+description            = "Fixture harness"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish                = false
+
+[dependencies]
+gen-lsp-types.workspace = true
+lsp-server.workspace    = true
+nib-analysis.workspace  = true
+nib-eval.workspace      = true
+nib-lint.workspace      = true
+nib-lsp.workspace       = true
+serde.workspace         = true
+serde_json.workspace    = true
+similar.workspace       = true
+tempfile.workspace      = true
+toml.workspace          = true
+walkdir.workspace       = true
+
+[dev-dependencies]
+crossbeam-channel.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,384 @@
+=== behind-let
+//- flake.nix
+{
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+    in
+    (with nixpkgs; {
+      devShell.${system} = 1;
+      defaultPackage."${system}" = 2;
+    });
+}
+//- expected.snap
+-- flake.nix
+flake.nix:7:7: warning[deprecated-flake-output]: replace deprecated `devShell` with `devShells.<system>.default`
+  |
+7 |       devShell.${system} = 1;
+  |       ^^^^^^^^
+  = fix (unsafe): Rename to `devShells.<system>.default`
+flake.nix:8:7: warning[deprecated-flake-output]: replace deprecated `defaultPackage` with `packages.<system>.default`
+  |
+8 |       defaultPackage."${system}" = 2;
+  |       ^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `packages.<system>.default`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+    in
+    (with nixpkgs; {
+      devShells.${system}.default = 1;
+      packages."${system}".default = 2;
+    });
+}
+
+=== conflicts-no-fix
+//- flake.nix
+{
+  outputs = { self, nixpkgs, mk }:
+    let
+      packages = mk { };
+    in
+    {
+      packages = packages;
+      defaultPackage.x86_64-linux = 1;
+      overlays = { a = 1; };
+      overlay = 2;
+      devShell = { x86_64-linux = 3; };
+      defaultApp.x86_64-linux.extra = 4;
+    };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:8:7: warning[deprecated-flake-output]: replace deprecated `defaultPackage` with `packages.<system>.default`
+  |
+8 |       defaultPackage.x86_64-linux = 1;
+  |       ^^^^^^^^^^^^^^
+flake.nix:10:7: warning[deprecated-flake-output]: replace deprecated `overlay` with `overlays.default`
+   |
+10 |       overlay = 2;
+   |       ^^^^^^^
+  = fix (unsafe): Rename to `overlays.default`
+flake.nix:11:7: warning[deprecated-flake-output]: replace deprecated `devShell` with `devShells.<system>.default`
+   |
+11 |       devShell = { x86_64-linux = 3; };
+   |       ^^^^^^^^
+flake.nix:12:7: warning[deprecated-flake-output]: replace deprecated `defaultApp` with `apps.<system>.default`
+   |
+12 |       defaultApp.x86_64-linux.extra = 4;
+   |       ^^^^^^^^^^
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  outputs = { self, nixpkgs, mk }:
+    let
+      packages = mk { };
+    in
+    {
+      packages = packages;
+      defaultPackage.x86_64-linux = 1;
+      overlays = { a = 1; };
+      overlays.default = 2;
+      devShell = { x86_64-linux = 3; };
+      defaultApp.x86_64-linux.extra = 4;
+    };
+}
+
+=== eachdefaultsystem
+//- flake.nix
+{
+  inputs.flake-utils.url = "github:numtide/flake-utils";
+  outputs = { self, nixpkgs, flake-utils }:
+    flake-utils.lib.eachDefaultSystem (system:
+      let pkgs = nixpkgs.legacyPackages.${system}; in {
+        devShell = pkgs.mkShell { };
+        defaultPackage = pkgs.hello;
+        packages.extra = pkgs.hello;
+        checks.hello = pkgs.hello;
+      }
+    ) // {
+      overlay = final: prev: { };
+    };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:6:9: warning[deprecated-flake-output]: replace deprecated `devShell` with `devShells.<system>.default`
+  |
+6 |         devShell = pkgs.mkShell { };
+  |         ^^^^^^^^
+  = fix (unsafe): Rename to `devShells.<system>.default`
+flake.nix:7:9: warning[deprecated-flake-output]: replace deprecated `defaultPackage` with `packages.<system>.default`
+  |
+7 |         defaultPackage = pkgs.hello;
+  |         ^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `packages.<system>.default`
+flake.nix:12:7: warning[deprecated-flake-output]: replace deprecated `overlay` with `overlays.default`
+   |
+12 |       overlay = final: prev: { };
+   |       ^^^^^^^
+  = fix (unsafe): Rename to `overlays.default`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  inputs.flake-utils.url = "github:numtide/flake-utils";
+  outputs = { self, nixpkgs, flake-utils }:
+    flake-utils.lib.eachDefaultSystem (system:
+      let pkgs = nixpkgs.legacyPackages.${system}; in {
+        devShells.default = pkgs.mkShell { };
+        packages.default = pkgs.hello;
+        packages.extra = pkgs.hello;
+        checks.hello = pkgs.hello;
+      }
+    ) // {
+      overlays.default = final: prev: { };
+    };
+}
+
+=== eachsystem
+//- flake.nix
+{
+  outputs = { self, nixpkgs, utils, eachSystem }:
+    utils.lib.eachSystem [ "x86_64-linux" ] (system: {
+      devShell = 1;
+    })
+    // eachSystem [ "aarch64-linux" ] (system: { defaultApp = 2; });
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:7: warning[deprecated-flake-output]: replace deprecated `devShell` with `devShells.<system>.default`
+  |
+4 |       devShell = 1;
+  |       ^^^^^^^^
+  = fix (unsafe): Rename to `devShells.<system>.default`
+flake.nix:6:50: warning[deprecated-flake-output]: replace deprecated `defaultApp` with `apps.<system>.default`
+  |
+6 |     // eachSystem [ "aarch64-linux" ] (system: { defaultApp = 2; });
+  |                                                  ^^^^^^^^^^
+  = fix (unsafe): Rename to `apps.<system>.default`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  outputs = { self, nixpkgs, utils, eachSystem }:
+    utils.lib.eachSystem [ "x86_64-linux" ] (system: {
+      devShells.default = 1;
+    })
+    // eachSystem [ "aarch64-linux" ] (system: { apps.default = 2; });
+}
+
+=== fixed-neighbours
+//- flake.nix
+{
+  outputs = { self, nixpkgs }: {
+    packages.x86_64-linux.hello = 1;
+    defaultPackage.x86_64-linux = self.packages.x86_64-linux.hello;
+    overlays.mine = 2;
+    overlay = self.overlays.mine;
+    templates.a = 3;
+    defaultTemplate = self.templates.a;
+  };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:5: warning[deprecated-flake-output]: replace deprecated `defaultPackage` with `packages.<system>.default`
+  |
+4 |     defaultPackage.x86_64-linux = self.packages.x86_64-linux.hello;
+  |     ^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `packages.<system>.default`
+flake.nix:6:5: warning[deprecated-flake-output]: replace deprecated `overlay` with `overlays.default`
+  |
+6 |     overlay = self.overlays.mine;
+  |     ^^^^^^^
+  = fix (unsafe): Rename to `overlays.default`
+flake.nix:8:5: warning[deprecated-flake-output]: replace deprecated `defaultTemplate` with `templates.default`
+  |
+8 |     defaultTemplate = self.templates.a;
+  |     ^^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `templates.default`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  outputs = { self, nixpkgs }: {
+    packages.x86_64-linux.hello = 1;
+    packages.x86_64-linux.default = self.packages.x86_64-linux.hello;
+    overlays.mine = 2;
+    overlays.default = self.overlays.mine;
+    templates.a = 3;
+    templates.default = self.templates.a;
+  };
+}
+
+=== inherit-and-comments
+//- flake.nix
+{
+  outputs = { self, nixpkgs, devShell, size }: {
+    # Größe
+    devShell.x86_64-linux = size; # 日本語
+    inherit devShell;
+    overlay = /* ünï */ final: prev: { };
+  };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:5: warning[deprecated-flake-output]: replace deprecated `devShell` with `devShells.<system>.default`
+  |
+4 |     devShell.x86_64-linux = size; # 日本語
+  |     ^^^^^^^^
+  = fix (unsafe): Rename to `devShells.<system>.default`
+flake.nix:5:13: error[conflicting-attribute]: conflicting definitions of `devShell`
+  |
+5 |     inherit devShell;
+  |             ^^^^^^^^
+flake.nix:5:13: warning[deprecated-flake-output]: replace deprecated `devShell` with `devShells.<system>.default`
+  |
+5 |     inherit devShell;
+  |             ^^^^^^^^
+flake.nix:6:5: warning[deprecated-flake-output]: replace deprecated `overlay` with `overlays.default`
+  |
+6 |     overlay = /* ünï */ final: prev: { };
+  |     ^^^^^^^
+  = fix (unsafe): Rename to `overlays.default`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  outputs = { self, nixpkgs, devShell, size }: {
+    # Größe
+    devShells.x86_64-linux.default = size; # 日本語
+    inherit devShell;
+    overlays.default = /* ünï */ final: prev: { };
+  };
+}
+
+=== not-flake-or-not-outputs
+//- flake.nix
+{
+  devShell = 1;
+  inputs.devShell.url = "x";
+  description = "devShell";
+  outputs = { self, nixpkgs }: nixpkgs.lib.mkFlake { devShell = 1; };
+}
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+=== other-file-name
+//- default.nix
+{
+  outputs = { self, nixpkgs }: {
+    devShell.x86_64-linux = 1;
+    overlay = 2;
+  };
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== renamed-top-level
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { self, nixpkgs }: {
+    devShell.x86_64-linux = nixpkgs.legacyPackages.x86_64-linux.mkShell { };
+    defaultPackage."aarch64-linux" = self.packages.aarch64-linux.hello;
+    defaultApp.x86_64-linux = { type = "app"; program = "/bin/true"; };
+    overlay = final: prev: { };
+    nixosModule = { ... }: { };
+  };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:5: warning[deprecated-flake-output]: replace deprecated `devShell` with `devShells.<system>.default`
+  |
+4 |     devShell.x86_64-linux = nixpkgs.legacyPackages.x86_64-linux.mkShell { };
+  |     ^^^^^^^^
+  = fix (unsafe): Rename to `devShells.<system>.default`
+flake.nix:5:5: warning[deprecated-flake-output]: replace deprecated `defaultPackage` with `packages.<system>.default`
+  |
+5 |     defaultPackage."aarch64-linux" = self.packages.aarch64-linux.hello;
+  |     ^^^^^^^^^^^^^^
+  = fix (unsafe): Rename to `packages.<system>.default`
+flake.nix:6:5: warning[deprecated-flake-output]: replace deprecated `defaultApp` with `apps.<system>.default`
+  |
+6 |     defaultApp.x86_64-linux = { type = "app"; program = "/bin/true"; };
+  |     ^^^^^^^^^^
+  = fix (unsafe): Rename to `apps.<system>.default`
+flake.nix:7:5: warning[deprecated-flake-output]: replace deprecated `overlay` with `overlays.default`
+  |
+7 |     overlay = final: prev: { };
+  |     ^^^^^^^
+  = fix (unsafe): Rename to `overlays.default`
+flake.nix:8:5: warning[deprecated-flake-output]: replace deprecated `nixosModule` with `nixosModules.default`
+  |
+8 |     nixosModule = { ... }: { };
+  |     ^^^^^^^^^^^
+  = fix (unsafe): Rename to `nixosModules.default`
+
+-- flake.nix (fixed, safe and unsafe)
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { self, nixpkgs }: {
+    devShells.x86_64-linux.default = nixpkgs.legacyPackages.x86_64-linux.mkShell { };
+    packages."aarch64-linux".default = self.packages.aarch64-linux.hello;
+    apps.x86_64-linux.default = { type = "app"; program = "/bin/true"; };
+    overlays.default = final: prev: { };
+    nixosModules.default = { ... }: { };
+  };
+}
+
+=== typos
+//- flake.nix
+{
+  outputs = { self, nixpkgs }: {
+    nixosConfiguration.host = 1;
+    devshells.x86_64-linux.default = 2;
+    package.x86_64-linux.default = 3;
+    hydraJob = 4;
+    Packages = 5;
+    pakages = 6;
+    formatters = 7;
+    packages.x86_64-linux.default = 8;
+    nixosConfigurations.host = 9;
+    lib = 10;
+    homeModules.x = 11;
+    myCustomOutput = 12;
+    deployed = 13;
+    check = 14;
+  };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:3:5: warning[deprecated-flake-output]: unknown flake output `nixosConfiguration`. Did you mean `nixosConfigurations`?
+  |
+3 |     nixosConfiguration.host = 1;
+  |     ^^^^^^^^^^^^^^^^^^
+flake.nix:4:5: warning[deprecated-flake-output]: unknown flake output `devshells`. Did you mean `devShells`?
+  |
+4 |     devshells.x86_64-linux.default = 2;
+  |     ^^^^^^^^^
+flake.nix:5:5: warning[deprecated-flake-output]: unknown flake output `package`. Did you mean `packages`?
+  |
+5 |     package.x86_64-linux.default = 3;
+  |     ^^^^^^^
+flake.nix:6:5: warning[deprecated-flake-output]: unknown flake output `hydraJob`. Did you mean `hydraJobs`?
+  |
+6 |     hydraJob = 4;
+  |     ^^^^^^^^
+flake.nix:7:5: warning[deprecated-flake-output]: unknown flake output `Packages`. Did you mean `packages`?
+  |
+7 |     Packages = 5;
+  |     ^^^^^^^^
+flake.nix:8:5: warning[deprecated-flake-output]: unknown flake output `pakages`. Did you mean `packages`?
+  |
+8 |     pakages = 6;
+  |     ^^^^^^^
+flake.nix:9:5: warning[deprecated-flake-output]: unknown flake output `formatters`. Did you mean `formatter`?
+  |
+9 |     formatters = 7;
+  |     ^^^^^^^^^^
+flake.nix:16:5: warning[deprecated-flake-output]: unknown flake output `check`. Did you mean `checks`?
+   |
+16 |     check = 14;
+   |     ^^^^^
+

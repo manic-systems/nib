@@ -1,0 +1,42 @@
+warning: unknown experimental feature 'ca-derivations'
+warning: unknown experimental feature 'dynamic-derivations'
+warning: unknown experimental feature 'pipe-operators'
+@nix {"action":"start","id":3148537445482496,"level":5,"parent":0,"text":"copying '/fixture/hash/source.txt' to the store","type":0}
+@nix {"action":"stop","id":3148537445482496}
+@nix {"action":"msg","level":1,"msg":"\u001b[35;1mwarning:\u001b[0m found empty hash, assuming '\u001b[35;1msha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\u001b[0m'"}
+@nix {"action":"start","id":3148537445482497,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
+@nix {"action":"stop","id":3148537445482497}
+@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}
+@nix {"action":"msg","level":3,"msg":"  /nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv"}
+@nix {"action":"start","id":3148537445482498,"level":0,"parent":0,"text":"","type":102}
+@nix {"action":"start","id":3148537445482499,"level":0,"parent":0,"text":"","type":104}
+@nix {"action":"start","id":3148537445482500,"level":0,"parent":0,"text":"","type":103}
+@nix {"action":"result","fields":[0,1,0,0],"id":3148537445482499,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3148537445482500,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3148537445482498,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3148537445482498,"type":106}
+@nix {"action":"result","fields":[0,1,0,0],"id":3148537445482499,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3148537445482500,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3148537445482498,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3148537445482498,"type":106}
+warning: unknown experimental feature 'ca-derivations'
+warning: unknown experimental feature 'dynamic-derivations'
+warning: unknown experimental feature 'pipe-operators'
+@nix {"action":"msg","level":1,"msg":"\u001b[35;1mwarning:\u001b[0m Failed to use the system-wide build directory '\u001b[35;1m/nix/var/nix/b\u001b[0m', falling back to a temporary directory inside '\u001b[35;1m/tmp/nix-builds-1000-7r9zg0vpbhf7ykqppl600pmsf4\u001b[0m'"}
+@nix {"action":"start","fields":["/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv","",1,1],"id":3148537445482501,"level":3,"parent":0,"text":"building '/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv'","type":105}
+@nix {"action":"result","fields":[0,1,1,0],"id":3148537445482499,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3148537445482500,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3148537445482498,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3148537445482498,"type":106}
+@nix {"action":"msg","level":1,"msg":"\u001b[35;1mwarning:\u001b[0m Ignoring setting '\u001b[35;1maccept-flake-config\u001b[0m' because experimental feature '\u001b[35;1mflakes\u001b[0m' is not enabled"}
+@nix {"action":"msg","level":1,"msg":"\u001b[35;1mwarning:\u001b[0m Ignoring setting '\u001b[35;1mauto-allocate-uids\u001b[0m' because experimental feature '\u001b[35;1mauto-allocate-uids\u001b[0m' is not enabled"}
+@nix {"action":"msg","level":1,"msg":"\u001b[35;1mwarning:\u001b[0m found empty hash, assuming '\u001b[35;1msha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\u001b[0m'"}
+@nix {"action":"stop","id":3148537445482501}
+@nix {"action":"result","fields":[0,0,0,1],"id":3148537445482499,"type":105}
+@nix {"action":"result","fields":[0,0,0,0],"id":3148537445482500,"type":105}
+@nix {"action":"result","fields":[101,0],"id":3148537445482498,"type":106}
+@nix {"action":"result","fields":[100,0],"id":3148537445482498,"type":106}
+@nix {"action":"stop","id":3148537445482500}
+@nix {"action":"stop","id":3148537445482499}
+@nix {"action":"stop","id":3148537445482498}
+@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m hash mismatch in fixed-output derivation '\u001b[35;1m/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv\u001b[0m':\n           likely URL: \u001b[35;1mfile:///nix/store/97fmrscbfbjisnl6n5ms6206ds0zzrsr-source.txt\u001b[0m\n            specified: \u001b[35;1msha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\u001b[0m\n                  got: \u001b[35;1msha256-6Pm9uuLZeesK1ukQQYdU+HkU1EGKnBTbHcqsuDe4wLY=\u001b[0m\n        expected path: \u001b[35;1m/nix/store/j10mkkm54l807iy8sfm74w3rr9x017km-source\u001b[0m\n             got path: \u001b[35;1m/nix/store/azgcs1nk0z4294jgnljxxa0m4rfvm03a-source\u001b[0m","raw_msg":"hash mismatch in fixed-output derivation '\u001b[35;1m/nix/store/8sh3far6w8m458vzlnshczi8hwyp28w0-source.drv\u001b[0m':\n    likely URL: \u001b[35;1mfile:///nix/store/97fmrscbfbjisnl6n5ms6206ds0zzrsr-source.txt\u001b[0m\n     specified: \u001b[35;1msha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\u001b[0m\n           got: \u001b[35;1msha256-6Pm9uuLZeesK1ukQQYdU+HkU1EGKnBTbHcqsuDe4wLY=\u001b[0m\n expected path: \u001b[35;1m/nix/store/j10mkkm54l807iy8sfm74w3rr9x017km-source\u001b[0m\n      got path: \u001b[35;1m/nix/store/azgcs1nk0z4294jgnljxxa0m4rfvm03a-source\u001b[0m"}

@@ -1,0 +1,145 @@
+=== bare-ignore
+//- default.nix
+# nib-test: eval
+let
+  dead = with { a = 1; }; 2; # nib: ignore
+in 3
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== ignore-file-all
+//- default.nix
+# nib-test: eval
+# nib: ignore-file
+let
+  dead = 1;
+in with { a = 1; }; 2
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== ignore-file-one-rule
+//- default.nix
+# nib-test: eval
+# nib: ignore-file[unused-with]
+let
+  dead = 1;
+in with { a = 1; }; 2
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+default.nix:4:3: warning[unused-binding]: unused binding `dead`
+  |
+4 |   dead = 1;
+  |   ^^^^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+# nib: ignore-file[unused-with]
+with { a = 1; }; 2
+
+=== ignore-on-line-above-unused-with
+//- default.nix
+# nib-test: eval
+# nib: ignore[unused-with]
+with { a = 1; }; 2
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== ignore-one-of-two
+//- default.nix
+# nib-test: eval
+let
+  dead = with { a = 1; }; 2; # nib: ignore[unused-binding]
+in 3
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+default.nix:3:10: warning[unused-with]: unused `with`
+  |
+3 |   dead = with { a = 1; }; 2; # nib: ignore[unused-binding]
+  |          ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  dead = 2; # nib: ignore[unused-binding]
+in 3
+
+=== ignore-rule-list
+//- default.nix
+# nib-test: eval
+let
+  dead = with { a = 1; }; 2; # nib: ignore[unused-binding, unused-with]
+in 3
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== ignore-two-lines-above
+//- default.nix
+# nib-test: eval
+let
+  # nib: ignore[unused-binding]
+  alive = 1;
+  dead = 2;
+in alive
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+default.nix:5:3: warning[unused-binding]: unused binding `dead`
+  |
+5 |   dead = 2;
+  |   ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  # nib: ignore[unused-binding]
+  alive = 1;
+in alive
+
+=== wrong-rule-name
+//- default.nix
+# nib-test: eval
+let
+  dead = 1; # nib: ignore[unused-with]
+in 2
+//- nib.toml
+[lint]
+select = ["unused-binding", "unused-with"]
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `dead`
+  |
+3 |   dead = 1; # nib: ignore[unused-with]
+  |   ^^^^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+2
+

@@ -1,0 +1,97 @@
+=== across-lambda
+//- default.nix
+with a; x: with b; c
+//- expected.snap
+-- default.nix
+default.nix:1:20: hint[ambiguous-with]: `c` has 2 possible `with` sources
+  |
+1 | with a; x: with b; c
+  |                    ^
+  = note (1:17): `with` lookup #1
+  = note (1:6): `with` lookup #2
+
+=== bound-by-formal
+//- default.nix
+c: with a; with b; c
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== bound-by-let
+//- default.nix
+# nib-test: eval
+let c = 1; in with { a = 1; }; with { b = 2; }; c
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== in-attribute-value
+//- default.nix
+with a; { x = with b; c; }
+//- expected.snap
+-- default.nix
+default.nix:1:23: hint[ambiguous-with]: `c` has 2 possible `with` sources
+  |
+1 | with a; { x = with b; c; }
+  |                       ^
+  = note (1:20): `with` lookup #1
+  = note (1:6): `with` lookup #2
+
+=== literal-namespace-lacks-name
+//- default.nix
+a: with a; with { b = 1; }; c
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== namespace-through-outer-with
+//- default.nix
+a: b: with a; with b; with c; 1
+//- expected.snap
+-- default.nix
+default.nix:1:28: hint[ambiguous-with]: `c` has 2 possible `with` sources
+  |
+1 | a: b: with a; with b; with c; 1
+  |                            ^
+  = note (1:20): `with` lookup #1
+  = note (1:12): `with` lookup #2
+
+=== sibling-withs
+//- default.nix
+[ (with a; c) (with b; c) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== single-with
+//- default.nix
+with a; c
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== three-nested
+//- default.nix
+a: b: c: with a; with b; with c; d
+//- expected.snap
+-- default.nix
+default.nix:1:34: hint[ambiguous-with]: `d` has 3 possible `with` sources
+  |
+1 | a: b: c: with a; with b; with c; d
+  |                                  ^
+  = note (1:31): `with` lookup #1
+  = note (1:23): `with` lookup #2
+  = note (1:15): `with` lookup #3
+
+=== two-nested
+//- default.nix
+with a; with b; c
+//- expected.snap
+-- default.nix
+default.nix:1:17: hint[ambiguous-with]: `c` has 2 possible `with` sources
+  |
+1 | with a; with b; c
+  |                 ^
+  = note (1:14): `with` lookup #1
+  = note (1:6): `with` lookup #2
+

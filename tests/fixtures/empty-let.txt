@@ -1,0 +1,116 @@
+=== comment-after-in
+//- default.nix
+# nib-test: eval
+let in # the body
+  1
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[empty-let]: empty `let`
+  |
+2 | let in # the body
+  | ^^^^^^
+  = fix (safe): Remove empty `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+# the body
+  1
+
+=== comment-inside
+//- default.nix
+# nib-test: eval
+let
+  # important remark
+in 1
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[empty-let]: empty `let`
+  |
+2 | let
+  | ^^^
+3 |   # important remark
+  |   ^^^^^^^^^^^^^^^^^^
+4 | in 1
+  | ^^
+
+=== inside-attrset
+//- default.nix
+# nib-test: eval
+{ x = let in 1; y = 2; }
+//- expected.snap
+-- default.nix
+default.nix:2:7: warning[empty-let]: empty `let`
+  |
+2 | { x = let in 1; y = 2; }
+  |       ^^^^^^
+  = fix (safe): Remove empty `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ x = 1; y = 2; }
+
+=== multiline
+//- default.nix
+# nib-test: eval
+let
+in
+{ a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[empty-let]: empty `let`
+  |
+2 | let
+  | ^^^
+3 | in
+  | ^^
+  = fix (safe): Remove empty `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ a = 1; }
+
+=== nested
+//- default.nix
+# nib-test: eval
+let in let in 1
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[empty-let]: empty `let`
+  |
+2 | let in let in 1
+  | ^^^^^^
+  = fix (safe): Remove empty `let`
+default.nix:2:8: warning[empty-let]: empty `let`
+  |
+2 | let in let in 1
+  |        ^^^^^^
+  = fix (safe): Remove empty `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+1
+
+=== non-empty
+//- default.nix
+# nib-test: eval
+let a = 1; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+# nib-test: eval
+let in 1
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[empty-let]: empty `let`
+  |
+2 | let in 1
+  | ^^^^^^
+  = fix (safe): Remove empty `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+1
+

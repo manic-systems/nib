@@ -1,0 +1,546 @@
+=== call-package
+//- main.nix
+{ callPackage }:
+{
+  hello = callPackage ./pkgs/hello.nix { greeting = "hi"; };
+#                                          ^ references
+  plain = import ./pkgs/hello.nix { stdenv = null; greeting = "hey"; };
+  other = callPackage ./pkgs/hello.nix { };
+}
+//- pkgs/hello.nix
+{ stdenv, greeting ? "hello" }:
+#           ^ references
+stdenv.mkDerivation { name = greeting; }
+//- expected.snap
+-- main.nix:3:44-3:45 references
+3:42-3:50
+  3 |   hello = callPackage ./pkgs/hello.nix { greeting = "hi"; };
+    |                                          ^^^^^^^^
+5:52-5:60
+  5 |   plain = import ./pkgs/hello.nix { stdenv = null; greeting = "hey"; };
+    |                                                    ^^^^^^^^
+pkgs/hello.nix:1:11
+  1 | { stdenv, greeting ? "hello" }:
+    |           ^^^^^^^^
+pkgs/hello.nix:3:30
+  3 | stdenv.mkDerivation { name = greeting; }
+    |                              ^^^^^^^^
+
+-- pkgs/hello.nix:1:13-1:14 references
+1:11-1:19
+  1 | { stdenv, greeting ? "hello" }:
+    |           ^^^^^^^^
+3:30-3:38
+  3 | stdenv.mkDerivation { name = greeting; }
+    |                              ^^^^^^^^
+$CASE/main.nix:3:42
+  3 |   hello = callPackage ./pkgs/hello.nix { greeting = "hi"; };
+    |                                          ^^^^^^^^
+$CASE/main.nix:5:52
+  5 |   plain = import ./pkgs/hello.nix { stdenv = null; greeting = "hey"; };
+    |                                                    ^^^^^^^^
+
+=== cross-file
+//- lib.nix
+{
+  greet = name: "hi ${name}";
+# ^ references
+  version = "1.0";
+# ^ references
+}
+//- main.nix
+let
+  lib = import ./lib.nix;
+  inherit (import ./lib.nix) version;
+  tools = import ./pkgs { };
+in
+{
+  a = lib.greet "x";
+#         ^ references
+  b = (import ./lib.nix).greet;
+  c = lib ? greet;
+  d = "→ ünï ${lib.greet "ö"}";
+#                  ^ references
+  e = tools.tool;
+#           ^ references
+  f = version;
+  g = lib.other;
+}
+//- pkgs/default.nix
+{ }:
+{
+  tool = (import ../lib.nix).greet;
+}
+//- expected.snap
+-- lib.nix:2:3-2:4 references
+2:3-2:8
+  2 |   greet = name: "hi ${name}";
+    |   ^^^^^
+main.nix:7:11
+  7 |   a = lib.greet "x";
+    |           ^^^^^
+main.nix:9:26
+  9 |   b = (import ./lib.nix).greet;
+    |                          ^^^^^
+main.nix:10:13
+  10 |   c = lib ? greet;
+     |             ^^^^^
+main.nix:11:20
+  11 |   d = "→ ünï ${lib.greet "ö"}";
+     |                    ^^^^^
+pkgs/default.nix:3:30
+  3 |   tool = (import ../lib.nix).greet;
+    |                              ^^^^^
+
+-- lib.nix:4:3-4:4 references
+4:3-4:10
+  4 |   version = "1.0";
+    |   ^^^^^^^
+main.nix:3:30
+  3 |   inherit (import ./lib.nix) version;
+    |                              ^^^^^^^
+
+-- main.nix:7:11-7:12 references
+7:11-7:16
+  7 |   a = lib.greet "x";
+    |           ^^^^^
+9:26-9:31
+  9 |   b = (import ./lib.nix).greet;
+    |                          ^^^^^
+10:13-10:18
+  10 |   c = lib ? greet;
+     |             ^^^^^
+11:20-11:25
+  11 |   d = "→ ünï ${lib.greet "ö"}";
+     |                    ^^^^^
+lib.nix:2:3
+  2 |   greet = name: "hi ${name}";
+    |   ^^^^^
+pkgs/default.nix:3:30
+  3 |   tool = (import ../lib.nix).greet;
+    |                              ^^^^^
+
+-- main.nix:11:20-11:21 references
+7:11-7:16
+  7 |   a = lib.greet "x";
+    |           ^^^^^
+9:26-9:31
+  9 |   b = (import ./lib.nix).greet;
+    |                          ^^^^^
+10:13-10:18
+  10 |   c = lib ? greet;
+     |             ^^^^^
+11:20-11:25
+  11 |   d = "→ ünï ${lib.greet "ö"}";
+     |                    ^^^^^
+lib.nix:2:3
+  2 |   greet = name: "hi ${name}";
+    |   ^^^^^
+pkgs/default.nix:3:30
+  3 |   tool = (import ../lib.nix).greet;
+    |                              ^^^^^
+
+-- main.nix:13:13-13:14 references
+13:13-13:17
+  13 |   e = tools.tool;
+     |             ^^^^
+pkgs/default.nix:3:3
+  3 |   tool = (import ../lib.nix).greet;
+    |   ^^^^
+
+=== evaluated
+//- configuration.nix
+{ config, ... }:
+{
+  imports = [ ./web.nix ];
+  services.web.enable = true;
+#              ^ references
+  services.web.port = if config.services.web.enable then 8080 else 80;
+#                                            ^ references
+}
+//- eval.toml
+modules = ["configuration.nix", "web.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+description = "Whether to serve."
+default = "false"
+declared = "modules/web.nix:3"
+value = "true"
+definitions = [{ file = "configuration.nix", value = "true" }, { file = "web.nix", value = "false" }, { file = "generated.nix", value = "true" }]
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+description = "The port."
+default = "80"
+example = "8080"
+declared = "modules/web.nix:4"
+
+[[packages]]
+name = "hello"
+version = "2.12"
+description = "Says hello."
+position = "pkgs/hello.nix:4"
+
+[[packages]]
+name = "openssl_1_1"
+version = "1.1.1w"
+description = "A TLS library."
+insecure = true
+
+[[packages]]
+name = "helloAlias"
+alias = true
+throws = "helloAlias has been renamed to hello"
+//- generated.nix
+{ lib, ... }:
+lib.genAttrs [ "services" ] (_: { web.enable = true; })
+//- web.nix
+{ lib, ... }:
+{
+  services = {
+    web.enable = lib.mkDefault false;
+  };
+}
+//- expected.snap
+-- configuration.nix:4:16-4:17 references
+4:16-4:22
+  4 |   services.web.enable = true;
+    |                ^^^^^^
+generated.nix:1:1
+  1 | { lib, ... }:
+    | ^
+web.nix:4:9
+  4 |     web.enable = lib.mkDefault false;
+    |         ^^^^^^
+
+-- configuration.nix:6:46-6:47 references
+4:16-4:22
+  4 |   services.web.enable = true;
+    |                ^^^^^^
+generated.nix:1:1
+  1 | { lib, ... }:
+    | ^
+web.nix:4:9
+  4 |     web.enable = lib.mkDefault false;
+    |         ^^^^^^
+
+=== formals
+//- main.nix
+{ a ? b, b ? 1, ... }@args:
+#        ^ references
+#                     ^ references
+  a + b + args.b
+//- expected.snap
+-- main.nix:1:10-1:11 references
+1:7-1:8
+  1 | { a ? b, b ? 1, ... }@args:
+    |       ^
+1:10-1:11
+  1 | { a ? b, b ? 1, ... }@args:
+    |          ^
+4:7-4:8
+  4 |   a + b + args.b
+    |       ^
+
+-- main.nix:1:23-1:24 references
+1:23-1:27
+  1 | { a ? b, b ? 1, ... }@args:
+    |                       ^^^^
+4:11-4:15
+  4 |   a + b + args.b
+    |           ^^^^
+
+=== global
+//- main.nix
+[
+  builtins.map
+# ^ references
+  (let builtins = { }; in builtins)
+  builtins.filter
+  true
+]
+//- expected.snap
+-- main.nix:2:3-2:4 references
+2:3-2:11
+  2 |   builtins.map
+    |   ^^^^^^^^
+5:3-5:11
+  5 |   builtins.filter
+    |   ^^^^^^^^
+
+=== inherit
+//- main.nix
+let
+  x = 1;
+# ^ references
+in
+let
+  inherit x;
+#         ^ references
+  y = x;
+in
+  { inherit x y; }
+//- expected.snap
+-- main.nix:2:3-2:4 references
+2:3-2:4
+  2 |   x = 1;
+    |   ^
+6:11-6:12
+  6 |   inherit x;
+    |           ^
+
+-- main.nix:6:11-6:12 references
+6:11-6:12
+  6 |   inherit x;
+    |           ^
+8:7-8:8
+  8 |   y = x;
+    |       ^
+10:13-10:14
+  10 |   { inherit x y; }
+     |             ^
+
+=== inherit-from
+//- main.nix
+let
+  s = { x = 1; };
+# ^ references
+  inherit (s) x;
+#             ^ references
+in
+  x + s.x
+//- expected.snap
+-- main.nix:2:3-2:4 references
+2:3-2:4
+  2 |   s = { x = 1; };
+    |   ^
+4:12-4:13
+  4 |   inherit (s) x;
+    |            ^
+7:7-7:8
+  7 |   x + s.x
+    |       ^
+
+-- main.nix:4:15-4:16 references
+4:15-4:16
+  4 |   inherit (s) x;
+    |               ^
+7:3-7:4
+  7 |   x + s.x
+    |   ^
+
+=== merged-sites
+//- main.nix
+let
+  a.x = 1;
+# ^ references
+  b = a.x + a.y;
+#     ^ references no-declaration
+  a.y = 2;
+in
+b
+//- expected.snap
+-- main.nix:2:3-2:4 references
+2:3-2:4
+  2 |   a.x = 1;
+    |   ^
+4:7-4:8
+  4 |   b = a.x + a.y;
+    |       ^
+4:13-4:14
+  4 |   b = a.x + a.y;
+    |             ^
+6:3-6:4
+  6 |   a.y = 2;
+    |   ^
+
+-- main.nix:4:7-4:8 references no-declaration
+4:7-4:8
+  4 |   b = a.x + a.y;
+    |       ^
+4:13-4:14
+  4 |   b = a.x + a.y;
+    |             ^
+
+=== non-ascii
+//- main.nix
+let
+  x = 1;
+in
+  { "ü😀ü" = x; "😀" = x; }
+#           ^ references
+//- expected.snap
+-- main.nix:4:13-4:14 references
+2:3-2:4
+  2 |   x = 1;
+    |   ^
+4:13-4:14
+  4 |   { "ü😀ü" = x; "😀" = x; }
+    |             ^
+4:22-4:23
+  4 |   { "ü😀ü" = x; "😀" = x; }
+    |                      ^
+
+=== nothing
+//- main.nix
+let
+  # x is one
+#     ^ references
+  x = 1;
+in
+  x   +   1
+#    ^ references
+#         ^ references
+//- expected.snap
+-- main.nix:2:7-2:8 references
+no references
+
+-- main.nix:6:6-6:7 references
+no references
+
+-- main.nix:6:11-6:12 references
+no references
+
+=== rec
+//- main.nix
+rec {
+  a = 1;
+# ^ references
+  b = a + c.a;
+  c = { a = a; };
+}
+//- expected.snap
+-- main.nix:2:3-2:4 references
+2:3-2:4
+  2 |   a = 1;
+    |   ^
+4:7-4:8
+  4 |   b = a + c.a;
+    |       ^
+5:13-5:14
+  5 |   c = { a = a; };
+    |             ^
+
+=== shadowing
+//- main.nix
+let
+  x = 1;
+in
+  [ x (let x = 2; in x) (x: x) ({ x ? x }: x) x ]
+#   ^ references
+#          ^ references
+//- expected.snap
+-- main.nix:4:5-4:6 references
+2:3-2:4
+  2 |   x = 1;
+    |   ^
+4:5-4:6
+  4 |   [ x (let x = 2; in x) (x: x) ({ x ? x }: x) x ]
+    |     ^
+4:47-4:48
+  4 |   [ x (let x = 2; in x) (x: x) ({ x ? x }: x) x ]
+    |                                               ^
+
+-- main.nix:4:12-4:13 references
+4:12-4:13
+  4 |   [ x (let x = 2; in x) (x: x) ({ x ? x }: x) x ]
+    |            ^
+4:22-4:23
+  4 |   [ x (let x = 2; in x) (x: x) ({ x ? x }: x) x ]
+    |                      ^
+
+=== three-file-chain
+//- a.nix
+{ value = 1; }
+#   ^ references
+//- b.nix
+{ inner = import ./a.nix; }
+//- c.nix
+(import ./b.nix).inner.value
+#                       ^ references
+//- expected.snap
+-- a.nix:1:5-1:6 references
+1:3-1:8
+  1 | { value = 1; }
+    |   ^^^^^
+c.nix:1:24
+  1 | (import ./b.nix).inner.value
+    |                        ^^^^^
+
+-- c.nix:1:25-1:26 references
+1:24-1:29
+  1 | (import ./b.nix).inner.value
+    |                        ^^^^^
+a.nix:1:3
+  1 | { value = 1; }
+    |   ^^^^^
+
+=== with-keyword
+//- main.nix
+let
+  a = 1;
+in
+with { b = 2; c = 3; };
+# ^ references
+with { d = 4; };
+# ^ references no-declaration
+  [ a b c d (with { }; b) ]
+//- expected.snap
+-- main.nix:4:3-4:4 references
+4:1-4:5
+  4 | with { b = 2; c = 3; };
+    | ^^^^
+8:7-8:8
+  8 |   [ a b c d (with { }; b) ]
+    |       ^
+8:9-8:10
+  8 |   [ a b c d (with { }; b) ]
+    |         ^
+8:11-8:12
+  8 |   [ a b c d (with { }; b) ]
+    |           ^
+8:24-8:25
+  8 |   [ a b c d (with { }; b) ]
+    |                        ^
+
+-- main.nix:6:3-6:4 references no-declaration
+8:7-8:8
+  8 |   [ a b c d (with { }; b) ]
+    |       ^
+8:9-8:10
+  8 |   [ a b c d (with { }; b) ]
+    |         ^
+8:11-8:12
+  8 |   [ a b c d (with { }; b) ]
+    |           ^
+8:24-8:25
+  8 |   [ a b c d (with { }; b) ]
+    |                        ^
+
+=== with-name
+//- main.nix
+with { b = 2; };
+[
+  b
+# ^ references
+  (with { }; b)
+  (let b = 1; in b)
+  b
+]
+//- expected.snap
+-- main.nix:3:3-3:4 references
+3:3-3:4
+  3 |   b
+    |   ^
+5:14-5:15
+  5 |   (with { }; b)
+    |              ^
+7:3-7:4
+  7 |   b
+    |   ^
+

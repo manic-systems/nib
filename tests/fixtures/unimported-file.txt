@@ -1,0 +1,61 @@
+=== directory-walk
+//- default.nix
+builtins.mapAttrs (name: _: import (./pkgs + "/${name}")) (builtins.readDir ./pkgs)
+//- pkgs/hello.nix
+{ }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- pkgs/hello.nix
+no diagnostics
+
+=== named-by-literal
+//- flake.nix
+{ outputs = { self }: { nixosModules.default = { imports = [ ]; }; modules = [ ./host.nix ]; }; }
+//- host.nix
+{ }
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+-- host.nix
+no diagnostics
+
+=== orphan
+//- default.nix
+{ used = import ./used.nix; }
+//- orphan.nix
+{ services.nginx.enable = true; }
+//- used.nix
+{ }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+-- orphan.nix
+orphan.nix:1:1: hint[unimported-file]: file not imported by this workspace
+  |
+1 | { services.nginx.enable = true; }
+  | ^
+
+-- used.nix
+no diagnostics
+
+=== passed-directory
+//- by-name/hello/package.nix
+{ }
+//- default.nix
+import ./overlay.nix ./by-name
+//- overlay.nix
+baseDirectory: { inherit baseDirectory; }
+//- expected.snap
+-- by-name/hello/package.nix
+no diagnostics
+
+-- default.nix
+no diagnostics
+
+-- overlay.nix
+no diagnostics
+

@@ -1,0 +1,190 @@
+=== alias
+//- default.nix
+args@{ lib, ... }:
+{
+  imports = lib.optional args.config.x ./a.nix ++ lib.optional args.pkgs.stdenv.isLinux ./b.nix ++ lib.optional args.lib.enable ./c.nix;
+}
+//- expected.snap
+-- default.nix
+default.nix:3:26: warning[module-imports-recursion]: `args.config.x` in `imports` causes infinite recursion
+  |
+3 |   imports = lib.optional args.config.x ./a.nix ++ lib.optional args.pkgs.stdenv.isLinux ./b.nix ++ lib.optional args.lib.enable ./c.nix;
+  |                          ^^^^^^^^^^^^^
+default.nix:3:64: warning[module-imports-recursion]: `args.pkgs.stdenv.isLinux` in `imports` causes infinite recursion
+  |
+3 |   imports = lib.optional args.config.x ./a.nix ++ lib.optional args.pkgs.stdenv.isLinux ./b.nix ++ lib.optional args.lib.enable ./c.nix;
+  |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^
+
+=== config-in-imports
+//- default.nix
+{ config, options, lib, ... }:
+{
+  imports = [ ./base.nix ]
+    ++ lib.optional config.services.foo.enable ./foo.nix
+    ++ lib.optional (options ? y) ./y.nix;
+  config.x = 1;
+}
+//- expected.snap
+-- default.nix
+default.nix:4:21: warning[module-imports-recursion]: `config` in `imports` causes infinite recursion
+  |
+4 |     ++ lib.optional config.services.foo.enable ./foo.nix
+  |                     ^^^^^^
+default.nix:5:22: warning[module-imports-recursion]: `options` in `imports` causes infinite recursion
+  |
+5 |     ++ lib.optional (options ? y) ./y.nix;
+  |                      ^^^^^^^
+
+=== fine
+//- default.nix
+{ config, lib, modulesPath, inputs, self, ... }:
+{
+  imports = [
+    "${modulesPath}/profiles/minimal.nix"
+    inputs.foo.nixosModules.default
+    ./a.nix
+  ] ++ lib.optional (self ? rev) ./b.nix;
+  config.x = lib.mkIf config.y 1;
+  options.z = lib.mkOption { default = config.y; };
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nested-modules
+//- default.nix
+{ config, lib, options, ... }:
+{
+  imports = [
+    ({ ... }: { options.y = lib.mkOption { default = config.x; }; })
+    ({ ... }: { imports = lib.optional config.x ./a.nix; })
+    (if config.x then ./c.nix else ./d.nix)
+    { imports = lib.optional options.z.enable ./e.nix; }
+    { config.y = config.x; }
+    (lib.mkIf config.x { })
+    (lib.mkRemovedOptionModule [ "a" ] "see ${options.b}")
+  ] ++ map (m: if config.x then m else m) [ ./b.nix ];
+}
+//- expected.snap
+-- default.nix
+default.nix:5:40: warning[module-imports-recursion]: `config` in `imports` causes infinite recursion
+  |
+5 |     ({ ... }: { imports = lib.optional config.x ./a.nix; })
+  |                                        ^^^^^^
+default.nix:6:9: warning[module-imports-recursion]: `config` in `imports` causes infinite recursion
+  |
+6 |     (if config.x then ./c.nix else ./d.nix)
+  |         ^^^^^^
+default.nix:7:30: warning[module-imports-recursion]: `options` in `imports` causes infinite recursion
+  |
+7 |     { imports = lib.optional options.z.enable ./e.nix; }
+  |                              ^^^^^^^
+
+=== not-modules
+//- default.nix
+[
+  ({ config, ... }: { config.x = config.y; })
+  { imports = [ ./a.nix ]; }
+  ({ config, ... }: { "${config.name}" = 1; })
+  ({ config, ... }: { imports.a = 1; other = config; })
+  ({ config, ... }: { importsFrom = config; })
+  ({ config }: config.imports)
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== options-and-order
+//- default.nix
+{ options, config, lib, ... }:
+{
+  imports = [
+    (if options ? foo then ./a.nix else ./b.nix)
+    (import ./c.nix { inherit config; })
+  ] ++ lib.optionals (config ? y) [ ./d.nix ];
+}
+//- expected.snap
+-- default.nix
+default.nix:4:9: warning[module-imports-recursion]: `options` in `imports` causes infinite recursion
+  |
+4 |     (if options ? foo then ./a.nix else ./b.nix)
+  |         ^^^^^^^
+default.nix:6:23: warning[module-imports-recursion]: `config` in `imports` causes infinite recursion
+  |
+6 |   ] ++ lib.optionals (config ? y) [ ./d.nix ];
+  |                       ^^^^^^
+
+=== pkgs-in-imports
+//- default.nix
+{ pkgs, lib, ... }:
+{
+  imports = lib.optionals pkgs.stdenv.isLinux [ ./linux.nix ];
+}
+//- expected.snap
+-- default.nix
+default.nix:3:27: warning[module-imports-recursion]: `pkgs` in `imports` causes infinite recursion
+  |
+3 |   imports = lib.optionals pkgs.stdenv.isLinux [ ./linux.nix ];
+  |                           ^^^^
+
+=== shadowed
+//- default.nix
+{ config, pkgs, lib, ... }:
+{
+  imports =
+    let config = { x = true; }; in lib.optional config.x ./a.nix
+    ++ map (pkgs: pkgs.name) [ ]
+    ++ [ ({ config, ... }: { imports = lib.optional config.x ./b.nix; }) ];
+}
+//- expected.snap
+-- default.nix
+default.nix:6:53: warning[module-imports-recursion]: `config` in `imports` causes infinite recursion
+  |
+6 |     ++ [ ({ config, ... }: { imports = lib.optional config.x ./b.nix; }) ];
+  |                                                     ^^^^^^
+
+=== simple-argument
+//- default.nix
+args: {
+  imports = lib.optional args.config.x ./a.nix;
+}
+//- expected.snap
+-- default.nix
+default.nix:2:26: warning[module-imports-recursion]: `args.config.x` in `imports` causes infinite recursion
+  |
+2 |   imports = lib.optional args.config.x ./a.nix;
+  |                          ^^^^^^^^^^^^^
+
+=== suppressed-and-nonascii
+//- default.nix
+{ pkgs, config, lib, ... }:
+{
+  imports = [
+    ./a.nix
+  ] ++ lib.optionals pkgs.stdenv.isLinux [ "./größe.nix" ] # nib: ignore[module-imports-recursion]
+    ++ lib.optional config."日本" ./b.nix; # Größe
+}
+//- expected.snap
+-- default.nix
+default.nix:6:21: warning[module-imports-recursion]: `config` in `imports` causes infinite recursion
+  |
+6 |     ++ lib.optional config."日本" ./b.nix; # Größe
+  |                     ^^^^^^
+
+=== wrapped-body
+//- default.nix
+{ config, ... }:
+let
+  helper = 1;
+in
+(with builtins; {
+  imports = [ (if config.x then ./a.nix else ./b.nix) ];
+  inherit helper;
+})
+//- expected.snap
+-- default.nix
+default.nix:6:19: warning[module-imports-recursion]: `config` in `imports` causes infinite recursion
+  |
+6 |   imports = [ (if config.x then ./a.nix else ./b.nix) ];
+  |                   ^^^^^^
+

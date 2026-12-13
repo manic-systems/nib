@@ -1,0 +1,593 @@
+=== all-dead
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+  b = 2;
+in 3
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `a`
+  |
+3 |   a = 1;
+  |   ^
+  = fix (safe): Remove unused `let`
+default.nix:4:3: warning[unused-binding]: unused binding `b`
+  |
+4 |   b = 2;
+  |   ^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+3
+
+=== all-used
+//- default.nix
+# nib-test: eval
+let a = 1; b = a + 1; in b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== comment-above-binding
+//- default.nix
+# nib-test: eval
+let
+  # general remark
+
+  # about dead
+  dead = 1;
+  alive = 2;
+in alive
+//- expected.snap
+-- default.nix
+default.nix:6:3: warning[unused-binding]: unused binding `dead`
+  |
+6 |   dead = 1;
+  |   ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  # general remark
+
+  # about dead
+  alive = 2;
+in alive
+
+=== comments-around-removed
+//- default.nix
+# nib-test: eval
+let
+  # explains alive
+  alive = 2;
+  dead = 1; # trailing note about dead
+in alive
+//- expected.snap
+-- default.nix
+default.nix:5:3: warning[unused-binding]: unused binding `dead`
+  |
+5 |   dead = 1; # trailing note about dead
+  |   ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  # explains alive
+  alive = 2;
+in alive
+
+=== deadnix-skip-above
+//- default.nix
+# nib-test: eval
+let
+  # deadnix: skip
+  dead = 1;
+in 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== dotted-binding
+//- default.nix
+# nib-test: eval
+let
+  a.x = 1;
+  a.y = 2;
+  b = 3;
+in b
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `a`
+  |
+3 |   a.x = 1;
+  |   ^
+  = fix (safe): Remove `a`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  b = 3;
+in b
+
+=== ignore-above
+//- default.nix
+# nib-test: eval
+let
+  # nib: ignore[unused-binding]
+  dead = 1;
+in 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== ignore-file
+//- default.nix
+# nib-test: eval
+# nib: ignore-file
+let dead = 1; in 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== ignore-trailing
+//- default.nix
+# nib-test: eval
+let
+  dead = 1; # nib: ignore[unused-binding]
+in 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inherit-from-partial
+//- default.nix
+# nib-test: eval
+let
+  x = { a = 1; b = 2; };
+  inherit (x) a b;
+in a
+//- expected.snap
+-- default.nix
+default.nix:4:17: warning[unused-binding]: unused inherited binding `b`
+  |
+4 |   inherit (x) a b;
+  |                 ^
+  = fix (safe): Remove `b`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  x = { a = 1; b = 2; };
+  inherit (x) a;
+in a
+
+=== inherit-partial-builtins
+//- default.nix
+# nib-test: eval
+let inherit (builtins) length head; in length [ 1 2 ]
+//- expected.snap
+-- default.nix
+default.nix:2:31: warning[unused-binding]: unused inherited binding `head`
+  |
+2 | let inherit (builtins) length head; in length [ 1 2 ]
+  |                               ^^^^
+  = fix (safe): Remove `head`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let inherit (builtins) length; in length [ 1 2 ]
+
+=== mutually-recursive-dead
+//- default.nix
+# nib-test: eval
+let
+  a = b;
+  b = a;
+in 1
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `a`
+  |
+3 |   a = b;
+  |   ^
+  = note: used only by unused binding `b`
+  = fix (safe): Remove unused `let`
+default.nix:4:3: warning[unused-binding]: unused binding `b`
+  |
+4 |   b = a;
+  |   ^
+  = note: used only by unused binding `a`
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+1
+
+=== nested-lets-both-dead
+//- default.nix
+# nib-test: eval
+let a = 1; in let b = 2; in 3
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[unused-binding]: unused binding `a`
+  |
+2 | let a = 1; in let b = 2; in 3
+  |     ^
+  = fix (safe): Remove unused `let`
+default.nix:2:19: warning[unused-binding]: unused binding `b`
+  |
+2 | let a = 1; in let b = 2; in 3
+  |                   ^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+3
+
+=== nib-comment-blocks-let-removal
+//- default.nix
+# nib-test: eval
+let
+  # keep this note
+  a = 1;
+in 2
+//- expected.snap
+-- default.nix
+default.nix:4:3: warning[unused-binding]: unused binding `a`
+  |
+4 |   a = 1;
+  |   ^
+  = fix (safe): Remove `a`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  # keep this note
+in 2
+
+=== nib-dead-nested-let
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+  b = let c = a; in c;
+  d = 3;
+in d
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `a`
+  |
+3 |   a = 1;
+  |   ^
+  = note: used only by unused binding `c`
+  = fix (safe): Remove `a`
+default.nix:4:3: warning[unused-binding]: unused binding `b`
+  |
+4 |   b = let c = a; in c;
+  |   ^
+  = fix (safe): Remove `b`
+default.nix:4:11: warning[unused-binding]: unused binding `c`
+  |
+4 |   b = let c = a; in c;
+  |           ^
+  = note: used only by unused binding `b`
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  d = 3;
+in d
+
+=== nib-formal-default-keeps-binding
+//- default.nix
+# nib-test: eval
+let
+  fallback = 1;
+in
+({ x ? fallback }: 2) { }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nib-inherit-all-names-dead
+//- default.nix
+# nib-test: eval
+let
+  set = { a = 1; b = 2; };
+  inherit (set) a b;
+in set.a
+//- expected.snap
+-- default.nix
+default.nix:4:17: warning[unused-binding]: unused inherited binding `a`
+  |
+4 |   inherit (set) a b;
+  |                 ^
+  = fix (safe): Remove `a`
+default.nix:4:19: warning[unused-binding]: unused inherited binding `b`
+  |
+4 |   inherit (set) a b;
+  |                   ^
+  = fix (safe): Remove `b`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  set = { a = 1; b = 2; };
+in set.a
+
+=== nib-inherit-source-dies-with-names
+//- default.nix
+# nib-test: eval
+let
+  set = { a = 1; };
+  inherit (set) a;
+  keep = 2;
+in keep
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `set`
+  |
+3 |   set = { a = 1; };
+  |   ^^^
+  = note: used only by unused binding `a`
+  = fix (safe): Remove `set`
+default.nix:4:17: warning[unused-binding]: unused inherited binding `a`
+  |
+4 |   inherit (set) a;
+  |                 ^
+  = fix (safe): Remove `a`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  keep = 2;
+in keep
+
+=== nib-inline-several-dead
+//- default.nix
+# nib-test: eval
+let x = 1; y = 2; z = 3; in y
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[unused-binding]: unused binding `x`
+  |
+2 | let x = 1; y = 2; z = 3; in y
+  |     ^
+  = fix (safe): Remove `x`
+default.nix:2:19: warning[unused-binding]: unused binding `z`
+  |
+2 | let x = 1; y = 2; z = 3; in y
+  |                   ^
+  = fix (safe): Remove `z`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let y = 2; in y
+
+=== nib-lambda-argument-shadows
+//- default.nix
+# nib-test: eval
+let
+  x = 1;
+  f = x: x + 1;
+in f 2
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `x`
+  |
+3 |   x = 1;
+  |   ^
+  = fix (safe): Remove `x`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  f = x: x + 1;
+in f 2
+
+=== nib-legacy-let-is-not-reported
+//- default.nix
+let { a = 1; unused = 2; body = a; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nib-plain-inherit-reads-outer
+//- default.nix
+# nib-test: eval
+let
+  outer = 1;
+in
+let
+  inherit outer;
+in 2
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `outer`
+  |
+3 |   outer = 1;
+  |   ^^^^^
+  = note: used only by unused binding `outer`
+  = fix (safe): Remove unused `let`
+default.nix:6:11: warning[unused-binding]: unused inherited binding `outer`
+  |
+6 |   inherit outer;
+  |           ^^^^^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+2
+
+=== nib-rec-attribute-keeps-binding
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+in rec { b = a; c = b; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nib-with-does-not-shadow-let
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+in
+with { a = 2; };
+a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== odd-indentation
+//- default.nix
+# nib-test: eval
+let
+	tab = 1;
+      dead =
+        1;
+   alive = tab;
+in alive
+//- expected.snap
+-- default.nix
+default.nix:4:7: warning[unused-binding]: unused binding `dead`
+  |
+4 |       dead =
+  |       ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+	tab = 1;
+   alive = tab;
+in alive
+
+=== one-dead-of-several
+//- default.nix
+# nib-test: eval
+let
+  dead = 1;
+  alive = 2;
+in alive
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `dead`
+  |
+3 |   dead = 1;
+  |   ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  alive = 2;
+in alive
+
+=== shadowed-inner
+//- default.nix
+# nib-test: eval
+let a = 1; in let a = 2; in a
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[unused-binding]: unused binding `a`
+  |
+2 | let a = 1; in let a = 2; in a
+  |     ^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 2; in a
+
+=== single-line-let
+//- default.nix
+# nib-test: eval
+let dead = 1; alive = 2; in alive
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[unused-binding]: unused binding `dead`
+  |
+2 | let dead = 1; alive = 2; in alive
+  |     ^^^^
+  = fix (safe): Remove `dead`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let alive = 2; in alive
+
+=== transitive-chain
+//- default.nix
+# nib-test: eval
+let
+  a = 1;
+  b = a;
+  c = 3;
+in c
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-binding]: unused binding `a`
+  |
+3 |   a = 1;
+  |   ^
+  = note: used only by unused binding `b`
+  = fix (safe): Remove `a`
+default.nix:4:3: warning[unused-binding]: unused binding `b`
+  |
+4 |   b = a;
+  |   ^
+  = fix (safe): Remove `b`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  c = 3;
+in c
+
+=== underscore-prefix
+//- default.nix
+# nib-test: eval
+let _a = 1; in 2
+//- expected.snap
+-- default.nix
+default.nix:2:5: warning[unused-binding]: unused binding `_a`
+  |
+2 | let _a = 1; in 2
+  |     ^^
+  = fix (safe): Remove unused `let`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+2
+
+=== used-as-dynamic-key
+//- default.nix
+# nib-test: eval
+let k = "n"; in { ${k} = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== used-in-interpolation
+//- default.nix
+# nib-test: eval
+let a = "x"; in "v=${a}"
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== used-in-lambda
+//- default.nix
+# nib-test: eval
+let a = 1; f = x: x + a; in f 2
+//- expected.snap
+-- default.nix
+no diagnostics
+

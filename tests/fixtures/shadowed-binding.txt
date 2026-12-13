@@ -1,0 +1,98 @@
+=== argument-shadows-argument
+//- default.nix
+a: b: a: a + b
+//- expected.snap
+-- default.nix
+default.nix:1:7: hint[shadowed-binding]: `a` shadows an outer binding
+  |
+1 | a: b: a: a + b
+  |       ^
+  = note (1:1): outer binding of `a`
+
+=== argument-shadows-let
+//- default.nix
+# nib-test: eval
+let x = 1; in (x: x) 2
+//- expected.snap
+-- default.nix
+default.nix:2:16: hint[shadowed-binding]: `x` shadows an outer binding
+  |
+2 | let x = 1; in (x: x) 2
+  |                ^
+  = note (2:5): outer binding of `x`
+
+=== different-names
+//- default.nix
+# nib-test: eval
+let a = 1; in let b = 2; in a + b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== formal-shadows-let
+//- default.nix
+let x = 1; in { x, y }: x + y
+//- expected.snap
+-- default.nix
+default.nix:1:17: hint[shadowed-binding]: `x` shadows an outer binding
+  |
+1 | let x = 1; in { x, y }: x + y
+  |                 ^
+  = note (1:5): outer binding of `x`
+
+=== let-in-let
+//- default.nix
+# nib-test: eval
+let a = 1; in let a = 2; in a
+//- expected.snap
+-- default.nix
+default.nix:2:19: hint[shadowed-binding]: `a` shadows an outer binding
+  |
+2 | let a = 1; in let a = 2; in a
+  |                   ^
+  = note (2:5): outer binding of `a`
+
+=== nonrec-attrset-key
+//- default.nix
+# nib-test: eval
+let a = 1; in { a = 2; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== plain-inherit
+//- default.nix
+# nib-test: eval
+let a = 1; in let inherit a; in a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== rec-attr-shadows-let
+//- default.nix
+# nib-test: eval
+let a = 1; in rec { a = 2; b = a; }
+//- expected.snap
+-- default.nix
+default.nix:2:21: hint[shadowed-binding]: `a` shadows an outer binding
+  |
+2 | let a = 1; in rec { a = 2; b = a; }
+  |                     ^
+  = note (2:5): outer binding of `a`
+
+=== sibling-scopes
+//- default.nix
+# nib-test: eval
+[ (let a = 1; in a) (let a = 2; in a) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== underscore-names
+//- default.nix
+# nib-test: eval
+let _x = 1; in let _x = 2; in _x
+//- expected.snap
+-- default.nix
+no diagnostics
+

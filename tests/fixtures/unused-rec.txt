@@ -1,0 +1,136 @@
+=== dynamic-key-reference
+//- default.nix
+# nib-test: eval
+rec { a = "x"; ${a} = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== empty
+//- default.nix
+# nib-test: eval
+rec { }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-rec]: unnecessary `rec`
+  |
+2 | rec { }
+  | ^^^
+  = fix (safe): Remove `rec`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ }
+
+=== inherit-from-sibling
+//- default.nix
+# nib-test: eval
+rec { a = { x = 1; }; inherit (a) x; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inner-shadows
+//- default.nix
+# nib-test: eval
+rec { a = 1; b = let a = 2; in a; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-rec]: unnecessary `rec`
+  |
+2 | rec { a = 1; b = let a = 2; in a; }
+  | ^^^
+  = fix (safe): Remove `rec`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ a = 1; b = let a = 2; in a; }
+
+=== nested-outer-unused
+//- default.nix
+# nib-test: eval
+rec { a = rec { x = 1; y = x; }; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-rec]: unnecessary `rec`
+  |
+2 | rec { a = rec { x = 1; y = x; }; }
+  | ^^^
+  = fix (safe): Remove `rec`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ a = rec { x = 1; y = x; }; }
+
+=== no-references
+//- default.nix
+# nib-test: eval
+rec { a = 1; b = 2; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-rec]: unnecessary `rec`
+  |
+2 | rec { a = 1; b = 2; }
+  | ^^^
+  = fix (safe): Remove `rec`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ a = 1; b = 2; }
+
+=== no-space
+//- default.nix
+# nib-test: eval
+rec{a=1;}
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-rec]: unnecessary `rec`
+  |
+2 | rec{a=1;}
+  | ^^^
+  = fix (safe): Remove `rec`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{a=1;}
+
+=== no-space-and-comment
+//- default.nix
+# nib-test: eval
+rec # needed once
+{ a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-rec]: unnecessary `rec`
+  |
+2 | rec # needed once
+  | ^^^
+  = fix (safe): Remove `rec`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+# needed once
+{ a = 1; }
+
+=== overrides
+//- default.nix
+rec { a = 1; __overrides = { a = 2; }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== reference-in-lambda
+//- default.nix
+rec { f = x: g x; g = y: y; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== sibling-reference
+//- default.nix
+# nib-test: eval
+rec { a = 1; b = a; }
+//- expected.snap
+-- default.nix
+no diagnostics
+

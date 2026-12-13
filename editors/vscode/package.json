@@ -1,0 +1,87 @@
+{
+  "name": "nib",
+  "displayName": "nib",
+  "description": "Nix linter and language server client for nib.",
+  "version": "0.1.0",
+  "publisher": "manic-systems",
+  "license": "EUPL-1.2",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/manic-systems/nib.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "nix",
+    "lsp",
+    "linter"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:nix"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "nib runs the program named by nib.server.path, so that setting is ignored in untrusted workspaces.",
+      "restrictedConfigurations": [
+        "nib.server.path"
+      ]
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "nix",
+        "aliases": [
+          "Nix"
+        ],
+        "extensions": [
+          ".nix"
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "nib",
+      "properties": {
+        "nib.server.path": {
+          "type": "string",
+          "default": "nib",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `nib` executable. A bare name is looked up in `PATH`. The extension runs it as `nib lsp`."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "nib.restartServer",
+        "title": "Restart Language Server",
+        "category": "nib"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "watch": "tsc -p . --watch",
+    "prepackage": "node -e \"require('fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
+    "package": "vsce package",
+    "vscode:prepublish": "npm run build"
+  },
+  "dependencies": {
+    "vscode-languageclient": "11.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "@types/vscode": "1.91.0",
+    "@vscode/vsce": "4.1.1",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,65 @@
+=== moves
+//- data.nix
+1
+//- helper.nix
+{ value = import ./data.nix; self = ./helper.nix; }
+//- lib/default.nix
+{ helper = import ../helper.nix; data = ./../data.nix; }
+//- main.nix
+{
+  lib = import ./lib;
+# ^ file-rename lib/default.nix -> lib/core.nix
+# ^ file-rename lib -> library
+# ^ file-rename helper.nix -> sub/deeper/helper.nix
+# ^ file-rename main.nix -> sub/main.nix
+  helper = import ./helper.nix;
+  user = import ./sub/user.nix;
+  absolute = /etc/hosts;
+}
+//- sub/user.nix
+import ../lib
+//- expected.snap
+-- main.nix:2:3-2:4 file-rename lib/default.nix -> lib/core.nix
+1 edits:
+  {
+    lib = import ./lib/core.nix;
+    helper = import ./helper.nix;
+    user = import ./sub/user.nix;
+    absolute = /etc/hosts;
+  }
+sub/user.nix: 1 edits:
+  import ../lib/core.nix
+
+-- main.nix:2:3-2:4 file-rename lib -> library
+1 edits:
+  {
+    lib = import ./library;
+    helper = import ./helper.nix;
+    user = import ./sub/user.nix;
+    absolute = /etc/hosts;
+  }
+sub/user.nix: 1 edits:
+  import ../library
+
+-- main.nix:2:3-2:4 file-rename helper.nix -> sub/deeper/helper.nix
+1 edits:
+  {
+    lib = import ./lib;
+    helper = import ./sub/deeper/helper.nix;
+    user = import ./sub/user.nix;
+    absolute = /etc/hosts;
+  }
+helper.nix: 1 edits:
+  { value = import ../../data.nix; self = ./helper.nix; }
+lib/default.nix: 1 edits:
+  { helper = import ../sub/deeper/helper.nix; data = ./../data.nix; }
+
+-- main.nix:2:3-2:4 file-rename main.nix -> sub/main.nix
+3 edits:
+  {
+    lib = import ../lib;
+    helper = import ../helper.nix;
+    user = import ./user.nix;
+    absolute = /etc/hosts;
+  }
+

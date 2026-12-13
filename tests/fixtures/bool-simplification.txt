@@ -1,0 +1,150 @@
+=== comment-inside-parentheses
+//- default.nix
+let a = 1; b = 2; in !( # why
+  a == b)
+//- expected.snap
+-- default.nix
+default.nix:1:22: warning[bool-simplification]: use `!=` instead of negating `==`
+  |
+1 | let a = 1; b = 2; in !( # why
+  |                      ^^^^^^^^
+2 |   a == b)
+  |   ^^^^^^^
+
+=== complex-operands
+//- default.nix
+# nib-test: eval
+!(1 + 1 == 3)
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[bool-simplification]: use `!=` instead of negating `==`
+  |
+2 | !(1 + 1 == 3)
+  | ^^^^^^^^^^^^^
+  = fix (safe): Use `!=`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+1 + 1 != 3
+
+=== needs-parentheses
+//- default.nix
+# nib-test: eval
+let a = 1; b = 2; c = true; in !(a == b) == c
+//- expected.snap
+-- default.nix
+default.nix:2:32: warning[bool-simplification]: use `!=` instead of negating `==`
+  |
+2 | let a = 1; b = 2; c = true; in !(a == b) == c
+  |                                ^^^^^^^^^
+  = fix (safe): Use `!=`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; c = true; in (a != b) == c
+
+=== not-and
+//- default.nix
+# nib-test: eval
+let a = true; b = false; in !(a && b)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== not-equal
+//- default.nix
+# nib-test: eval
+let a = 1; b = 2; in !(a == b)
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[bool-simplification]: use `!=` instead of negating `==`
+  |
+2 | let a = 1; b = 2; in !(a == b)
+  |                      ^^^^^^^^^
+  = fix (safe): Use `!=`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; in a != b
+
+=== not-less-than
+//- default.nix
+# nib-test: eval
+let a = 1; b = 2; in !(a < b)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== not-not-equal
+//- default.nix
+# nib-test: eval
+let a = 1; b = 2; in !(a != b)
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[bool-simplification]: use `==` instead of negating `!=`
+  |
+2 | let a = 1; b = 2; in !(a != b)
+  |                      ^^^^^^^^^
+  = fix (safe): Use `==`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; in a == b
+
+=== not-variable
+//- default.nix
+# nib-test: eval
+let a = true; in !a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== plain-comparison
+//- default.nix
+# nib-test: eval
+1 == 2
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== two-in-one-expression
+//- default.nix
+# nib-test: eval
+let a = 1; b = 2; c = 3; d = 3; in !(a == b) && !(c != d)
+//- expected.snap
+-- default.nix
+default.nix:2:36: warning[bool-simplification]: use `!=` instead of negating `==`
+  |
+2 | let a = 1; b = 2; c = 3; d = 3; in !(a == b) && !(c != d)
+  |                                    ^^^^^^^^^
+  = fix (safe): Use `!=`
+default.nix:2:49: warning[bool-simplification]: use `==` instead of negating `!=`
+  |
+2 | let a = 1; b = 2; c = 3; d = 3; in !(a == b) && !(c != d)
+  |                                                 ^^^^^^^^^
+  = fix (safe): Use `==`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; c = 3; d = 3; in a != b && c == d
+
+=== with-comment
+//- default.nix
+# nib-test: eval
+let a = 1; b = 2; in
+# different?
+!(a == b) # done
+//- expected.snap
+-- default.nix
+default.nix:4:1: warning[bool-simplification]: use `!=` instead of negating `==`
+  |
+4 | !(a == b) # done
+  | ^^^^^^^^^
+  = fix (safe): Use `!=`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 1; b = 2; in
+# different?
+a != b # done
+

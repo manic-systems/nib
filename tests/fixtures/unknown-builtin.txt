@@ -1,0 +1,130 @@
+=== deeper-select
+//- default.nix
+builtins.foo.bar
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[unknown-builtin]: unknown builtin `foo`
+  |
+1 | builtins.foo.bar
+  | ^^^^^^^^^^^^
+
+=== dynamic-name
+//- default.nix
+# nib-test: eval
+let n = "map"; in builtins.${n} (x: x) [ 1 ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== guard-for-other-name
+//- default.nix
+if builtins ? foo then builtins.bar else null
+//- expected.snap
+-- default.nix
+default.nix:1:24: warning[unknown-builtin]: unknown builtin `bar`
+  |
+1 | if builtins ? foo then builtins.bar else null
+  |                        ^^^^^^^^^^^^
+
+=== guarded-and
+//- default.nix
+# nib-test: eval
+builtins ? foo && builtins.foo
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== guarded-if
+//- default.nix
+# nib-test: eval
+if builtins ? foo then builtins.foo else null
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== has-attr-test
+//- default.nix
+# nib-test: eval
+builtins ? foo
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inside-guard-condition
+//- default.nix
+if builtins.foo then 1 else 2
+//- expected.snap
+-- default.nix
+default.nix:1:4: warning[unknown-builtin]: unknown builtin `foo`
+  |
+1 | if builtins.foo then 1 else 2
+  |    ^^^^^^^^^^^^
+
+=== known-names
+//- default.nix
+[ builtins.map builtins.attrNames builtins.nixVersion builtins.currentSystem builtins.length builtins.fromJSON ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== missing-name
+//- default.nix
+builtins.doesNotExist
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[unknown-builtin]: unknown builtin `doesNotExist`
+  |
+1 | builtins.doesNotExist
+  | ^^^^^^^^^^^^^^^^^^^^^
+
+=== or-default
+//- default.nix
+# nib-test: eval
+builtins.foo or null
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== prime-name
+//- default.nix
+# nib-test: eval
+[ (builtins.foldl' (a: b: a + b) 0 [ 1 ]) (builtins ? getFlake) ]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== quoted-name
+//- default.nix
+builtins."nope"
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[unknown-builtin]: unknown builtin `nope`
+  |
+1 | builtins."nope"
+  | ^^^^^^^^^^^^^^^
+
+=== shadowed-builtins
+//- default.nix
+# nib-test: eval
+let builtins = { foo = 1; }; in builtins.foo
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== typo-in-call
+//- default.nix
+builtins.mapp (x: x) [ 1 ]
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[unknown-builtin]: unknown builtin `mapp`. Did you mean `map`?
+  |
+1 | builtins.mapp (x: x) [ 1 ]
+  | ^^^^^^^^^^^^^
+
+=== with-builtins
+//- default.nix
+with builtins; mapp
+//- expected.snap
+-- default.nix
+no diagnostics
+

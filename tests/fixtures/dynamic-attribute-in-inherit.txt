@@ -1,0 +1,38 @@
+=== from-set
+//- default.nix
+{ inherit (s) ${n}; }
+//- expected.snap
+-- default.nix
+default.nix:1:15: error[dynamic-attribute-in-inherit]: `inherit` requires static names
+  |
+1 | { inherit (s) ${n}; }
+  |               ^^^^
+
+=== interpolated-string
+//- default.nix
+let s = { }; in { inherit (s) "${n}"; }
+//- expected.snap
+-- default.nix
+default.nix:1:31: error[dynamic-attribute-in-inherit]: `inherit` requires static names
+  |
+1 | let s = { }; in { inherit (s) "${n}"; }
+  |                               ^^^^^^
+
+=== simple
+//- default.nix
+{ inherit ${x}; }
+//- expected.snap
+-- default.nix
+default.nix:1:11: error[dynamic-attribute-in-inherit]: `inherit` requires static names
+  |
+1 | { inherit ${x}; }
+  |           ^^^^
+
+=== static-quoted-ok
+//- default.nix
+# nib-test: eval
+let s = { "a b" = 1; }; in { inherit (s) "a b"; }
+//- expected.snap
+-- default.nix
+no diagnostics
+

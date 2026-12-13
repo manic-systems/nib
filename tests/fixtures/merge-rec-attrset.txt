@@ -1,0 +1,98 @@
+=== deep-rec
+//- default.nix
+{ a.b.c = rec { x = 1; }; a.b.c.y = 2; }
+//- expected.snap
+-- default.nix
+default.nix:1:7: warning[merge-rec-attrset]: `c` merges a `rec` set with other definitions
+  |
+1 | { a.b.c = rec { x = 1; }; a.b.c.y = 2; }
+  |       ^
+  = note (1:31): other definition of `c`
+
+=== different-attributes
+//- default.nix
+# nib-test: eval
+{ a = rec { x = 1; y = x; }; b.y = 2; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inside-let
+//- default.nix
+let
+  a = rec { x = 1; };
+  a.y = 2;
+in a
+//- expected.snap
+-- default.nix
+default.nix:2:3: warning[merge-rec-attrset]: `a` merges a `rec` set with other definitions
+  |
+2 |   a = rec { x = 1; };
+  |   ^
+  = note (3:3): other definition of `a`
+
+=== nested-dotted
+//- default.nix
+{ a.b = rec { x = 1; }; a.b.y = 2; }
+//- expected.snap
+-- default.nix
+default.nix:1:5: warning[merge-rec-attrset]: `b` merges a `rec` set with other definitions
+  |
+1 | { a.b = rec { x = 1; }; a.b.y = 2; }
+  |     ^
+  = note (1:27): other definition of `b`
+
+=== non-set-value
+//- default.nix
+{ a = rec { x = 1; }; a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:1:23: error[conflicting-attribute]: conflicting definitions of `a`
+  |
+1 | { a = rec { x = 1; }; a = 1; }
+  |                       ^
+
+=== rec-first
+//- default.nix
+{ a = rec { x = 1; }; a.y = 2; }
+//- expected.snap
+-- default.nix
+default.nix:1:3: warning[merge-rec-attrset]: `a` merges a `rec` set with other definitions
+  |
+1 | { a = rec { x = 1; }; a.y = 2; }
+  |   ^
+  = note (1:23): other definition of `a`
+
+=== rec-second
+//- default.nix
+{
+  a.y = 2;
+  a = rec { x = 1; };
+}
+//- expected.snap
+-- default.nix
+default.nix:2:3: warning[merge-rec-attrset]: `a` merges a `rec` set with other definitions
+  |
+2 |   a.y = 2;
+  |   ^
+  = note (3:3): other definition of `a`
+
+=== two-plain-sets
+//- default.nix
+# nib-test: eval
+{ a = { x = 1; }; a.y = 2; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== two-recs
+//- default.nix
+{ b = rec { x = 1; }; b = rec { y = 1; }; }
+//- expected.snap
+-- default.nix
+default.nix:1:3: warning[merge-rec-attrset]: `b` merges a `rec` set with other definitions
+  |
+1 | { b = rec { x = 1; }; b = rec { y = 1; }; }
+  |   ^
+  = note (1:23): other definition of `b`
+

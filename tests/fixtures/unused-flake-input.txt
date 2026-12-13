@@ -1,0 +1,129 @@
+=== alias-escapes
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.extra.url = "github:example/extra";
+  outputs = { self, nixpkgs, ... }@inputs: import ./outputs.nix inputs;
+}
+//- outputs.nix
+{ self, nixpkgs, ... }: { }
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+-- outputs.nix
+no diagnostics
+
+=== alias-unused
+//- flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs";
+    extra.url = "github:example/extra";
+  };
+  outputs = inputs@{ self, nixpkgs, ... }: { lib = nixpkgs.lib; };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:5: warning[unused-flake-input]: `outputs` ignores input `extra`
+  |
+4 |     extra.url = "github:example/extra";
+  |     ^^^^^
+  = note: remove the input and run `nix flake lock`
+
+=== argument-escapes
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.extra.url = "github:example/extra";
+  outputs = inputs: { lib = inputs.nixpkgs.lib; };
+}
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+=== followed
+//- flake.nix
+# counts as a use
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.home-manager = {
+    url = "github:nix-community/home-manager";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+  outputs = { self, ... }: { };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:10: warning[unused-flake-input]: `outputs` ignores input `home-manager`
+  |
+4 |   inputs.home-manager = {
+  |          ^^^^^^^^^^^^
+  = note: remove the input and run `nix flake lock`
+
+=== nested-non-flake
+//- flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs";
+    src = {
+      url = "github:example/src";
+      flake = false;
+    };
+  };
+  outputs = { self, nixpkgs, src }: {
+    packages.x86_64-linux.default = nixpkgs.legacyPackages.x86_64-linux.hello;
+  };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:5: warning[unused-flake-input]: `outputs` ignores input `src`
+  |
+4 |     src = {
+  |     ^^^
+  = note: remove the input and run `nix flake lock`
+
+=== not-flake-nix
+//- default.nix
+{
+  inputs.extra.url = "github:example/extra";
+  outputs = { self }: { };
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== self-inputs
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { self }: { lib = self.inputs.nixpkgs.lib; };
+}
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+=== unused-formal
+//- flake.nix
+# (not even named); `nixpkgs` is used
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.flake-utils.url = "github:numtide/flake-utils";
+  inputs.extra.url = "github:example/extra";
+  outputs = { self, nixpkgs, flake-utils }: {
+    packages.x86_64-linux.default = nixpkgs.legacyPackages.x86_64-linux.hello;
+  };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:4:10: warning[unused-flake-input]: `outputs` ignores input `flake-utils`
+  |
+4 |   inputs.flake-utils.url = "github:numtide/flake-utils";
+  |          ^^^^^^^^^^^
+  = note: remove the input and run `nix flake lock`
+flake.nix:5:10: warning[unused-flake-input]: `outputs` ignores input `extra`
+  |
+5 |   inputs.extra.url = "github:example/extra";
+  |          ^^^^^
+  = note: remove the input and run `nix flake lock`
+

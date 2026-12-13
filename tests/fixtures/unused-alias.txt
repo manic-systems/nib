@@ -1,0 +1,125 @@
+=== after-pattern
+//- default.nix
+# nib-test: eval
+let f = { a, ... } @ args: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:22: warning[unused-alias]: unused alias `args`
+  |
+2 | let f = { a, ... } @ args: a; in f { a = 1; }
+  |                      ^^^^
+  = fix (safe): Remove alias `args`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = { a, ... }: a; in f { a = 1; }
+
+=== before-pattern
+//- default.nix
+# nib-test: eval
+let f = args @ { a, ... }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[unused-alias]: unused alias `args`
+  |
+2 | let f = args @ { a, ... }: a; in f { a = 1; }
+  |         ^^^^
+  = fix (safe): Remove alias `args`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = { a, ... }: a; in f { a = 1; }
+
+=== comment-between
+//- default.nix
+# nib-test: eval
+let f = args @ /* the whole set */ { a, ... }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[unused-alias]: unused alias `args`
+  |
+2 | let f = args @ /* the whole set */ { a, ... }: a; in f { a = 1; }
+  |         ^^^^
+
+=== comment-next-to-alias
+//- default.nix
+# nib-test: eval
+let
+  f = { a, ... } @ args # whole set, unused
+  : a;
+in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:3:20: warning[unused-alias]: unused alias `args`
+  |
+3 |   f = { a, ... } @ args # whole set, unused
+  |                    ^^^^
+  = fix (safe): Remove alias `args`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  f = { a, ... } # whole set, unused
+  : a;
+in f { a = 1; }
+
+=== deadnix-skip-multiline
+//- default.nix
+# nib-test: eval
+let
+  # deadnix: skip
+  f = {
+    a,
+    ...
+  } @ args: a;
+in f { a = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== no-spaces
+//- default.nix
+# nib-test: eval
+let f = args@{ a, ... }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[unused-alias]: unused alias `args`
+  |
+2 | let f = args@{ a, ... }: a; in f { a = 1; }
+  |         ^^^^
+  = fix (safe): Remove alias `args`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = { a, ... }: a; in f { a = 1; }
+
+=== top-level
+//- default.nix
+args @ { a, ... }: a
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[unused-alias]: unused alias `args`
+  |
+1 | args @ { a, ... }: a
+  | ^^^^
+  = fix (safe): Remove alias `args`
+
+-- default.nix (fixed, safe)
+{ a, ... }: a
+
+=== used-alias
+//- default.nix
+# nib-test: eval
+let f = args @ { a, ... }: args.a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== used-in-default
+//- default.nix
+# nib-test: eval
+let f = args @ { a, b ? args.a, ... }: b; in f { a = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+

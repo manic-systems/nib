@@ -1,0 +1,1 @@
+nixpkgs=flake:nixpkgs:extra=flake:extra:home-manager=flake:home-manager:locked=flake:locked:global=flake:unknown:branch=flake:nixpkgs/nixos-unstable

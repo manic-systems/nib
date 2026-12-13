@@ -1,0 +1,438 @@
+=== builtin-fetchtarball-global
+//- default.nix
+fetchTarball {
+  url = "https://example.org/source.tar.gz";
+  sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73";
+}
+//- expected.snap
+-- default.nix
+default.nix:3:12: hint[legacy-hash]: use SRI for `sha256`
+  |
+3 |   sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73";
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Convert to SRI
+
+-- default.nix (fixed, safe)
+fetchTarball {
+  url = "https://example.org/source.tar.gz";
+  sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+}
+
+=== builtin-fetchtarball-shadowed
+//- default.nix
+{ fetchTarball }:
+fetchTarball {
+  url = "https://example.org/source.tar.gz";
+  sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73";
+}
+//- expected.snap
+-- default.nix
+default.nix:4:12: hint[legacy-hash]: use SRI for `sha256`
+  |
+4 |   sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73";
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI
+
+-- default.nix (fixed, safe and unsafe)
+{ fetchTarball }:
+fetchTarball {
+  url = "https://example.org/source.tar.gz";
+  sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+}
+
+=== builtin-fetchurl-hex
+//- default.nix
+# nib-test: eval
+builtins.fetchurl {
+  url = "file:///dev/null";
+  name = "empty";
+  sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+}
+//- expected.snap
+-- default.nix
+default.nix:5:12: hint[legacy-hash]: use SRI for `sha256`
+  |
+5 |   sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Convert to SRI
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+builtins.fetchurl {
+  url = "file:///dev/null";
+  name = "empty";
+  sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+}
+
+=== builtin-fetchurl-nix32-comments
+//- default.nix
+# nib-test: eval
+builtins.fetchurl {
+  url = "file:///dev/null";
+  name = "empty";
+  # the pinned content
+  sha256 = /* base-32 */ "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73"; # trailing
+}
+//- expected.snap
+-- default.nix
+default.nix:6:26: hint[legacy-hash]: use SRI for `sha256`
+  |
+6 |   sha256 = /* base-32 */ "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73"; # trailing
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Convert to SRI
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+builtins.fetchurl {
+  url = "file:///dev/null";
+  name = "empty";
+  # the pinned content
+  sha256 = /* base-32 */ "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; # trailing
+}
+
+=== builtin-fetchurl-sri
+//- default.nix
+# nib-test: eval
+builtins.fetchurl {
+  url = "file:///dev/null";
+  name = "empty";
+  sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== builtin-other-builtins
+//- default.nix
+[
+  (builtins.fetchGit { url = "https://example.org/r.git"; sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; })
+  (builtins.fetchTree { type = "tarball"; url = "https://example.org/a.tar"; sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; })
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== cargo-vendor
+//- default.nix
+{ buildGoModule, rustPlatform }: [
+  (buildGoModule { vendorSha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73"; })
+  (rustPlatform.buildRustPackage { cargoSha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:35: hint[legacy-hash]: use `vendorHash` with SRI instead of `vendorSha256`
+  |
+2 |   (buildGoModule { vendorSha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73"; })
+  |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `vendorHash`
+default.nix:3:50: hint[legacy-hash]: use `cargoHash` with SRI instead of `cargoSha256`
+  |
+3 |   (rustPlatform.buildRustPackage { cargoSha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+  |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `cargoHash`
+
+-- default.nix (fixed, safe and unsafe)
+{ buildGoModule, rustPlatform }: [
+  (buildGoModule { vendorHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+  (rustPlatform.buildRustPackage { cargoHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+]
+
+=== fetcher-hash-taken
+//- default.nix
+{ fetchurl }:
+fetchurl {
+  url = "https://example.org/a.tar.gz";
+  hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+  sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+}
+//- expected.snap
+-- default.nix
+default.nix:5:12: hint[legacy-hash]: use SRI for `sha256` (`hash` already set)
+  |
+5 |   sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI
+
+-- default.nix (fixed, safe and unsafe)
+{ fetchurl }:
+fetchurl {
+  url = "https://example.org/a.tar.gz";
+  hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+  sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+}
+
+=== fetcher-rename-formal
+//- default.nix
+{ fetchurl }:
+fetchurl {
+  url = "https://example.org/a.tar.gz";
+  sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73";
+}
+//- expected.snap
+-- default.nix
+default.nix:4:12: hint[legacy-hash]: use `hash` with SRI instead of `sha256`
+  |
+4 |   sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73";
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `hash`
+
+-- default.nix (fixed, safe and unsafe)
+{ fetchurl }:
+fetchurl {
+  url = "https://example.org/a.tar.gz";
+  hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+}
+
+=== fetcher-rename-qualified
+//- default.nix
+{ pkgs }:
+[
+  (pkgs.fetchFromGitHub {
+    owner = "o";
+    repo = "r";
+    rev = "v1";
+    sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+  })
+  (pkgs.fetchzip {
+    url = "https://example.org/a.zip";
+    sha512 = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+  })
+  (pkgs.fetchgit {
+    url = "https://example.org/r.git";
+    rev = "v1";
+    sha1 = "a9993e364706816aba3e25717850c26c9cd0d89d";
+  })
+]
+//- expected.snap
+-- default.nix
+default.nix:7:14: hint[legacy-hash]: use `hash` with SRI instead of `sha256`
+  |
+7 |     sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `hash`
+default.nix:11:14: hint[legacy-hash]: use `hash` with SRI instead of `sha512`
+   |
+11 |     sha512 = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `hash`
+default.nix:16:12: hint[legacy-hash]: use `hash` with SRI instead of `sha1`
+   |
+16 |     sha1 = "a9993e364706816aba3e25717850c26c9cd0d89d";
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `hash`
+
+-- default.nix (fixed, safe and unsafe)
+{ pkgs }:
+[
+  (pkgs.fetchFromGitHub {
+    owner = "o";
+    repo = "r";
+    rev = "v1";
+    hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=";
+  })
+  (pkgs.fetchzip {
+    url = "https://example.org/a.zip";
+    hash = "sha512-3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==";
+  })
+  (pkgs.fetchgit {
+    url = "https://example.org/r.git";
+    rev = "v1";
+    hash = "sha1-qZk+NkcGgWq6PiVxeFDCbJzQ2J0=";
+  })
+]
+
+=== hash-prefixed
+//- default.nix
+{ fetchurl, other }: [
+  (fetchurl { url = "https://example.org/a"; hash = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; })
+  (fetchurl { url = "https://example.org/b"; hash = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73"; })
+  { hash = "sha1:a9993e364706816aba3e25717850c26c9cd0d89d"; }
+  (other { hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; })
+  { hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; }
+]
+//- expected.snap
+-- default.nix
+default.nix:2:53: hint[legacy-hash]: use SRI for `hash`
+  |
+2 |   (fetchurl { url = "https://example.org/a"; hash = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; })
+  |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI
+default.nix:3:53: hint[legacy-hash]: use SRI for `hash`
+  |
+3 |   (fetchurl { url = "https://example.org/b"; hash = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73"; })
+  |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI
+default.nix:4:12: hint[legacy-hash]: use SRI for `hash`
+  |
+4 |   { hash = "sha1:a9993e364706816aba3e25717850c26c9cd0d89d"; }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI
+
+-- default.nix (fixed, safe and unsafe)
+{ fetchurl, other }: [
+  (fetchurl { url = "https://example.org/a"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+  (fetchurl { url = "https://example.org/b"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; })
+  { hash = "sha1-qZk+NkcGgWq6PiVxeFDCbJzQ2J0="; }
+  (other { hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; })
+  { hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; }
+]
+
+=== indented-string
+//- default.nix
+{ fetchurl }:
+fetchurl { url = "u"; sha256 = ''e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855''; }
+//- expected.snap
+-- default.nix
+default.nix:2:32: hint[legacy-hash]: use `hash` with SRI instead of `sha256`
+  |
+2 | fetchurl { url = "u"; sha256 = ''e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855''; }
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `hash`
+
+-- default.nix (fixed, safe and unsafe)
+{ fetchurl }:
+fetchurl { url = "u"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; }
+
+=== malformed
+//- default.nix
+{ fetchurl }: [
+  (fetchurl { url = "u"; sha256 = "abcd"; })
+  (fetchurl { url = "u"; sha256 = "0mdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c7e"; })
+  (fetchurl { url = "u"; sha256 = "zmdqa9w1p6cmli6976v4wi0sw9r4p5prkj7lzfd1877wk11c9c73"; })
+  (fetchurl { url = "u"; sha256 = "g3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; })
+  (fetchurl { url = "u"; sha256 = lib.fakeSha256; })
+  (fetchurl { url = "u"; sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" + ""; })
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nonascii-quoted-name
+//- default.nix
+{ fetchurl }:
+fetchurl {
+  url = "https://example.org/größe/ä.tar.gz"; # Größe
+  "sha256" = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; # ünï
+  meta.description = "日本語";
+}
+//- expected.snap
+-- default.nix
+default.nix:4:14: hint[legacy-hash]: use `hash` with SRI instead of `sha256`
+  |
+4 |   "sha256" = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; # ünï
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `hash`
+
+-- default.nix (fixed, safe and unsafe)
+{ fetchurl }:
+fetchurl {
+  url = "https://example.org/größe/ä.tar.gz"; # Größe
+  hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; # ünï
+  meta.description = "日本語";
+}
+
+=== not-attributes
+//- default.nix
+let
+  sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  h = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+in
+{ fetchurl }: [
+  (fetchurl { url = "u"; sha256 = "${h}"; })
+  sha256
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== outputhash
+//- default.nix
+{
+  a = derivation {
+    name = "x";
+    system = "x86_64-linux";
+    builder = "/bin/sh";
+    outputHashAlgo = "sha256";
+    outputHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  };
+  b = { outputHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; };
+  c = { outputHashAlgo = "sha256"; outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; };
+  d = { outputHashAlgo = "sha256"; outputHash = "not a hash"; };
+}
+//- expected.snap
+-- default.nix
+default.nix:7:18: hint[legacy-hash]: use SRI for `outputHash`
+  |
+7 |     outputHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI
+
+-- default.nix (fixed, safe and unsafe)
+{
+  a = derivation {
+    name = "x";
+    system = "x86_64-linux";
+    builder = "/bin/sh";
+    outputHashAlgo = "sha256";
+    outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+  };
+  b = { outputHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; };
+  c = { outputHashAlgo = "sha256"; outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; };
+  d = { outputHashAlgo = "sha256"; outputHash = "not a hash"; };
+}
+
+=== placeholder
+//- default.nix
+{ fetchurl }: [
+  (fetchurl { url = "u"; sha256 = "0000000000000000000000000000000000000000000000000000"; })
+  (fetchurl { url = "u"; sha256 = "0000000000000000000000000000000000000000000000000000000000000000"; })
+  (fetchurl { url = "u"; hash = "sha256:0000000000000000000000000000000000000000000000000000"; })
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== shadowed-local-fetchurl
+//- default.nix
+# nib-test: eval
+let
+  fetchurl = builtins.fetchurl;
+in
+fetchurl {
+  url = "file:///dev/null";
+  name = "empty";
+  sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+}
+//- expected.snap
+-- default.nix
+default.nix:8:12: hint[legacy-hash]: use SRI for `sha256`
+  |
+8 |   sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let
+  fetchurl = builtins.fetchurl;
+in
+fetchurl {
+  url = "file:///dev/null";
+  name = "empty";
+  sha256 = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+}
+
+=== uppercase-hex
+//- default.nix
+{ fetchurl }: fetchurl { url = "u"; sha256 = "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"; }
+//- expected.snap
+-- default.nix
+default.nix:1:46: hint[legacy-hash]: use `hash` with SRI instead of `sha256`
+  |
+1 | { fetchurl }: fetchurl { url = "u"; sha256 = "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"; }
+  |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Convert to SRI and rename to `hash`
+
+-- default.nix (fixed, safe and unsafe)
+{ fetchurl }: fetchurl { url = "u"; hash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; }
+

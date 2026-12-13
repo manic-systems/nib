@@ -1,0 +1,47 @@
+=== alias-same-name
+//- default.nix
+a @ { a, ... }: a
+//- expected.snap
+-- default.nix
+default.nix:1:1: error[duplicate-formal]: duplicate parameter `a`
+  |
+1 | a @ { a, ... }: a
+  | ^
+
+=== distinct
+//- default.nix
+{ a, b, c ? 1, ... }: a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+{ a, a }: a
+//- expected.snap
+-- default.nix
+default.nix:1:6: error[duplicate-formal]: duplicate parameter `a`
+  |
+1 | { a, a }: a
+  |      ^
+
+=== with-defaults
+//- default.nix
+{ a ? 1, a ? 2 }: a
+//- expected.snap
+-- default.nix
+default.nix:1:10: error[duplicate-formal]: duplicate parameter `a`
+  |
+1 | { a ? 1, a ? 2 }: a
+  |          ^
+
+=== with-ellipsis
+//- default.nix
+{ a, b, b, ... }: a
+//- expected.snap
+-- default.nix
+default.nix:1:9: error[duplicate-formal]: duplicate parameter `b`
+  |
+1 | { a, b, b, ... }: a
+  |         ^
+

@@ -1,0 +1,391 @@
+=== bare-formals
+//- default.nix
+{ lib, mkOption, mkEnableOption, types }: [
+  (mkOption { type = types.bool; default = false; example = true; description = "Whether to enable a."; })
+  (
+    { mkOption, lib, types }:
+    mkOption { type = types.bool; default = false; example = true; description = "Whether to enable b."; }
+  )
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-enable-option]: use `mkEnableOption "a"`
+  |
+2 |   (mkOption { type = types.bool; default = false; example = true; description = "Whether to enable a."; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `mkEnableOption`
+default.nix:5:5: warning[manual-enable-option]: use `mkEnableOption "b"`
+  |
+5 |     mkOption { type = types.bool; default = false; example = true; description = "Whether to enable b."; }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, mkOption, mkEnableOption, types }: [
+  (mkEnableOption "a")
+  (
+    { mkOption, lib, types }:
+    lib.mkEnableOption "b"
+  )
+]
+
+=== bare-no-fix
+//- default.nix
+{ mkOption, types }:
+{
+  options.foo.enable = mkOption {
+    type = types.bool;
+    default = false;
+    example = true;
+    description = "Whether to enable foo.";
+  };
+}
+//- expected.snap
+-- default.nix
+default.nix:3:24: warning[manual-enable-option]: use `mkEnableOption "foo"`
+  |
+3 |   options.foo.enable = mkOption {
+  |                        ^^^^^^^^^^
+4 |     type = types.bool;
+  |     ^^^^^^^^^^^^^^^^^^
+5 |     default = false;
+  |     ^^^^^^^^^^^^^^^^
+6 |     example = true;
+  |     ^^^^^^^^^^^^^^^
+  | ...
+
+=== bare-with-lib
+//- default.nix
+{ lib }:
+with lib;
+{
+  options.foo.enable = mkOption {
+    type = types.bool;
+    default = false;
+    example = true;
+    description = "Whether to enable foo.";
+  };
+}
+//- expected.snap
+-- default.nix
+default.nix:4:24: warning[manual-enable-option]: use `mkEnableOption "foo"`
+  |
+4 |   options.foo.enable = mkOption {
+  |                        ^^^^^^^^^^
+5 |     type = types.bool;
+  |     ^^^^^^^^^^^^^^^^^^
+6 |     default = false;
+  |     ^^^^^^^^^^^^^^^^
+7 |     example = true;
+  |     ^^^^^^^^^^^^^^^
+  | ...
+  = fix (unsafe): Use `mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib }:
+with lib;
+{
+  options.foo.enable = mkEnableOption "foo";
+}
+
+=== comments
+//- default.nix
+{ lib }: [
+  (lib.mkOption {
+    type = lib.types.bool; # always bool
+    default = false;
+    description = "Whether to enable a.";
+  })
+  (lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    # off unless asked for
+    example = true;
+    description = "Whether to enable b.";
+  })
+  # c is documented here
+  (lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable c."; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-enable-option]: use `mkEnableOption "a"`
+  |
+2 |   (lib.mkOption {
+  |    ^^^^^^^^^^^^^^
+3 |     type = lib.types.bool; # always bool
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+4 |     default = false;
+  |     ^^^^^^^^^^^^^^^^
+5 |     description = "Whether to enable a.";
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | ...
+default.nix:7:4: warning[manual-enable-option]: use `mkEnableOption "b"`
+   |
+ 7 |   (lib.mkOption {
+   |    ^^^^^^^^^^^^^^
+ 8 |     type = lib.types.bool;
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+ 9 |     default = false;
+   |     ^^^^^^^^^^^^^^^^
+10 |     # off unless asked for
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   | ...
+default.nix:15:4: warning[manual-enable-option]: use `mkEnableOption "c"`
+   |
+15 |   (lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable c."; })
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib }: [
+  (lib.mkOption {
+    type = lib.types.bool; # always bool
+    default = false;
+    description = "Whether to enable a.";
+  })
+  (lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    # off unless asked for
+    example = true;
+    description = "Whether to enable b.";
+  })
+  # c is documented here
+  (lib.mkEnableOption "c")
+]
+
+=== interpolation
+//- default.nix
+{ lib, name }: [
+  (lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable ${name}."; })
+  (lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable the \"${name}\" daemon (${toString 1})."; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-enable-option]: use `mkEnableOption "${name}"`
+  |
+2 |   (lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable ${name}."; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.mkEnableOption`
+default.nix:3:4: warning[manual-enable-option]: use `mkEnableOption "the \"${name}\" daemon (${toString 1})"`
+  |
+3 |   (lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable the \"${name}\" daemon (${toString 1})."; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, name }: [
+  (lib.mkEnableOption "${name}")
+  (lib.mkEnableOption "the \"${name}\" daemon (${toString 1})")
+]
+
+=== lib-full
+//- default.nix
+{ lib }:
+{
+  options.services.foo.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    example = true;
+    description = "Whether to enable foo.";
+  };
+}
+//- expected.snap
+-- default.nix
+default.nix:3:33: warning[manual-enable-option]: use `mkEnableOption "foo"`
+  |
+3 |   options.services.foo.enable = lib.mkOption {
+  |                                 ^^^^^^^^^^^^^^
+4 |     type = lib.types.bool;
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+5 |     default = false;
+  |     ^^^^^^^^^^^^^^^^
+6 |     example = true;
+  |     ^^^^^^^^^^^^^^^
+  | ...
+  = fix (unsafe): Use `lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib }:
+{
+  options.services.foo.enable = lib.mkEnableOption "foo";
+}
+
+=== neighbours
+//- default.nix
+{ lib }: [
+  (lib.mkOption { type = lib.types.bool; default = true; example = true; description = "Whether to enable foo."; })
+  (lib.mkOption { type = lib.types.str; default = false; description = "Whether to enable foo."; })
+  (lib.mkOption { type = lib.types.bool; default = false; description = "Enable foo."; })
+  (lib.mkOption { type = lib.types.bool; default = false; description = "Whether to enable foo"; })
+  (lib.mkOption { type = lib.types.bool; default = false; description = "Whether to enable foo."; visible = false; })
+  (lib.mkOption { type = lib.types.bool; default = false; example = false; description = "Whether to enable foo."; })
+  (lib.mkOption { default = false; description = "Whether to enable foo."; })
+  (lib.mkOption { type = lib.types.bool; description = "Whether to enable foo."; })
+  (lib.mkOption { type = lib.types.bool; default = false; description = ''Whether to enable foo.''; })
+  (lib.mkOption { type = lib.types.bool; default = false; description = lib.mdDoc "Whether to enable foo."; })
+  (lib.mkOption { inherit (x) type; default = false; description = "Whether to enable foo."; })
+  (other.mkOption { type = lib.types.bool; default = false; description = "Whether to enable foo."; })
+  (lib.mkOption (args // { type = lib.types.bool; }))
+]
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== no-example
+//- default.nix
+{ lib, types }:
+{
+  options.a = lib.mkOption {
+    description = "Whether to enable the a service.";
+    type = types.bool;
+    default = false;
+  };
+  options.b = lib.mkOption {
+    default = false;
+    example = true;
+    type = lib.types.bool;
+    description = "Whether to enable b.";
+  };
+}
+//- expected.snap
+-- default.nix
+default.nix:3:15: warning[manual-enable-option]: use `mkEnableOption "the a service"`
+  |
+3 |   options.a = lib.mkOption {
+  |               ^^^^^^^^^^^^^^
+4 |     description = "Whether to enable the a service.";
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+5 |     type = types.bool;
+  |     ^^^^^^^^^^^^^^^^^^
+6 |     default = false;
+  |     ^^^^^^^^^^^^^^^^
+  | ...
+  = fix (unsafe): Use `lib.mkEnableOption` (adds `example = true`)
+default.nix:8:15: warning[manual-enable-option]: use `mkEnableOption "b"`
+   |
+ 8 |   options.b = lib.mkOption {
+   |               ^^^^^^^^^^^^^^
+ 9 |     default = false;
+   |     ^^^^^^^^^^^^^^^^
+10 |     example = true;
+   |     ^^^^^^^^^^^^^^^
+11 |     type = lib.types.bool;
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   | ...
+  = fix (unsafe): Use `lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, types }:
+{
+  options.a = lib.mkEnableOption "the a service";
+  options.b = lib.mkEnableOption "b";
+}
+
+=== non-ascii
+//- default.nix
+{ lib }:
+lib.mkOption {
+  type = lib.types.bool;
+  default = false;
+  example = true;
+  description = "Whether to enable größe 日本語 ☃.";
+}
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[manual-enable-option]: use `mkEnableOption "größe 日本語 ☃"`
+  |
+2 | lib.mkOption {
+  | ^^^^^^^^^^^^^^
+3 |   type = lib.types.bool;
+  |   ^^^^^^^^^^^^^^^^^^^^^^
+4 |   default = false;
+  |   ^^^^^^^^^^^^^^^^
+5 |   example = true;
+  |   ^^^^^^^^^^^^^^^
+  | ...
+  = fix (unsafe): Use `lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib }:
+lib.mkEnableOption "größe 日本語 ☃"
+
+=== options-qualified
+//- default.nix
+{ lib, pkgs }: [
+  (lib.options.mkOption {
+    type = lib.types.bool;
+    default = false;
+    example = true;
+    description = "Whether to enable foo.";
+  })
+  (pkgs.lib.mkOption {
+    type = pkgs.lib.types.bool;
+    default = false;
+    example = true;
+    description = "Whether to enable bar.";
+  })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:4: warning[manual-enable-option]: use `mkEnableOption "foo"`
+  |
+2 |   (lib.options.mkOption {
+  |    ^^^^^^^^^^^^^^^^^^^^^^
+3 |     type = lib.types.bool;
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+4 |     default = false;
+  |     ^^^^^^^^^^^^^^^^
+5 |     example = true;
+  |     ^^^^^^^^^^^^^^^
+  | ...
+  = fix (unsafe): Use `lib.options.mkEnableOption`
+default.nix:8:4: warning[manual-enable-option]: use `mkEnableOption "bar"`
+   |
+ 8 |   (pkgs.lib.mkOption {
+   |    ^^^^^^^^^^^^^^^^^^^
+ 9 |     type = pkgs.lib.types.bool;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+10 |     default = false;
+   |     ^^^^^^^^^^^^^^^^
+11 |     example = true;
+   |     ^^^^^^^^^^^^^^^
+   | ...
+  = fix (unsafe): Use `pkgs.lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ lib, pkgs }: [
+  (lib.options.mkEnableOption "foo")
+  (pkgs.lib.mkEnableOption "bar")
+]
+
+=== shadowed-names
+//- default.nix
+{ mkOption, types, lib }:
+let
+  mkEnableOption = name: name;
+in
+[
+  (mkOption { type = types.bool; default = false; example = true; description = "Whether to enable a."; })
+  (let lib = { mkOption = x: x; }; in lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable b."; })
+  (let mkOption = x: x; types = { bool = 1; }; in mkOption { type = types.bool; default = false; example = true; description = "Whether to enable c."; })
+]
+//- expected.snap
+-- default.nix
+default.nix:6:4: warning[manual-enable-option]: use `mkEnableOption "a"`
+  |
+6 |   (mkOption { type = types.bool; default = false; example = true; description = "Whether to enable a."; })
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (unsafe): Use `lib.mkEnableOption`
+
+-- default.nix (fixed, safe and unsafe)
+{ mkOption, types, lib }:
+let
+  mkEnableOption = name: name;
+in
+[
+  (lib.mkEnableOption "a")
+  (let lib = { mkOption = x: x; }; in lib.mkOption { type = lib.types.bool; default = false; example = true; description = "Whether to enable b."; })
+  (let mkOption = x: x; types = { bool = 1; }; in mkOption { type = types.bool; default = false; example = true; description = "Whether to enable c."; })
+]
+

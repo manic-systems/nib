@@ -1,0 +1,73 @@
+=== bare
+//- default.nix
+with builtins; toPath "/a"
+//- expected.snap
+-- default.nix
+default.nix:1:16: warning[deprecated-to-path]: `toPath` is deprecated
+  |
+1 | with builtins; toPath "/a"
+  |                ^^^^^^
+
+=== builtins
+//- default.nix
+# nib-test: eval
+builtins.toPath "/a/b"
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[deprecated-to-path]: `toPath` is deprecated
+  |
+2 | builtins.toPath "/a/b"
+  | ^^^^^^^^^^^^^^^
+
+=== nested
+//- default.nix
+# nib-test: eval
+builtins.toPath (builtins.toPath "/a")
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[deprecated-to-path]: `toPath` is deprecated
+  |
+2 | builtins.toPath (builtins.toPath "/a")
+  | ^^^^^^^^^^^^^^^
+default.nix:2:18: warning[deprecated-to-path]: `toPath` is deprecated
+  |
+2 | builtins.toPath (builtins.toPath "/a")
+  |                  ^^^^^^^^^^^^^^^
+
+=== other-builtin
+//- default.nix
+# nib-test: eval
+builtins.toString 1
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== shadowed-builtins
+//- default.nix
+let builtins = { toPath = x: x; }; in builtins.toPath "a"
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== unresolved
+//- default.nix
+toPath "/a"
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== user-defined
+//- default.nix
+# nib-test: eval
+let toPath = x: x; in toPath "a"
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== with-other-namespace
+//- default.nix
+lib: with lib; toPath "/a"
+//- expected.snap
+-- default.nix
+no diagnostics
+

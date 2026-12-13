@@ -1,0 +1,180 @@
+=== body-is-attrset
+//- default.nix
+# nib-test: eval
+with { a = 1; }; { x = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-with]: unused `with`
+  |
+2 | with { a = 1; }; { x = 1; }
+  | ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ x = 1; }
+
+=== both-used
+//- default.nix
+# nib-test: eval
+with { a = 1; }; with { b = 2; }; a + b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== comment-after-with
+//- default.nix
+# nib-test: eval
+with { a = 1; }; # why this was here
+2
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-with]: unused `with`
+  |
+2 | with { a = 1; }; # why this was here
+  | ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+# why this was here
+2
+
+=== comment-in-namespace
+//- default.nix
+# nib-test: eval
+with { /* nothing used */ a = 1; }; 2
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-with]: unused `with`
+  |
+2 | with { /* nothing used */ a = 1; }; 2
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+=== inner-with-unused
+//- default.nix
+# nib-test: eval
+with { a = 1; }; with { b = 2; }; a
+//- expected.snap
+-- default.nix
+default.nix:2:18: warning[unused-with]: unused `with`
+  |
+2 | with { a = 1; }; with { b = 2; }; a
+  |                  ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+with { a = 1; }; a
+
+=== multiline-indentation
+//- default.nix
+# nib-test: eval
+{
+  x =
+    with { a = 1; };
+    2;
+  y = 3;
+}
+//- expected.snap
+-- default.nix
+default.nix:4:5: warning[unused-with]: unused `with`
+  |
+4 |     with { a = 1; };
+  |     ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{
+  x =
+    2;
+  y = 3;
+}
+
+=== name-used
+//- default.nix
+# nib-test: eval
+with { a = 1; }; a
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== outer-with-unused
+//- default.nix
+# nib-test: eval
+with { a = 1; }; with { b = 2; }; b
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-with]: unused `with`
+  |
+2 | with { a = 1; }; with { b = 2; }; b
+  | ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+with { b = 2; }; b
+
+=== shadowed-by-let
+//- default.nix
+# nib-test: eval
+with { a = 1; }; let a = 2; in a
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-with]: unused `with`
+  |
+2 | with { a = 1; }; let a = 2; in a
+  | ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let a = 2; in a
+
+=== static-namespace-lacks-name
+//- default.nix
+x: with x; with { a = 1; }; b
+//- expected.snap
+-- default.nix
+default.nix:1:12: warning[unused-with]: unused `with`
+  |
+1 | x: with x; with { a = 1; }; b
+  |            ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+x: with x; b
+
+=== unused-simple
+//- default.nix
+# nib-test: eval
+with { a = 1; }; 2
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[unused-with]: unused `with`
+  |
+2 | with { a = 1; }; 2
+  | ^^^^^^^^^^^^^^^^
+  = fix (safe): Remove `with`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+2
+
+=== used-in-interpolation
+//- default.nix
+# nib-test: eval
+with { a = "s"; }; "v=${a}"
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== used-in-lambda
+//- default.nix
+# nib-test: eval
+(with { a = 1; }; x: x + a) 2
+//- expected.snap
+-- default.nix
+no diagnostics
+

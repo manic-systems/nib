@@ -1,0 +1,359 @@
+=== adjacent-unused
+//- default.nix
+# nib-test: eval
+let f = { a, u1 ? 1, u2 ? 2, ... }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:14: warning[unused-formal]: unused parameter `u1`
+  |
+2 | let f = { a, u1 ? 1, u2 ? 2, ... }: a; in f { a = 1; }
+  |              ^^
+  = fix (safe): Remove `u1`
+default.nix:2:22: warning[unused-formal]: unused parameter `u2`
+  |
+2 | let f = { a, u1 ? 1, u2 ? 2, ... }: a; in f { a = 1; }
+  |                      ^^
+  = fix (safe): Remove `u2`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = { a, ... }: a; in f { a = 1; }
+
+=== alias-after
+//- default.nix
+let f = { a, unused, ... } @ args: args.a; in f
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== alias-present
+//- default.nix
+let f = args @ { a, unused, ... }: args.a; in f
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== comment-inside
+//- default.nix
+let f = { a, unused /* keep me */, ... }: a; in f
+//- expected.snap
+-- default.nix
+default.nix:1:14: warning[unused-formal]: unused parameter `unused`
+  |
+1 | let f = { a, unused /* keep me */, ... }: a; in f
+  |              ^^^^^^
+
+=== comments-adjacent
+//- default.nix
+let
+  f = {
+    a, # the first
+    unused, # not used at all
+    b # the last
+  }: a + b;
+in f
+//- expected.snap
+-- default.nix
+default.nix:4:5: warning[unused-formal]: unused parameter `unused`
+  |
+4 |     unused, # not used at all
+  |     ^^^^^^
+  = note: removal breaks calls that pass `unused`
+  = fix (unsafe): Remove `unused`
+
+-- default.nix (fixed, safe and unsafe)
+let
+  f = {
+    a, # the first
+    b # the last
+  }: a + b;
+in f
+
+=== deadnix-skip-multiline
+//- default.nix
+let
+  # deadnix: skip
+  f = {
+    a,
+    unused,
+  }: a;
+in f
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== default-references-other-formal
+//- default.nix
+# nib-test: eval
+let f = { a, b ? a, ... }: 1; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:14: warning[unused-formal]: unused parameter `b`
+  |
+2 | let f = { a, b ? a, ... }: 1; in f { a = 1; }
+  |              ^
+  = fix (safe): Remove `b`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = { ... }: 1; in f { a = 1; }
+
+=== first-formal
+//- default.nix
+let f = { unused, a, b }: a + b; in f
+//- expected.snap
+-- default.nix
+default.nix:1:11: warning[unused-formal]: unused parameter `unused`
+  |
+1 | let f = { unused, a, b }: a + b; in f
+  |           ^^^^^^
+  = note: removal breaks calls that pass `unused`
+  = fix (unsafe): Remove `unused`
+
+-- default.nix (fixed, safe and unsafe)
+let f = { a, b }: a + b; in f
+
+=== last-before-ellipsis
+//- default.nix
+# nib-test: eval
+let f = { a, unused, ... }: a; in f { a = 1; unused = 2; }
+//- expected.snap
+-- default.nix
+default.nix:2:14: warning[unused-formal]: unused parameter `unused`
+  |
+2 | let f = { a, unused, ... }: a; in f { a = 1; unused = 2; }
+  |              ^^^^^^
+  = fix (safe): Remove `unused`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = { a, ... }: a; in f { a = 1; unused = 2; }
+
+=== last-formal
+//- default.nix
+let f = { a, b, unused }: a + b; in f
+//- expected.snap
+-- default.nix
+default.nix:1:17: warning[unused-formal]: unused parameter `unused`
+  |
+1 | let f = { a, b, unused }: a + b; in f
+  |                 ^^^^^^
+  = note: removal breaks calls that pass `unused`
+  = fix (unsafe): Remove `unused`
+
+-- default.nix (fixed, safe and unsafe)
+let f = { a, b }: a + b; in f
+
+=== leading-comma-first
+//- default.nix
+let
+  f =
+    { unused
+    , a
+    , b
+    }:
+    a + b;
+in f
+//- expected.snap
+-- default.nix
+default.nix:3:7: warning[unused-formal]: unused parameter `unused`
+  |
+3 |     { unused
+  |       ^^^^^^
+  = note: removal breaks calls that pass `unused`
+  = fix (unsafe): Remove `unused`
+
+-- default.nix (fixed, safe and unsafe)
+let
+  f =
+    { a
+    , b
+    }:
+    a + b;
+in f
+
+=== leading-comma-style
+//- default.nix
+let
+  f =
+    { a
+    , unused
+    , b
+    }:
+    a + b;
+in f
+//- expected.snap
+-- default.nix
+default.nix:4:7: warning[unused-formal]: unused parameter `unused`
+  |
+4 |     , unused
+  |       ^^^^^^
+  = note: removal breaks calls that pass `unused`
+  = fix (unsafe): Remove `unused`
+
+-- default.nix (fixed, safe and unsafe)
+let
+  f =
+    { a
+    , b
+    }:
+    a + b;
+in f
+
+=== middle-formal-no-ellipsis
+//- default.nix
+let f = { a, unused, b }: a + b; in f
+//- expected.snap
+-- default.nix
+default.nix:1:14: warning[unused-formal]: unused parameter `unused`
+  |
+1 | let f = { a, unused, b }: a + b; in f
+  |              ^^^^^^
+  = note: removal breaks calls that pass `unused`
+  = fix (unsafe): Remove `unused`
+
+-- default.nix (fixed, safe and unsafe)
+let f = { a, b }: a + b; in f
+
+=== multiple-unused
+//- default.nix
+let f = { u1, a, u2 }: a; in f
+//- expected.snap
+-- default.nix
+default.nix:1:11: warning[unused-formal]: unused parameter `u1`
+  |
+1 | let f = { u1, a, u2 }: a; in f
+  |           ^^
+  = note: removal breaks calls that pass `u1`
+  = fix (unsafe): Remove `u1`
+default.nix:1:18: warning[unused-formal]: unused parameter `u2`
+  |
+1 | let f = { u1, a, u2 }: a; in f
+  |                  ^^
+  = note: removal breaks calls that pass `u2`
+  = fix (unsafe): Remove `u2`
+
+-- default.nix (fixed, safe and unsafe)
+let f = { a }: a; in f
+
+=== one-per-line
+//- default.nix
+let
+  f = {
+    a,
+    unused,
+    b,
+    ...
+  }: a + b;
+in f
+//- expected.snap
+-- default.nix
+default.nix:4:5: warning[unused-formal]: unused parameter `unused`
+  |
+4 |     unused,
+  |     ^^^^^^
+  = fix (safe): Remove `unused`
+
+-- default.nix (fixed, safe)
+let
+  f = {
+    a,
+    b,
+    ...
+  }: a + b;
+in f
+
+=== only-formal
+//- default.nix
+# nib-test: eval
+let f = { a ? 1 }: 5; in f { }
+//- expected.snap
+-- default.nix
+default.nix:2:11: warning[unused-formal]: unused parameter `a`
+  |
+2 | let f = { a ? 1 }: 5; in f { }
+  |           ^
+  = note: removal breaks calls that pass `a`
+  = fix (unsafe): Remove `a`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = { }: 5; in f { }
+
+=== parenthesized-root
+//- default.nix
+({ a, unused }: a)
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== top-level-in-let-body-is-not-top
+//- default.nix
+let helper = 1; in { a, unused }: a + helper
+//- expected.snap
+-- default.nix
+default.nix:1:25: warning[unused-formal]: unused parameter `unused`
+  |
+1 | let helper = 1; in { a, unused }: a + helper
+  |                         ^^^^^^
+  = note: removal breaks calls that pass `unused`
+  = fix (unsafe): Remove `unused`
+
+-- default.nix (fixed, safe and unsafe)
+let helper = 1; in { a }: a + helper
+
+=== top-level-lambda
+//- default.nix
+{ a, b, unused }: a + b
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== underscore-reported
+//- default.nix
+# nib-test: eval
+let f = { a, _b ? 2, ... }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:14: warning[unused-formal]: unused parameter `_b`
+  |
+2 | let f = { a, _b ? 2, ... }: a; in f { a = 1; }
+  |              ^^
+  = fix (safe): Remove `_b`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let f = { a, ... }: a; in f { a = 1; }
+
+=== used-in-nested-lambda
+//- default.nix
+let f = { a, b }: x: a + b + x; in f
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== used-only-in-other-default
+//- default.nix
+# nib-test: eval
+let f = { a ? 1, b ? a }: b; in f { }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== with-default-eval
+//- default.nix
+# nib-test: eval
+let f = { a, b ? 0 }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:14: warning[unused-formal]: unused parameter `b`
+  |
+2 | let f = { a, b ? 0 }: a; in f { a = 1; }
+  |              ^
+  = note: removal breaks calls that pass `b`
+  = fix (unsafe): Remove `b`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = { a }: a; in f { a = 1; }
+

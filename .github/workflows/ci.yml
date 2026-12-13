@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  flake:
+    name: Flake
+    permissions:
+      actions: write # purge this ref's stale cache entries
+      contents: read
+    uses: manic-systems/workflows/.github/workflows/nix-checks.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
+    with:
+      flake-check-command: nix flake check --no-build
+      cache: true
+      cache-save: true
+
+  # Each check is a flake output, so CI runs what `nix build .#checks.<system>.<name>`
+  # runs locally. Evaluation tests run once per Nix implementation, each against
+  # a temporary store (see `evalTests` in flake.nix).
+  checks:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - package
+          - rustfmt
+          - taplo
+          - clippy
+          - deny
+          - test
+          - eval-cppnix
+          - eval-lix
+    permissions:
+      actions: write # purge this ref's stale cache entries
+      contents: read
+    uses: manic-systems/workflows/.github/workflows/nix-checks.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
+    with:
+      flake-check: false
+      build: true
+      build-command: nix build -L --no-link ".#checks.x86_64-linux.${{ matrix.check }}"
+      cache: true
+      cache-save: true
+
+  editors:
+    name: Editors
+    uses: manic-systems/workflows/.github/workflows/nix-checks.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
+    with:
+      flake-check: false
+      build: true
+      build-command: |
+        nix develop --command bash -euo pipefail -c '
+          cargo fmt --manifest-path editors/zed/Cargo.toml --check
+          cd editors/vscode
+          npm ci
+          npm run build
+        '
+      cache: false
+
+  actions:
+    name: Actions Lint
+    uses: manic-systems/workflows/.github/workflows/actions-lint.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
+
+  required:
+    name: Required Checks
+    if: always()
+    needs:
+      - flake
+      - checks
+      - editors
+      - actions
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

@@ -1,0 +1,94 @@
+=== deep-dotted-vs-plain
+//- default.nix
+{
+  a = { b.c = 1; };
+  a.b.c = 2;
+}
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[duplicate-attribute]: duplicate attribute `a.b.c`
+  |
+3 |   a.b.c = 2;
+  |   ^^^^^
+
+=== different-keys
+//- default.nix
+# nib-test: eval
+{ a = 1; b = 2; c.a = 3; d.a = 4; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== dotted-paths
+//- default.nix
+{
+  a.b = 1;
+  a.b = 2;
+}
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[duplicate-attribute]: duplicate attribute `a.b`
+  |
+3 |   a.b = 2;
+  |   ^^^
+
+=== in-let
+//- default.nix
+let
+  x = 1;
+  x = 2;
+in x
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[duplicate-attribute]: duplicate attribute `x`
+  |
+3 |   x = 2;
+  |   ^
+
+=== inherit-twice
+//- default.nix
+let
+  a = 1;
+in
+{
+  inherit a;
+  a = 2;
+}
+//- expected.snap
+-- default.nix
+default.nix:6:3: error[duplicate-attribute]: duplicate attribute `a`
+  |
+6 |   a = 2;
+  |   ^
+
+=== merged-sets
+//- default.nix
+# nib-test: eval
+{ a = { x = 1; }; a.y = 2; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== plain-keys
+//- default.nix
+{ a = 1; a = 2; }
+//- expected.snap
+-- default.nix
+default.nix:1:10: error[duplicate-attribute]: duplicate attribute `a`
+  |
+1 | { a = 1; a = 2; }
+  |          ^
+
+=== quoted-and-bare
+//- default.nix
+{
+  a = 1;
+  "a" = 2;
+}
+//- expected.snap
+-- default.nix
+default.nix:3:3: error[duplicate-attribute]: duplicate attribute `"a"`
+  |
+3 |   "a" = 2;
+  |   ^^^
+

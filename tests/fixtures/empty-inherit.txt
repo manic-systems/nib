@@ -1,0 +1,102 @@
+=== bare
+//- default.nix
+# nib-test: eval
+let
+  inherit;
+  a = 1;
+in a
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[empty-inherit]: empty `inherit`
+  |
+3 |   inherit;
+  |   ^^^^^^^^
+  = fix (safe): Remove empty `inherit`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let
+  a = 1;
+in a
+
+=== comment-attached
+//- default.nix
+# nib-test: eval
+{
+  # nothing here
+  inherit;
+  # the real one
+  a = 1;
+}
+//- expected.snap
+-- default.nix
+default.nix:4:3: warning[empty-inherit]: empty `inherit`
+  |
+4 |   inherit;
+  |   ^^^^^^^^
+  = fix (safe): Remove empty `inherit`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{
+  # nothing here
+  # the real one
+  a = 1;
+}
+
+=== comment-inside
+//- default.nix
+# nib-test: eval
+{ inherit /* nothing */; a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:3: warning[empty-inherit]: empty `inherit`
+  |
+2 | { inherit /* nothing */; a = 1; }
+  |   ^^^^^^^^^^^^^^^^^^^^^^
+
+=== from-set
+//- default.nix
+# nib-test: eval
+let x = { }; in { inherit (x); a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:19: warning[empty-inherit]: empty `inherit`
+  |
+2 | let x = { }; in { inherit (x); a = 1; }
+  |                   ^^^^^^^^^^^^
+  = fix (safe): Remove empty `inherit`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let x = { }; in { a = 1; }
+
+=== non-empty
+//- default.nix
+# nib-test: eval
+let a = 1; in { inherit a; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== two-on-one-line
+//- default.nix
+# nib-test: eval
+{ inherit; inherit; a = 1; }
+//- expected.snap
+-- default.nix
+default.nix:2:3: warning[empty-inherit]: empty `inherit`
+  |
+2 | { inherit; inherit; a = 1; }
+  |   ^^^^^^^^
+  = fix (safe): Remove empty `inherit`
+default.nix:2:12: warning[empty-inherit]: empty `inherit`
+  |
+2 | { inherit; inherit; a = 1; }
+  |            ^^^^^^^^
+  = fix (safe): Remove empty `inherit`
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ a = 1; }
+

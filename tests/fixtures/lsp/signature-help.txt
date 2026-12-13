@@ -1,0 +1,216 @@
+=== builtins
+//- lsp.toml
+builtins = "cppnix-2.36"
+//- main.nix
+[
+  (map (x: x + 1) [ 1 2 ])
+#      ^ signature-help
+#                 ^ signature-help
+  (builtins.foldl' (acc: x: acc) 0 [ ])
+#                                ^ signature-help
+  (builtins.derivation { name = "x"; })
+#                        ^ signature-help
+]
+//- expected.snap
+-- main.nix:2:8-2:9 signature-help
+map (f :: a -> b) (list :: [a])
+  > f :: a -> b
+  - list :: [a]
+  | Apply the function *f* to each element in the list *list*. For
+  | example,
+  | 
+
+-- main.nix:2:19-2:20 signature-help
+map (f :: a -> b) (list :: [a])
+  - f :: a -> b
+  > list :: [a]
+  | Apply the function *f* to each element in the list *list*. For
+  | example,
+  | 
+
+-- main.nix:5:34-5:35 signature-help
+builtins.foldl' (op :: a -> b -> a) (nul :: a) (list :: [b])
+  - op :: a -> b -> a
+  > nul :: a
+  - list :: [b]
+  | Reduce a list by applying a binary operator, from left to right,
+  | e.g.
+  | ```nix
+
+-- main.nix:7:26-7:27 signature-help
+builtins.derivation { ... }
+  > { ... }
+
+=== call-package
+//- main.nix
+{ callPackage }:
+{
+  hello = callPackage ./pkgs/hello.nix { loud = true; };
+#                                        ^ signature-help
+}
+//- pkgs/hello.nix
+{
+  stdenv,
+  /** Whether to greet loudly. */
+  loud ? false,
+}:
+stdenv.mkDerivation { pname = "hello"; }
+//- expected.snap
+-- main.nix:3:42-3:43 signature-help
+callPackage ./pkgs/hello.nix { loud ? false, stdenv }
+  > loud ? false: Whether to greet loudly.
+  - stdenv: `{ mkDerivation :: Any; ... }`
+
+=== curried
+//- main.nix
+let
+  /** Adds two numbers. */
+  add = a: b: a + b;
+  three = add 1 2;
+#             ^ signature-help
+#           ^ signature-help
+#               ^ signature-help
+  partial = add 1 ;
+#                 ^ signature-help
+  nested = add (add 1 2) 3;
+#                   ^ signature-help
+#                        ^ signature-help
+in
+three
+//- expected.snap
+-- main.nix:4:15-4:16 signature-help
+add a b
+  > a
+  - b
+  | Adds two numbers.
+
+-- main.nix:4:13-4:14 signature-help
+no signature
+
+-- main.nix:4:17-4:18 signature-help
+add a b
+  - a
+  > b
+  | Adds two numbers.
+
+-- main.nix:8:19-8:20 signature-help
+add a b
+  - a
+  > b
+  | Adds two numbers.
+
+-- main.nix:10:21-10:22 signature-help
+add a b
+  > a
+  - b
+  | Adds two numbers.
+
+-- main.nix:10:26-10:27 signature-help
+add a b
+  - a
+  > b
+  | Adds two numbers.
+
+=== doc-typed
+//- lib/lists.nix
+{
+  /**
+    “right fold” a binary function `op` between successive elements of
+    `list` with `nul` as the starting value.
+
+    # Type
+
+    ```
+    foldr :: (a -> b -> b) -> b -> [a] -> b
+    ```
+  */
+  foldr = op: nul: list: nul;
+}
+//- main.nix
+let
+  lists = import ./lib/lists.nix;
+in
+lists.foldr (x: acc: acc) [ ] [ 1 2 ]
+#                         ^ signature-help
+#           ^ signature-help
+//- expected.snap
+-- main.nix:4:27-4:28 signature-help
+lists.foldr (op :: a -> b -> b) (nul :: b) (list :: [a])
+  - op :: a -> b -> b
+  > nul :: b
+  - list :: [a]
+  | “right fold” a binary function `op` between successive elements of
+  | `list` with `nul` as the starting value.
+  | 
+
+-- main.nix:4:13-4:14 signature-help
+lists.foldr (op :: a -> b -> b) (nul :: b) (list :: [a])
+  > op :: a -> b -> b
+  - nul :: b
+  - list :: [a]
+  | “right fold” a binary function `op` between successive elements of
+  | `list` with `nul` as the starting value.
+  | 
+
+=== formals
+//- main.nix
+let
+  mkPackage =
+    {
+      /** The package name. */
+      name,
+      version ? "1.0",
+      ...
+    }:
+    { inherit name version; };
+in
+mkPackage {
+# ^ signature-help
+#         ^ signature-help
+  name = "hello";
+# ^ signature-help
+  version = "2.0";
+#    ^ signature-help
+  other = 1;
+# ^ signature-help
+}
+//- expected.snap
+-- main.nix:11:3-11:4 signature-help
+no signature
+
+-- main.nix:11:11-11:12 signature-help
+mkPackage { name, version ? "1.0", ... }
+  > { name, version ? "1.0", ... }
+
+-- main.nix:14:3-14:4 signature-help
+mkPackage { name, version ? "1.0", ... }
+  > name: The package name.
+  - version ? "1.0"
+
+-- main.nix:16:6-16:7 signature-help
+mkPackage { name, version ? "1.0", ... }
+  - name: The package name.
+  > version ? "1.0"
+
+-- main.nix:18:3-18:4 signature-help
+mkPackage { name, version ? "1.0", ... }
+  - name: The package name.
+  - version ? "1.0"
+
+=== nothing
+//- main.nix
+let
+  value = 1;
+  set = { a = value; };
+#             ^ signature-help
+in
+# comment f x
+# ^ signature-help
+set
+//- expected.snap
+-- main.nix:3:15-3:16 signature-help
+no signature
+
+-- main.nix:6:3-6:4 signature-help
+no signature
+

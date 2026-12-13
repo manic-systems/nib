@@ -1,0 +1,49 @@
+=== kinds
+//- main.nix
+let
+  a.x = 1;
+  a.y = a.x;
+#       ^ highlight
+in
+  let inherit a; in a
+//- expected.snap
+-- main.nix:3:9-3:10 highlight
+write 2:3-2:4
+  2 |   a.x = 1;
+    |   ^
+write 3:3-3:4
+  3 |   a.y = a.x;
+    |   ^
+read 3:9-3:10
+  3 |   a.y = a.x;
+    |         ^
+read 6:15-6:16
+  6 |   let inherit a; in a
+    |               ^
+
+=== with
+//- main.nix
+with { b = 2; };
+# ^ highlight
+[ b (b: b) b ]
+#     ^ highlight
+//- expected.snap
+-- main.nix:1:3-1:4 highlight
+text 1:1-1:5
+  1 | with { b = 2; };
+    | ^^^^
+read 3:3-3:4
+  3 | [ b (b: b) b ]
+    |   ^
+read 3:12-3:13
+  3 | [ b (b: b) b ]
+    |            ^
+
+-- main.nix:3:7-3:8 highlight
+write 3:6-3:7
+  3 | [ b (b: b) b ]
+    |      ^
+read 3:9-3:10
+  3 | [ b (b: b) b ]
+    |         ^
+

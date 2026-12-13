@@ -1,0 +1,3120 @@
+=== application
+//- main.nix
+let
+  id = x: x;
+  const = x: y: x;
+  pkg = { name, version ? "1.0", ... }@args: {
+    inherit name version;
+    full = "${name}-${version}";
+    extra = args.extra or null;
+  };
+  twice = f: x: f (f x);
+  count = n: if n == 0 then 0 else count (n - 1);
+  wrap = x: { value = x; };
+in
+{
+  identity = id 1;
+  constant = const "a" 2;
+  partial = const 1;
+  package = pkg { name = "hello"; };
+  packageVersion = (pkg { name = "x"; version = 2; }).version;
+  packageExtra = (pkg { name = "x"; extra = true; }).extra;
+  higher = twice (x: x + 1) 1;
+  recursive = count 3;
+  nestedWrap = (wrap (wrap 1)).value.value;
+  pipe = 1 |> id;
+  unknownCall = (builtins.fromJSON "null") 1;
+}
+//- marked.nix
+[
+  (let pkg = { name, version ? "1.0" }: { inherit name version; }; in pkg { name = "x"; })
+# ^^^^ type eval
+  (let twice = f: x: f (f x); in twice (x: x * 2) 3)
+# ^^^^ type eval
+]
+//- expected.snap
+-- main.nix
+{
+  constant :: String; # main.nix:15:3
+  higher :: Int; # main.nix:20:3
+  identity :: Int; # main.nix:14:3
+  nestedWrap :: Int; # main.nix:22:3
+  package :: {
+    extra :: Null; # main.nix:7:5
+    full :: String; # main.nix:6:5
+    name :: String; # main.nix:5:13
+    version :: String; # main.nix:5:18
+  }; # main.nix:17:3
+  packageExtra :: Bool; # main.nix:19:3
+  packageVersion :: Int; # main.nix:18:3
+  partial :: Any -> Int; # main.nix:16:3
+  pipe :: Int; # main.nix:23:3
+  recursive :: Any; # main.nix:21:3
+  unknownCall :: Any; # main.nix:24:3
+}
+-- marked.nix
+[{ name :: String; version :: String; } | Int]
+-- marked.nix:2:3 type
+{
+  name :: String; # marked.nix:2:51
+  version :: String; # marked.nix:2:56
+}
+-- marked.nix:4:3 type
+Int
+=== bindings
+//- main.nix
+let
+  a = 1;
+  b = a;
+  set = rec { x = "s"; y = x; z = { inherit x; }; };
+  inherit (set) y;
+  dotted.one = 1;
+  dotted.two.three = true;
+  literalAndDotted = { kept = 1; };
+  literalAndDotted.added = 2;
+  legacy = let { body = 1; };
+in
+{
+  inherit a b set y dotted literalAndDotted legacy;
+  quoted."a b" = null;
+  dynamic = { ${b} = 1; static = 2; };
+}
+//- marked.nix
+(let a = { b = { c = 1; }; }; inherit (a.b) c; in { inherit c; d = a.b; })
+# ^^^^ type eval
+//- expected.snap
+-- main.nix
+{
+  a :: Int; # main.nix:13:11
+  b :: Int; # main.nix:13:13
+  dotted :: {
+    one :: Int; # main.nix:6:10
+    two :: {
+      three :: Bool; # main.nix:7:14
+    }; # main.nix:7:10
+  }; # main.nix:13:21
+  dynamic :: {
+    static :: Int; # main.nix:15:25
+    ...
+  }; # main.nix:15:3
+  legacy :: Any; # main.nix:13:45
+  literalAndDotted :: {
+    added :: Int; # main.nix:9:20
+    kept :: Int; # main.nix:8:24
+  }; # main.nix:13:28
+  quoted :: {
+    "a b" :: Null; # main.nix:14:10
+  }; # main.nix:14:3
+  set :: {
+    x :: String; # main.nix:4:15
+    y :: String; # main.nix:4:24
+    z :: {
+      x :: String; # main.nix:4:45
+    }; # main.nix:4:31
+  }; # main.nix:13:15
+  y :: String; # main.nix:13:19
+}
+-- marked.nix
+{
+  c :: Int; # marked.nix:1:61
+  d :: {
+    c :: Int; # marked.nix:1:18
+  }; # marked.nix:1:64
+}
+-- marked.nix:1:3 type
+{
+  c :: Int; # marked.nix:1:61
+  d :: {
+    c :: Int; # marked.nix:1:18
+  }; # marked.nix:1:64
+}
+=== bounds
+//- main.nix
+{
+  # More than 256 items: the element type is not computed.
+  long = [ 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 295 296 297 298 299 300 ];
+  # A union of more than eight members is unknown.
+  wide = let c = builtins.currentTime > 0; in if c then 1 else if c then "a" else if c then null else if c then true else if c then 1.5 else if c then ./. else if c then [ ] else if c then { } else (x: x);
+  narrow = let c = builtins.currentTime > 0; in if c then 1 else if c then "a" else null;
+  # Uses deeper than four levels are cut.
+  deep = x: x.a.b.c.d.e.f;
+  # A recursive call is typed once, with an unknown argument.
+  nested = let f = n: if n == 0 then [ ] else [ (f (n - 1)) ]; in f 20;
+  # Branching recursion does not multiply.
+  branching = let f = n: if n < 2 then [ n ] else f (n - 1) ++ f (n - 2) ++ f (n - 3); in f 30;
+}
+//- expected.snap
+-- main.nix
+{
+  branching :: [Int] | [Any]; # main.nix:12:3
+  deep :: {
+      a :: {
+        b :: {
+          c :: {
+            d :: …;
+            ...
+          };
+          ...
+        };
+        ...
+      };
+      ...
+    } -> Any; # main.nix:8:3
+  long :: [Any]; # main.nix:3:3
+  narrow :: Int | String | Null; # main.nix:6:3
+  nested :: [Any]; # main.nix:10:3
+  wide :: Any; # main.nix:5:3
+}
+=== builtins
+//- marked.nix
+[
+  (map (x: x + 1) [ 1 2 ])
+# ^^^^ type eval
+  (builtins.filter (x: x > 1) [ 1 2 ])
+# ^^^^ type eval
+  (builtins.foldl' (acc: x: acc + x) 0 [ 1 2 ])
+# ^^^^ type eval
+  (builtins.attrNames { a = 1; })
+# ^^^^ type eval
+  (builtins.attrValues { a = 1; b = 2; })
+# ^^^^ type eval
+  (builtins.listToAttrs [ { name = "a"; value = true; } ])
+# ^^^^ type eval
+  (builtins.mapAttrs (name: value: value * 2) { a = 1; })
+# ^^^^ type eval
+  (builtins.head [ "a" ])
+# ^^^^ type eval
+  (builtins.tryEval (throw "x"))
+# ^^^^ type eval
+  (builtins.tryEval 1)
+# ^^^^ type eval
+  (builtins.partition (x: x > 1) [ 1 2 ])
+# ^^^^ type eval
+  (builtins.genList (i: "x") 2)
+# ^^^^ type eval
+  (builtins.length [ ])
+# ^^^^ type eval
+  (builtins.elemAt [ 1 2 ] 0)
+# ^^^^ type eval
+  (builtins.concatMap (x: [ x x ]) [ "a" ])
+# ^^^^ type eval
+  (builtins.match "(a)" "a")
+# ^^^^ type eval
+  (builtins.parseDrvName "hello-1.0")
+# ^^^^ type eval
+  (builtins.groupBy (x: x) [ "a" "b" ])
+# ^^^^ type eval
+  (builtins.typeOf 1)
+# ^^^^ type eval
+  (toString 1)
+# ^^^^ type eval
+  (__add 1 2)
+# ^^^^ type eval
+  (builtins.map)
+# ^^^^ type
+  (map (x: x))
+# ^^^^ type
+  (builtins.fromJSON "1")
+# ^^^^ type eval
+  (builtins.seq 1 "a")
+# ^^^^ type eval
+  (builtins.sort builtins.lessThan [ 2 1 ])
+# ^^^^ type eval
+]
+//- expected.snap
+-- marked.nix
+[Any]
+-- marked.nix:2:3 type
+[Int]
+-- marked.nix:4:3 type
+[Int]
+-- marked.nix:6:3 type
+Int
+-- marked.nix:8:3 type
+[String]
+-- marked.nix:10:3 type
+[Int]
+-- marked.nix:12:3 type
+{
+  a :: Bool;
+}
+-- marked.nix:14:3 type
+{
+  a :: Int; # marked.nix:14:49
+}
+-- marked.nix:16:3 type
+String
+-- marked.nix:18:3 type
+{
+  success :: Bool;
+  value :: Bool;
+}
+-- marked.nix:20:3 type
+{
+  success :: Bool;
+  value :: Int | Bool;
+}
+-- marked.nix:22:3 type
+{
+  right :: [Int];
+  wrong :: [Int];
+}
+-- marked.nix:24:3 type
+[String]
+-- marked.nix:26:3 type
+Int
+-- marked.nix:28:3 type
+Int
+-- marked.nix:30:3 type
+[String]
+-- marked.nix:32:3 type
+Null | [Null | String]
+-- marked.nix:34:3 type
+{
+  name :: String;
+  version :: String;
+}
+-- marked.nix:36:3 type
+{ [String] :: [String]; }
+-- marked.nix:38:3 type
+String
+-- marked.nix:40:3 type
+String
+-- marked.nix:42:3 type
+Number
+-- marked.nix:44:3 type
+(a -> b) -> [a] -> [b]
+-- marked.nix:46:3 type
+[a] -> [b]
+-- marked.nix:48:3 type
+Any
+-- marked.nix:50:3 type
+String
+-- marked.nix:52:3 type
+[Int]
+=== call-package
+//- main.nix
+{ lib, pkgs, callPackage, self, final }:
+{
+  plain = callPackage ./pkgs/hello.nix { };
+  directory = callPackage ./pkgs/tool { };
+  fromPkgs = pkgs.callPackage ./pkgs/hello.nix { };
+  fromSelf = self.callPackage ./pkgs/hello.nix { greeting = "hi"; };
+  fromFinal = final.callPackage ./pkgs/hello.nix { };
+  plural = pkgs.callPackages ./pkgs/several.nix { };
+  with' = lib.callPackageWith { } ./pkgs/hello.nix { };
+  bareWith = callPackageWith pkgs ./pkgs/hello.nix { };
+  inParens = (pkgs.callPackage) ./pkgs/hello.nix { };
+  notAFunction = callPackage ./pkgs/set.nix { };
+  partial = callPackage ./pkgs/hello.nix;
+  otherFunction = pkgs.buildPackage ./pkgs/hello.nix { };
+}
+//- pkgs/hello.nix
+{ stdenv, greeting ? "hello", ... }:
+{
+  name = "hello";
+  passthru = { inherit greeting; };
+}
+//- pkgs/set.nix
+{ notCalled = true; }
+//- pkgs/several.nix
+{ }: { one = 1; two = 2; }
+//- pkgs/tool/default.nix
+{ hello }: { tool = hello; }
+//- expected.snap
+-- main.nix
+{
+    callPackage :: Any; # main.nix:1:14
+    final :: {
+      callPackage :: Any;
+      ...
+    }; # main.nix:1:33
+    lib :: {
+      callPackageWith :: Any;
+      ...
+    }; # main.nix:1:3
+    pkgs :: {
+      buildPackage :: Any;
+      callPackage :: Any;
+      callPackages :: Any;
+      ...
+    }; # main.nix:1:8
+    self :: {
+      callPackage :: Any;
+      ...
+    }; # main.nix:1:27
+  } -> {
+    bareWith :: {
+      name :: String; # pkgs/hello.nix:3:3
+      passthru :: {
+        greeting :: Any; # pkgs/hello.nix:4:24
+      }; # pkgs/hello.nix:4:3
+    }; # main.nix:10:3
+    directory :: {
+      tool :: Any; # pkgs/tool/default.nix:1:14
+    }; # main.nix:4:3
+    fromFinal :: {
+      name :: String; # pkgs/hello.nix:3:3
+      passthru :: {
+        greeting :: Any; # pkgs/hello.nix:4:24
+      }; # pkgs/hello.nix:4:3
+    }; # main.nix:7:3
+    fromPkgs :: {
+      name :: String; # pkgs/hello.nix:3:3
+      passthru :: {
+        greeting :: Any; # pkgs/hello.nix:4:24
+      }; # pkgs/hello.nix:4:3
+    }; # main.nix:5:3
+    fromSelf :: {
+      name :: String; # pkgs/hello.nix:3:3
+      passthru :: {
+        greeting :: String; # pkgs/hello.nix:4:24
+      }; # pkgs/hello.nix:4:3
+    }; # main.nix:6:3
+    inParens :: {
+      name :: String; # pkgs/hello.nix:3:3
+      passthru :: {
+        greeting :: Any; # pkgs/hello.nix:4:24
+      }; # pkgs/hello.nix:4:3
+    }; # main.nix:11:3
+    notAFunction :: Any; # main.nix:12:3
+    otherFunction :: Any; # main.nix:14:3
+    partial :: Any; # main.nix:13:3
+    plain :: {
+      name :: String; # pkgs/hello.nix:3:3
+      passthru :: {
+        greeting :: Any; # pkgs/hello.nix:4:24
+      }; # pkgs/hello.nix:4:3
+    }; # main.nix:3:3
+    plural :: {
+      one :: Int; # pkgs/several.nix:1:8
+      two :: Int; # pkgs/several.nix:1:17
+    }; # main.nix:8:3
+    with' :: {
+      name :: String; # pkgs/hello.nix:3:3
+      passthru :: {
+        greeting :: Any; # pkgs/hello.nix:4:24
+      }; # pkgs/hello.nix:4:3
+    }; # main.nix:9:3
+  }
+imports CallPackage ./pkgs/hello.nix -> pkgs/hello.nix
+imports CallPackage ./pkgs/tool -> pkgs/tool/default.nix
+imports CallPackage ./pkgs/hello.nix -> pkgs/hello.nix
+imports CallPackage ./pkgs/hello.nix -> pkgs/hello.nix
+imports CallPackage ./pkgs/hello.nix -> pkgs/hello.nix
+imports CallPackage ./pkgs/several.nix -> pkgs/several.nix
+imports CallPackage ./pkgs/hello.nix -> pkgs/hello.nix
+imports CallPackage ./pkgs/hello.nix -> pkgs/hello.nix
+imports CallPackage ./pkgs/hello.nix -> pkgs/hello.nix
+imports CallPackage ./pkgs/set.nix -> pkgs/set.nix
+pkgs/hello.nix is imported by main.nix (CallPackage ./pkgs/hello.nix)
+pkgs/hello.nix is imported by main.nix (CallPackage ./pkgs/hello.nix)
+pkgs/hello.nix is imported by main.nix (CallPackage ./pkgs/hello.nix)
+pkgs/hello.nix is imported by main.nix (CallPackage ./pkgs/hello.nix)
+pkgs/hello.nix is imported by main.nix (CallPackage ./pkgs/hello.nix)
+pkgs/hello.nix is imported by main.nix (CallPackage ./pkgs/hello.nix)
+pkgs/hello.nix is imported by main.nix (CallPackage ./pkgs/hello.nix)
+pkgs/set.nix is imported by main.nix (CallPackage ./pkgs/set.nix)
+pkgs/several.nix is imported by main.nix (CallPackage ./pkgs/several.nix)
+pkgs/tool/default.nix is imported by main.nix (CallPackage ./pkgs/tool)
+=== conditionals
+//- main.nix
+let
+  c = builtins.currentTime > 0;
+  ns = { inner = 1; };
+in
+{
+  branches = if c then 1 else "a";
+  same = if c then 1 else 2;
+  throwing = if c then 1 else throw "no";
+  aborted = if c then abort "x" else throw "y";
+  asserted = assert c; { a = 1; };
+  withKnown = with ns; inner;
+  withNested = with { inner = "outer"; }; with ns; inner;
+  withMissing = with ns; with { other = 1; }; inner;
+  withUnknown = with ns; with builtins.fromJSON "{}"; inner;
+  numbers = if c then 1 else 2.5;
+}
+//- marked.nix
+(let c = true; in { a = if c then 1 else "a"; b = if c then 1 else throw "x"; })
+# ^^^^ type eval
+//- expected.snap
+-- main.nix
+{
+  aborted :: Never; # main.nix:9:3
+  asserted :: {
+    a :: Int; # main.nix:10:26
+  }; # main.nix:10:3
+  branches :: Int | String; # main.nix:6:3
+  numbers :: Number; # main.nix:15:3
+  same :: Int; # main.nix:7:3
+  throwing :: Int; # main.nix:8:3
+  withKnown :: Int; # main.nix:11:3
+  withMissing :: Int; # main.nix:13:3
+  withNested :: Int; # main.nix:12:3
+  withUnknown :: Any; # main.nix:14:3
+}
+-- marked.nix
+{
+  a :: Int | String; # marked.nix:1:21
+  b :: Int; # marked.nix:1:47
+}
+-- marked.nix:1:3 type
+{
+  a :: Int | String; # marked.nix:1:21
+  b :: Int; # marked.nix:1:47
+}
+=== cycles
+//- main.nix
+let
+  self = self;
+  a = b;
+  b = a;
+  set = rec { x = y; y = x; z = { inner = z; }; };
+  loop = n: loop (n + 1);
+  fib = n: if n < 2 then n else fib (n - 1) + fib (n - 2);
+  fixed = let x = { a = 1; b = x.a; }; in x;
+in
+{
+  inherit self a set fixed;
+  looped = loop 0;
+  fibonacci = fib 10;
+}
+//- marked.nix
+(let fib = n: if n < 2 then n else fib (n - 1) + fib (n - 2); in fib 10)
+# ^^^^ type eval
+//- expected.snap
+-- main.nix
+{
+  a :: Any; # main.nix:11:16
+  fibonacci :: Any; # main.nix:13:3
+  fixed :: {
+    a :: Int; # main.nix:8:21
+    b :: Int; # main.nix:8:28
+  }; # main.nix:11:22
+  looped :: Any; # main.nix:12:3
+  self :: Any; # main.nix:11:11
+  set :: {
+    x :: Any; # main.nix:5:15
+    y :: Any; # main.nix:5:22
+    z :: {
+      inner :: {
+        inner :: {
+          inner :: {
+            inner :: …; # main.nix:5:35
+          }; # main.nix:5:35
+        }; # main.nix:5:35
+      }; # main.nix:5:35
+    }; # main.nix:5:29
+  }; # main.nix:11:18
+}
+-- marked.nix
+Any
+-- marked.nix:1:3 type
+Any
+=== doc-signatures
+//- lists.nix
+# Trimmed from nixpkgs lib/lists.nix.
+{ lib }:
+let
+  inherit (lib) length elemAt;
+in
+rec {
+  /**
+    “right fold” a binary function `op` between successive elements of
+    `list` with `nul` as the starting value.
+
+    # Type
+
+    ```
+    foldr :: (a -> b -> b) -> b -> [a] -> b
+    ```
+
+    # Examples
+    :::{.example}
+    ```nix
+    foldr (a: b: a + b) "z" [ "a" "b" ]
+    ```
+    :::
+  */
+  foldr =
+    op: nul: list:
+    let
+      len = length list;
+      fold' = n: if n == len then nul else op (elemAt list n) (fold' (n + 1));
+    in
+    fold' 0;
+
+  /**
+    Map with index starting from 0
+
+    # Type
+
+    ```
+    imap0 :: (Int -> a -> b) -> [a] -> [b]
+    ```
+  */
+  imap0 = f: list: lib.genList (n: f n (elemAt list n)) (length list);
+
+  /**
+    Return a singleton list or an empty list, depending on a boolean
+    value.
+
+    # Type
+
+    ```
+    optional :: Bool -> a -> [a]
+    ```
+  */
+  optional = cond: elem: if cond then [ elem ] else [ ];
+
+  /**
+    Splits the elements of a list in two lists, `right` and
+    `wrong`, depending on the evaluation of a predicate.
+
+    # Type
+
+    ```
+    (a -> Bool) -> [a] -> { right :: [a]; wrong :: [a]; }
+    ```
+  */
+  partition = lib.partition;
+
+  /**
+    Return the first element of a list.
+
+    # Type
+
+    ```
+    last :: [a] -> a
+    ```
+  */
+  last = list: elemAt list (length list - 1);
+
+  /*
+    Override arguments for a library, in the older comment style.
+
+    Type: overrideArgs :: AttrSet -> AttrSet -> AttrSet
+
+    Example:
+      overrideArgs { } { }
+  */
+  overrideArgs = args: drv: drv // args;
+
+  /**
+    A signature in prose does not parse and is ignored.
+
+    # Type
+
+    ```
+    sortOn :: (a -> b) -> [a] -> [a], for comparable b
+    ```
+  */
+  sortOn = f: list: list;
+
+  /**
+    # Type
+
+    ```
+    version :: String
+    ```
+  */
+  version = lib.trivial.version or null;
+}
+//- main.nix
+let
+  lists = import ./lists.nix { lib = builtins // { trivial = { }; }; };
+in
+{
+  folded = lists.foldr (a: b: a + b) "z" [ "a" "b" ];
+  mapped = lists.imap0 (i: x: { inherit i x; }) [ true ];
+  optional = lists.optional true 1;
+  parts = lists.partition (x: x > 1) [ 1 2 ];
+  last = lists.last [ "a" ];
+  override = lists.overrideArgs { a = 1; } { };
+  sorted = lists.sortOn (x: x) [ 1 ];
+  version = lists.version;
+  partially = lists.foldr (a: b: a + b);
+}
+//- marked.nix
+(let lists = import ./lists.nix { lib = builtins; }; in [ (lists.foldr (a: b: a + b) "z" [ "a" "b" ]) (lists.last [ 1 2 ]) ])
+# ^^^^ type eval
+//- expected.snap
+-- lists.nix
+{
+    lib :: {
+      genList :: Any;
+      partition :: Any;
+      ...
+    }; # lists.nix:2:3
+  } -> {
+    foldr :: (a -> b -> b) -> b -> [a] -> b; # lists.nix:24:3
+    imap0 :: (Int -> a -> b) -> [a] -> [b]; # lists.nix:41:3
+    last :: [a] -> a; # lists.nix:76:3
+    optional :: Bool -> a -> [a]; # lists.nix:53:3
+    overrideArgs :: { ... } -> { ... } -> { ... }; # lists.nix:86:3
+    partition :: (a -> Bool) -> [a] -> {
+          right :: [a];
+          wrong :: [a];
+        }; # lists.nix:65:3
+    sortOn :: Any -> Any -> Any; # lists.nix:97:3
+    version :: String; # lists.nix:106:3
+  }
+-- main.nix
+{
+  folded :: String; # main.nix:5:3
+  last :: String; # main.nix:9:3
+  mapped :: [{ i :: Int; x :: Bool; }]; # main.nix:6:3
+  optional :: [Int]; # main.nix:7:3
+  override :: {
+    a :: Int; # main.nix:10:35
+  }; # main.nix:10:3
+  partially :: b -> [a] -> b; # main.nix:13:3
+  parts :: {
+    right :: [Int];
+    wrong :: [Int];
+  }; # main.nix:8:3
+  sorted :: [Int]; # main.nix:11:3
+  version :: Null; # main.nix:12:3
+}
+imports Import ./lists.nix -> lists.nix
+-- marked.nix
+[String | Int]
+imports Import ./lists.nix -> lists.nix
+-- marked.nix:1:3 type
+[String | Int]
+lists.nix is imported by main.nix (Import ./lists.nix)
+lists.nix is imported by marked.nix (Import ./lists.nix)
+=== evaluated-module
+//- eval.toml
+modules = ["configuration.nix"]
+
+[[options]]
+path = "services.web.enable"
+type = "boolean"
+shape = { kind = "bool" }
+description = "Whether to serve."
+default = "false"
+declared = "modules/web.nix:3"
+value = "true"
+definitions = [{ file = "configuration.nix", value = "true" }]
+
+[[options]]
+path = "services.web.port"
+type = "16 bit unsigned integer"
+shape = { kind = "int" }
+description = "The port."
+default = "80"
+example = "8080"
+declared = "modules/web.nix:4"
+
+[[packages]]
+name = "hello"
+version = "2.12"
+description = "Says hello."
+position = "pkgs/hello.nix:4"
+
+[[packages]]
+name = "openssl_1_1"
+version = "1.1.1w"
+description = "A TLS library."
+insecure = true
+
+[[packages]]
+name = "helloAlias"
+alias = true
+throws = "helloAlias has been renamed to hello"
+//- module.nix
+{ config, pkgs, ... }:
+{
+  a = config.services.web;
+#     ^ type
+  b = [ pkgs.hello config.services.web.port ];
+#     ^ type
+}
+//- expected.snap
+-- module.nix
+{
+    config :: {
+      services :: {
+        web :: {
+          enable :: Bool;
+          port :: Int;
+          ...
+        };
+        ...
+      };
+      ...
+    }; # module.nix:1:3
+    pkgs :: {
+      hello :: { ... };
+      helloAlias :: { ... };
+      openssl_1_1 :: { ... };
+      ...
+    }; # module.nix:1:11
+    ...
+  } -> {
+    a :: {
+      enable :: Bool;
+      port :: Int;
+      ...
+    }; # module.nix:3:3
+    b :: [{ ... } | Int]; # module.nix:5:3
+  }
+-- module.nix:3:7 type
+{
+  services :: {
+    web :: {
+      enable :: Bool;
+      port :: Int;
+      ...
+    };
+    ...
+  };
+  ...
+}
+-- module.nix:5:7 type
+[{ ... } | Int]
+=== extensible
+//- flake.nix
+# The shape of a flake extending nixpkgs' lib, as nvf does.
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs =
+    { self, nixpkgs, ... }@inputs:
+    let
+      plain = nixpkgs.lib;
+      direct = nixpkgs.lib.extend (self: super: { nvim = { a = 1; }; });
+      lib = import ./lib/stdlib-extended.nix { inherit inputs self; };
+    in
+    {
+      plain = [ plain.mkOption plain.nixosSystem plain.trivial.versionSuffix ];
+#               ^^^^^^^^^^^^^^ type
+#                              ^^^^^^^^^^^^^^^^^ type
+#                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^ type
+      direct = [ direct.nvim direct.mkOption ];
+#                ^^^^^^^^^^^ type
+#                            ^^^^^^^^^^^^^^^ type
+      imported = [ lib.nvim lib.mkOption lib.nvim.option ];
+#                  ^^^^^^^^ type
+#                           ^^^^^^^^^^^^ type
+#                                        ^^^^^^^^^^^^^^^ type
+      fromInputs = inputs.nixpkgs.lib.id;
+#                  ^^^^^^^^^^^^^^^^^^^^^ type
+    };
+}
+//- inputs.toml
+nixpkgs = "store/nixpkgs"
+//- lib/nvim.nix
+{ lib, ... }:
+{
+  option = lib.mkOption { default = 1; };
+}
+//- lib/stdlib-extended.nix
+# nvf's lib/stdlib-extended.nix: the flake's nixpkgs lib, extended.
+{ inputs, ... }@args:
+inputs.nixpkgs.lib.extend (
+  self: super: {
+    nvim = import ./nvim.nix {
+      inherit (args) inputs self;
+      lib = self;
+    };
+    literalExpression = super.literalExpression or super.mkOption;
+  }
+)
+//- main.nix
+let
+  lib = import ./store/nixpkgs/lib;
+  extended = lib.extend (
+    self: super: {
+      foo = 1;
+      bar = self.foo;
+      baz = super.id;
+      id = x: "overridden";
+    }
+  );
+  twice = extended.extend (self: super: { qux = self.bar; });
+  fixed = lib.fix (self: { a = 1; b = self.a; });
+  custom = lib.makeExtensibleWithCustomName "grow" (self: { a = 1; b = self.a; });
+  # An `extend` of something unknown knows nothing.
+  unknown = (builtins.getEnv "x").extend (self: super: { foo = 1; });
+in
+{
+  inherit lib extended twice;
+  # The overlay wins; `self` is the result and `super` the library.
+  overlay = [ extended.foo extended.bar (extended.baz true) (extended.id 1) ];
+#           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type
+  library = [ extended.mkOption extended.trivial.id lib.mkOption ];
+#             ^^^^^^^^^^^^^^^^^ type
+#                               ^^^^^^^^^^^^^^^^^^^ type
+  chained = [ twice.qux twice.foo (twice.trivial.id 1) ];
+#           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type
+  points = [ fixed.b custom.b ];
+#          ^^^^^^^^^^^^^^^^^^^^ type
+  grown = (custom.grow (self: super: { c = super.b; })).c;
+#         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type
+  inherit unknown;
+}
+//- marked.nix
+(let lib = import ./store/nixpkgs/lib; extended = lib.extend (self: super: { foo = 1; bar = self.foo; baz = super.id; id = x: "overridden"; }); twice = extended.extend (self: super: { qux = self.bar; }); custom = lib.makeExtensibleWithCustomName "grow" (self: { a = 1; b = self.a; }); in [ extended.foo extended.bar (extended.baz true) (extended.id 1) twice.qux (twice.trivial.id 1) (lib.fix (self: { a = 1; b = self.a; })).b (custom.grow (self: super: { c = super.b; })).c ])
+# ^^^^ type eval
+//- store/nixpkgs/flake.nix
+# The shape of nixpkgs' flake.nix: its `lib` extends the library twice.
+{
+  outputs =
+    { self }:
+    let
+      libVersionInfoOverlay = import ./lib/flake-version-info.nix self;
+      lib = (import ./lib).extend libVersionInfoOverlay;
+    in
+    {
+      lib = lib.extend (
+        final: prev: {
+          /**
+            Creates a NixOS system configuration.
+          */
+          nixosSystem = args: { inherit args; lib = final; };
+        }
+      );
+    };
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix.
+let
+  makeExtensible' =
+    rattrs:
+    let
+      self = rattrs self // {
+        /**
+          Patches the library.
+        */
+        extend = f: lib.makeExtensible (lib.extends f rattrs);
+      };
+    in
+    self;
+
+  lib = makeExtensible' (
+    self:
+    let
+      callLibs = file: import file { lib = self; };
+    in
+    {
+      trivial = callLibs ./trivial.nix;
+      fixedPoints = callLibs ./fixed-points.nix;
+      options = callLibs ./options.nix;
+
+      inherit (self.trivial) id const version;
+      inherit (self.fixedPoints)
+        fix
+        fix'
+        extends
+        makeExtensible
+        makeExtensibleWithCustomName
+        ;
+      inherit (self.options) mkOption;
+    }
+  );
+in
+lib
+//- store/nixpkgs/lib/fixed-points.nix
+{ lib, ... }:
+rec {
+  /**
+    The fixed point of `f`.
+
+    # Type
+
+    ```
+    fix :: (a -> a) -> a
+    ```
+  */
+  fix =
+    f:
+    let
+      x = f x;
+    in
+    x;
+
+  /**
+    A fixed point that records `f`.
+
+    # Type
+
+    ```
+    fix' :: (a -> a) -> a
+    ```
+  */
+  fix' =
+    f:
+    let
+      x = f x // {
+        __unfix__ = f;
+      };
+    in
+    x;
+
+  /**
+    Applies an overlay to a fixed-point function.
+
+    # Type
+
+    ```
+    extends :: (AttrSet -> AttrSet -> AttrSet) -> (AttrSet -> AttrSet) -> (AttrSet -> AttrSet)
+    ```
+  */
+  extends =
+    overlay: f:
+    (
+      final:
+      let
+        prev = f final;
+      in
+      prev // overlay final prev
+    );
+
+  /**
+    An extensible set.
+  */
+  makeExtensible = makeExtensibleWithCustomName "extend";
+
+  /**
+    An extensible set with a custom extender name.
+  */
+  makeExtensibleWithCustomName =
+    extenderName: rattrs:
+    fix' (
+      self:
+      (rattrs self)
+      // {
+        ${extenderName} = f: makeExtensibleWithCustomName extenderName (extends f rattrs);
+      }
+    );
+}
+//- store/nixpkgs/lib/flake-version-info.nix
+self: finalLib: prevLib:
+{
+  trivial = prevLib.trivial // {
+    versionSuffix = ".${self.shortRev or "dirty"}";
+  };
+}
+//- store/nixpkgs/lib/options.nix
+{ lib }:
+{
+  /**
+    Creates an option.
+  */
+  mkOption =
+    {
+      default ? null,
+      description ? null,
+      type ? null,
+    }@attrs:
+    attrs // { _type = "option"; };
+}
+//- store/nixpkgs/lib/trivial.nix
+{ lib }:
+{
+  /**
+    The identity function.
+
+    # Type
+
+    ```
+    id :: a -> a
+    ```
+  */
+  id = x: x;
+
+  /**
+    The constant function.
+  */
+  const = x: y: x;
+
+  version = "26.05" + lib.trivial.versionSuffix;
+  versionSuffix = "pre";
+}
+//- expected.snap
+-- flake.nix
+{
+  inputs :: {
+    nixpkgs :: {
+      url :: String; # flake.nix:3:18
+    }; # flake.nix:3:10
+  }; # flake.nix:3:3
+  outputs :: {
+      nixpkgs :: {
+        lib :: {
+          __unfix__ :: Any;
+          const :: … -> …; # store/nixpkgs/lib/default.nix:25:33
+          extend :: … -> …; # store/nixpkgs/lib/fixed-points.nix:70:9
+          extends :: (…) -> …; # store/nixpkgs/lib/default.nix:29:9
+          fix :: (…) -> …; # store/nixpkgs/lib/default.nix:27:9
+          fix' :: (…) -> …; # store/nixpkgs/lib/default.nix:28:9
+          fixedPoints :: {
+            extends :: …; # store/nixpkgs/lib/fixed-points.nix:46:3
+            fix :: …; # store/nixpkgs/lib/fixed-points.nix:12:3
+            fix' :: …; # store/nixpkgs/lib/fixed-points.nix:28:3
+            makeExtensible :: …; # store/nixpkgs/lib/fixed-points.nix:59:3
+            makeExtensibleWithCustomName :: …; # store/nixpkgs/lib/fixed-points.nix:64:3
+          }; # store/nixpkgs/lib/default.nix:22:7
+          id :: … -> …; # store/nixpkgs/lib/default.nix:25:30
+          makeExtensible :: … -> …; # store/nixpkgs/lib/default.nix:30:9
+          makeExtensibleWithCustomName :: … -> …; # store/nixpkgs/lib/default.nix:31:9
+          mkOption :: … -> …; # store/nixpkgs/lib/default.nix:33:30
+          nixosSystem :: … -> …; # store/nixpkgs/flake.nix:15:11
+          options :: {
+            mkOption :: …; # store/nixpkgs/lib/options.nix:6:3
+          }; # store/nixpkgs/lib/default.nix:23:7
+          trivial :: {
+            const :: …; # store/nixpkgs/lib/trivial.nix:17:3
+            id :: …; # store/nixpkgs/lib/trivial.nix:12:3
+            version :: …; # store/nixpkgs/lib/trivial.nix:19:3
+            versionSuffix :: …; # store/nixpkgs/lib/flake-version-info.nix:4:5
+          }; # store/nixpkgs/lib/flake-version-info.nix:3:3
+          version :: String; # store/nixpkgs/lib/default.nix:25:39
+        }; # store/nixpkgs/flake.nix:10:7
+        ...
+      }; # flake.nix:5:13
+      self :: {
+        direct :: [{ a :: Int; } | ({ … } -> { … })]; # flake.nix:16:7
+        fromInputs :: a -> a; # flake.nix:23:7
+        imported :: [{ option :: { … }; } | ({ … } -> { … }) | { _type :: String; default :: Int; }]; # flake.nix:19:7
+        plain :: [({ … } -> { … }) | (Any -> { … }) | String]; # flake.nix:12:7
+        ...
+      }; # flake.nix:5:7
+      ...
+    } -> {
+      direct :: [{ a :: Int; } | ({ … } -> { … })]; # flake.nix:16:7
+      fromInputs :: a -> a; # flake.nix:23:7
+      imported :: [{ option :: { … }; } | ({ … } -> { … }) | { _type :: String; default :: Int; }]; # flake.nix:19:7
+      plain :: [({ … } -> { … }) | (Any -> { … }) | String]; # flake.nix:12:7
+    }; # flake.nix:4:3
+}
+imports Import ./lib/stdlib-extended.nix -> lib/stdlib-extended.nix
+-- main.nix
+{
+  chained :: [Int]; # main.nix:25:3
+  extended :: {
+    __unfix__ :: { ... } -> { ... };
+    bar :: Int; # main.nix:6:7
+    baz :: a -> a; # main.nix:7:7
+    const :: Any -> Any -> Any; # store/nixpkgs/lib/default.nix:25:33
+    extend :: Any -> {
+        __unfix__ :: Any;
+        bar :: Any; # main.nix:6:7
+        baz :: Any; # main.nix:7:7
+        const :: Any; # store/nixpkgs/lib/default.nix:25:33
+        extend :: Any -> {
+            __unfix__ :: …;
+            bar :: …; # main.nix:6:7
+            baz :: …; # main.nix:7:7
+            const :: …; # store/nixpkgs/lib/default.nix:25:33
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            extends :: …; # store/nixpkgs/lib/default.nix:29:9
+            fix :: …; # store/nixpkgs/lib/default.nix:27:9
+            fix' :: …; # store/nixpkgs/lib/default.nix:28:9
+            fixedPoints :: …; # store/nixpkgs/lib/default.nix:22:7
+            foo :: …; # main.nix:5:7
+            id :: …; # main.nix:8:7
+            makeExtensible :: …; # store/nixpkgs/lib/default.nix:30:9
+            makeExtensibleWithCustomName :: …; # store/nixpkgs/lib/default.nix:31:9
+            mkOption :: …; # store/nixpkgs/lib/default.nix:33:30
+            options :: …; # store/nixpkgs/lib/default.nix:23:7
+            trivial :: …; # store/nixpkgs/lib/default.nix:21:7
+            version :: …; # store/nixpkgs/lib/default.nix:25:39
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:70:9
+        extends :: Any; # store/nixpkgs/lib/default.nix:29:9
+        fix :: Any; # store/nixpkgs/lib/default.nix:27:9
+        fix' :: Any; # store/nixpkgs/lib/default.nix:28:9
+        fixedPoints :: Any; # store/nixpkgs/lib/default.nix:22:7
+        foo :: Any; # main.nix:5:7
+        id :: Any; # main.nix:8:7
+        makeExtensible :: Any; # store/nixpkgs/lib/default.nix:30:9
+        makeExtensibleWithCustomName :: Any; # store/nixpkgs/lib/default.nix:31:9
+        mkOption :: Any; # store/nixpkgs/lib/default.nix:33:30
+        options :: Any; # store/nixpkgs/lib/default.nix:23:7
+        trivial :: Any; # store/nixpkgs/lib/default.nix:21:7
+        version :: Any; # store/nixpkgs/lib/default.nix:25:39
+        ...
+      }; # store/nixpkgs/lib/fixed-points.nix:70:9
+    extends :: ({ ... } -> { ... } -> { ... }) -> ({ ... } -> { ... }) -> { ... } -> { ... }; # store/nixpkgs/lib/default.nix:29:9
+    fix :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:27:9
+    fix' :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:28:9
+    fixedPoints :: {
+      extends :: ({ ... } -> … -> …) -> (… -> …) -> … -> …; # store/nixpkgs/lib/fixed-points.nix:46:3
+      fix :: (a -> a) -> a; # store/nixpkgs/lib/fixed-points.nix:12:3
+      fix' :: (a -> a) -> a; # store/nixpkgs/lib/fixed-points.nix:28:3
+      makeExtensible :: Any -> {
+          __unfix__ :: … -> …;
+          extend :: … -> …; # store/nixpkgs/lib/fixed-points.nix:70:9
+          ...
+        }; # store/nixpkgs/lib/fixed-points.nix:59:3
+      makeExtensibleWithCustomName :: Any -> Any -> {
+            __unfix__ :: …;
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:64:3
+    }; # store/nixpkgs/lib/default.nix:22:7
+    foo :: Int; # main.nix:5:7
+    id :: Any -> String; # main.nix:8:7
+    makeExtensible :: Any -> {
+        __unfix__ :: Any -> {
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            ...
+          };
+        extend :: Any -> {
+            __unfix__ :: …;
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:70:9
+        ...
+      }; # store/nixpkgs/lib/default.nix:30:9
+    makeExtensibleWithCustomName :: Any -> Any -> {
+          __unfix__ :: … -> …;
+          ...
+        }; # store/nixpkgs/lib/default.nix:31:9
+    mkOption :: {
+        default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+        description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+        type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+      } -> {
+        _type :: String; # store/nixpkgs/lib/options.nix:12:16
+        default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+        description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+        type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+      }; # store/nixpkgs/lib/default.nix:33:30
+    options :: {
+      mkOption :: {
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        } -> {
+          _type :: String; # store/nixpkgs/lib/options.nix:12:16
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        }; # store/nixpkgs/lib/options.nix:6:3
+    }; # store/nixpkgs/lib/default.nix:23:7
+    trivial :: {
+      const :: Any -> Any -> Any; # store/nixpkgs/lib/trivial.nix:17:3
+      id :: a -> a; # store/nixpkgs/lib/trivial.nix:12:3
+      version :: String; # store/nixpkgs/lib/trivial.nix:19:3
+      versionSuffix :: String; # store/nixpkgs/lib/trivial.nix:20:3
+    }; # store/nixpkgs/lib/default.nix:21:7
+    version :: String; # store/nixpkgs/lib/default.nix:25:39
+  }; # main.nix:18:15
+  grown :: Int; # main.nix:29:3
+  lib :: {
+    const :: Any -> Any -> Any; # store/nixpkgs/lib/default.nix:25:33
+    extend :: Any -> {
+        __unfix__ :: { ... } -> { ... };
+        const :: Any; # store/nixpkgs/lib/default.nix:25:33
+        extend :: Any -> {
+            __unfix__ :: …;
+            const :: …; # store/nixpkgs/lib/default.nix:25:33
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            extends :: …; # store/nixpkgs/lib/default.nix:29:9
+            fix :: …; # store/nixpkgs/lib/default.nix:27:9
+            fix' :: …; # store/nixpkgs/lib/default.nix:28:9
+            fixedPoints :: …; # store/nixpkgs/lib/default.nix:22:7
+            id :: …; # store/nixpkgs/lib/default.nix:25:30
+            makeExtensible :: …; # store/nixpkgs/lib/default.nix:30:9
+            makeExtensibleWithCustomName :: …; # store/nixpkgs/lib/default.nix:31:9
+            mkOption :: …; # store/nixpkgs/lib/default.nix:33:30
+            options :: …; # store/nixpkgs/lib/default.nix:23:7
+            trivial :: …; # store/nixpkgs/lib/default.nix:21:7
+            version :: …; # store/nixpkgs/lib/default.nix:25:39
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:70:9
+        extends :: Any; # store/nixpkgs/lib/default.nix:29:9
+        fix :: Any; # store/nixpkgs/lib/default.nix:27:9
+        fix' :: Any; # store/nixpkgs/lib/default.nix:28:9
+        fixedPoints :: Any; # store/nixpkgs/lib/default.nix:22:7
+        id :: Any; # store/nixpkgs/lib/default.nix:25:30
+        makeExtensible :: Any; # store/nixpkgs/lib/default.nix:30:9
+        makeExtensibleWithCustomName :: Any; # store/nixpkgs/lib/default.nix:31:9
+        mkOption :: Any; # store/nixpkgs/lib/default.nix:33:30
+        options :: Any; # store/nixpkgs/lib/default.nix:23:7
+        trivial :: Any; # store/nixpkgs/lib/default.nix:21:7
+        version :: Any; # store/nixpkgs/lib/default.nix:25:39
+        ...
+      }; # store/nixpkgs/lib/default.nix:10:9
+    extends :: ({ ... } -> { ... } -> { ... }) -> ({ ... } -> { ... }) -> { ... } -> { ... }; # store/nixpkgs/lib/default.nix:29:9
+    fix :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:27:9
+    fix' :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:28:9
+    fixedPoints :: {
+      extends :: ({ ... } -> … -> …) -> (… -> …) -> … -> …; # store/nixpkgs/lib/fixed-points.nix:46:3
+      fix :: (a -> a) -> a; # store/nixpkgs/lib/fixed-points.nix:12:3
+      fix' :: (a -> a) -> a; # store/nixpkgs/lib/fixed-points.nix:28:3
+      makeExtensible :: Any -> {
+          __unfix__ :: … -> …;
+          extend :: … -> …; # store/nixpkgs/lib/fixed-points.nix:70:9
+          ...
+        }; # store/nixpkgs/lib/fixed-points.nix:59:3
+      makeExtensibleWithCustomName :: Any -> Any -> {
+            __unfix__ :: …;
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:64:3
+    }; # store/nixpkgs/lib/default.nix:22:7
+    id :: a -> a; # store/nixpkgs/lib/default.nix:25:30
+    makeExtensible :: Any -> {
+        __unfix__ :: Any -> {
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            ...
+          };
+        extend :: Any -> {
+            __unfix__ :: …;
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:70:9
+        ...
+      }; # store/nixpkgs/lib/default.nix:30:9
+    makeExtensibleWithCustomName :: Any -> Any -> {
+          __unfix__ :: … -> …;
+          ...
+        }; # store/nixpkgs/lib/default.nix:31:9
+    mkOption :: {
+        default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+        description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+        type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+      } -> {
+        _type :: String; # store/nixpkgs/lib/options.nix:12:16
+        default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+        description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+        type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+      }; # store/nixpkgs/lib/default.nix:33:30
+    options :: {
+      mkOption :: {
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        } -> {
+          _type :: String; # store/nixpkgs/lib/options.nix:12:16
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        }; # store/nixpkgs/lib/options.nix:6:3
+    }; # store/nixpkgs/lib/default.nix:23:7
+    trivial :: {
+      const :: Any -> Any -> Any; # store/nixpkgs/lib/trivial.nix:17:3
+      id :: a -> a; # store/nixpkgs/lib/trivial.nix:12:3
+      version :: String; # store/nixpkgs/lib/trivial.nix:19:3
+      versionSuffix :: String; # store/nixpkgs/lib/trivial.nix:20:3
+    }; # store/nixpkgs/lib/default.nix:21:7
+    version :: String; # store/nixpkgs/lib/default.nix:25:39
+  }; # main.nix:18:11
+  library :: [({ … } -> { … }) | (a -> a) | ({ … } -> { … })]; # main.nix:22:3
+  overlay :: [Int | Bool | String]; # main.nix:20:3
+  points :: [Int]; # main.nix:27:3
+  twice :: {
+    __unfix__ :: Any;
+    bar :: Int; # main.nix:6:7
+    baz :: a -> a; # main.nix:7:7
+    const :: Any -> Any -> Any; # store/nixpkgs/lib/default.nix:25:33
+    extend :: Any -> {
+        __unfix__ :: Any;
+        bar :: Any; # main.nix:6:7
+        baz :: Any; # main.nix:7:7
+        const :: Any; # store/nixpkgs/lib/default.nix:25:33
+        extend :: Any -> {
+            __unfix__ :: …;
+            bar :: …; # main.nix:6:7
+            baz :: …; # main.nix:7:7
+            const :: …; # store/nixpkgs/lib/default.nix:25:33
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            extends :: …; # store/nixpkgs/lib/default.nix:29:9
+            fix :: …; # store/nixpkgs/lib/default.nix:27:9
+            fix' :: …; # store/nixpkgs/lib/default.nix:28:9
+            fixedPoints :: …; # store/nixpkgs/lib/default.nix:22:7
+            foo :: …; # main.nix:5:7
+            id :: …; # main.nix:8:7
+            makeExtensible :: …; # store/nixpkgs/lib/default.nix:30:9
+            makeExtensibleWithCustomName :: …; # store/nixpkgs/lib/default.nix:31:9
+            mkOption :: …; # store/nixpkgs/lib/default.nix:33:30
+            options :: …; # store/nixpkgs/lib/default.nix:23:7
+            qux :: …; # main.nix:11:43
+            trivial :: …; # store/nixpkgs/lib/default.nix:21:7
+            version :: …; # store/nixpkgs/lib/default.nix:25:39
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:70:9
+        extends :: Any; # store/nixpkgs/lib/default.nix:29:9
+        fix :: Any; # store/nixpkgs/lib/default.nix:27:9
+        fix' :: Any; # store/nixpkgs/lib/default.nix:28:9
+        fixedPoints :: Any; # store/nixpkgs/lib/default.nix:22:7
+        foo :: Any; # main.nix:5:7
+        id :: Any; # main.nix:8:7
+        makeExtensible :: Any; # store/nixpkgs/lib/default.nix:30:9
+        makeExtensibleWithCustomName :: Any; # store/nixpkgs/lib/default.nix:31:9
+        mkOption :: Any; # store/nixpkgs/lib/default.nix:33:30
+        options :: Any; # store/nixpkgs/lib/default.nix:23:7
+        qux :: Any; # main.nix:11:43
+        trivial :: Any; # store/nixpkgs/lib/default.nix:21:7
+        version :: Any; # store/nixpkgs/lib/default.nix:25:39
+        ...
+      }; # store/nixpkgs/lib/fixed-points.nix:70:9
+    extends :: ({ ... } -> { ... } -> { ... }) -> ({ ... } -> { ... }) -> { ... } -> { ... }; # store/nixpkgs/lib/default.nix:29:9
+    fix :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:27:9
+    fix' :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:28:9
+    fixedPoints :: {
+      extends :: ({ ... } -> … -> …) -> (… -> …) -> … -> …; # store/nixpkgs/lib/fixed-points.nix:46:3
+      fix :: (a -> a) -> a; # store/nixpkgs/lib/fixed-points.nix:12:3
+      fix' :: (a -> a) -> a; # store/nixpkgs/lib/fixed-points.nix:28:3
+      makeExtensible :: Any -> {
+          __unfix__ :: … -> …;
+          extend :: … -> …; # store/nixpkgs/lib/fixed-points.nix:70:9
+          ...
+        }; # store/nixpkgs/lib/fixed-points.nix:59:3
+      makeExtensibleWithCustomName :: Any -> Any -> {
+            __unfix__ :: …;
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:64:3
+    }; # store/nixpkgs/lib/default.nix:22:7
+    foo :: Int; # main.nix:5:7
+    id :: Any -> String; # main.nix:8:7
+    makeExtensible :: Any -> {
+        __unfix__ :: Any -> {
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            ...
+          };
+        extend :: Any -> {
+            __unfix__ :: …;
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:70:9
+        ...
+      }; # store/nixpkgs/lib/default.nix:30:9
+    makeExtensibleWithCustomName :: Any -> Any -> {
+          __unfix__ :: … -> …;
+          ...
+        }; # store/nixpkgs/lib/default.nix:31:9
+    mkOption :: {
+        default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+        description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+        type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+      } -> {
+        _type :: String; # store/nixpkgs/lib/options.nix:12:16
+        default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+        description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+        type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+      }; # store/nixpkgs/lib/default.nix:33:30
+    options :: {
+      mkOption :: {
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        } -> {
+          _type :: String; # store/nixpkgs/lib/options.nix:12:16
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        }; # store/nixpkgs/lib/options.nix:6:3
+    }; # store/nixpkgs/lib/default.nix:23:7
+    qux :: Int; # main.nix:11:43
+    trivial :: {
+      const :: Any -> Any -> Any; # store/nixpkgs/lib/trivial.nix:17:3
+      id :: a -> a; # store/nixpkgs/lib/trivial.nix:12:3
+      version :: String; # store/nixpkgs/lib/trivial.nix:19:3
+      versionSuffix :: String; # store/nixpkgs/lib/trivial.nix:20:3
+    }; # store/nixpkgs/lib/default.nix:21:7
+    version :: String; # store/nixpkgs/lib/default.nix:25:39
+  }; # main.nix:18:24
+  unknown :: Any; # main.nix:31:11
+}
+imports Import ./store/nixpkgs/lib -> store/nixpkgs/lib/default.nix
+-- marked.nix
+[Int | Bool | String]
+imports Import ./store/nixpkgs/lib -> store/nixpkgs/lib/default.nix
+-- flake.nix:12:17 type
+{
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  } -> {
+    _type :: String; # store/nixpkgs/lib/options.nix:12:16
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  }
+-- flake.nix:12:32 type
+Any -> {
+    args :: Any; # store/nixpkgs/flake.nix:15:41
+    lib :: {
+      __unfix__ :: Any;
+      const :: Any -> Any -> Any; # store/nixpkgs/lib/default.nix:25:33
+      extend :: Any -> {
+          __unfix__ :: Any;
+          const :: Any; # store/nixpkgs/lib/default.nix:25:33
+          extend :: … -> …; # store/nixpkgs/lib/fixed-points.nix:70:9
+          extends :: Any; # store/nixpkgs/lib/default.nix:29:9
+          fix :: Any; # store/nixpkgs/lib/default.nix:27:9
+          fix' :: Any; # store/nixpkgs/lib/default.nix:28:9
+          fixedPoints :: Any; # store/nixpkgs/lib/default.nix:22:7
+          id :: Any; # store/nixpkgs/lib/default.nix:25:30
+          makeExtensible :: Any; # store/nixpkgs/lib/default.nix:30:9
+          makeExtensibleWithCustomName :: Any; # store/nixpkgs/lib/default.nix:31:9
+          mkOption :: Any; # store/nixpkgs/lib/default.nix:33:30
+          nixosSystem :: Any; # store/nixpkgs/flake.nix:15:11
+          options :: Any; # store/nixpkgs/lib/default.nix:23:7
+          trivial :: Any; # store/nixpkgs/lib/flake-version-info.nix:3:3
+          version :: Any; # store/nixpkgs/lib/default.nix:25:39
+          ...
+        }; # store/nixpkgs/lib/fixed-points.nix:70:9
+      extends :: ({ ... } -> … -> …) -> (… -> …) -> … -> …; # store/nixpkgs/lib/default.nix:29:9
+      fix :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:27:9
+      fix' :: (a -> a) -> a; # store/nixpkgs/lib/default.nix:28:9
+      fixedPoints :: {
+        extends :: (… -> …) -> (…) -> …; # store/nixpkgs/lib/fixed-points.nix:46:3
+        fix :: (… -> …) -> a; # store/nixpkgs/lib/fixed-points.nix:12:3
+        fix' :: (… -> …) -> a; # store/nixpkgs/lib/fixed-points.nix:28:3
+        makeExtensible :: Any -> {
+            __unfix__ :: …;
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            ...
+          }; # store/nixpkgs/lib/fixed-points.nix:59:3
+        makeExtensibleWithCustomName :: Any -> … -> …; # store/nixpkgs/lib/fixed-points.nix:64:3
+      }; # store/nixpkgs/lib/default.nix:22:7
+      id :: a -> a; # store/nixpkgs/lib/default.nix:25:30
+      makeExtensible :: Any -> {
+          __unfix__ :: … -> …;
+          extend :: … -> …; # store/nixpkgs/lib/fixed-points.nix:70:9
+          ...
+        }; # store/nixpkgs/lib/default.nix:30:9
+      makeExtensibleWithCustomName :: Any -> Any -> {
+            __unfix__ :: …;
+            ...
+          }; # store/nixpkgs/lib/default.nix:31:9
+      mkOption :: {
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        } -> {
+          _type :: String; # store/nixpkgs/lib/options.nix:12:16
+          default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+          description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+          type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+        }; # store/nixpkgs/lib/default.nix:33:30
+      nixosSystem :: Any -> {
+          args :: Any; # store/nixpkgs/flake.nix:15:41
+          lib :: {
+            __unfix__ :: …;
+            const :: …; # store/nixpkgs/lib/default.nix:25:33
+            extend :: …; # store/nixpkgs/lib/fixed-points.nix:70:9
+            extends :: …; # store/nixpkgs/lib/default.nix:29:9
+            fix :: …; # store/nixpkgs/lib/default.nix:27:9
+            fix' :: …; # store/nixpkgs/lib/default.nix:28:9
+            fixedPoints :: …; # store/nixpkgs/lib/default.nix:22:7
+            id :: …; # store/nixpkgs/lib/default.nix:25:30
+            makeExtensible :: …; # store/nixpkgs/lib/default.nix:30:9
+            makeExtensibleWithCustomName :: …; # store/nixpkgs/lib/default.nix:31:9
+            mkOption :: …; # store/nixpkgs/lib/default.nix:33:30
+            nixosSystem :: …; # store/nixpkgs/flake.nix:15:11
+            options :: …; # store/nixpkgs/lib/default.nix:23:7
+            trivial :: …; # store/nixpkgs/lib/flake-version-info.nix:3:3
+            version :: …; # store/nixpkgs/lib/default.nix:25:39
+          }; # store/nixpkgs/flake.nix:15:47
+        }; # store/nixpkgs/flake.nix:15:11
+      options :: {
+        mkOption :: {
+            default? :: …; # store/nixpkgs/lib/options.nix:8:7
+            description? :: …; # store/nixpkgs/lib/options.nix:9:7
+            type? :: …; # store/nixpkgs/lib/options.nix:10:7
+          } -> {
+            _type :: …; # store/nixpkgs/lib/options.nix:12:16
+            default? :: …; # store/nixpkgs/lib/options.nix:8:7
+            description? :: …; # store/nixpkgs/lib/options.nix:9:7
+            type? :: …; # store/nixpkgs/lib/options.nix:10:7
+          }; # store/nixpkgs/lib/options.nix:6:3
+      }; # store/nixpkgs/lib/default.nix:23:7
+      trivial :: {
+        const :: Any -> … -> …; # store/nixpkgs/lib/trivial.nix:17:3
+        id :: a -> a; # store/nixpkgs/lib/trivial.nix:12:3
+        version :: String; # store/nixpkgs/lib/trivial.nix:19:3
+        versionSuffix :: String; # store/nixpkgs/lib/flake-version-info.nix:4:5
+      }; # store/nixpkgs/lib/flake-version-info.nix:3:3
+      version :: String; # store/nixpkgs/lib/default.nix:25:39
+    }; # store/nixpkgs/flake.nix:15:47
+  }
+-- flake.nix:12:50 type
+String
+-- flake.nix:16:18 type
+{
+  a :: Int; # flake.nix:8:60
+}
+-- flake.nix:16:30 type
+{
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  } -> {
+    _type :: String; # store/nixpkgs/lib/options.nix:12:16
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  }
+-- flake.nix:19:20 type
+{
+  option :: {
+    _type :: String; # store/nixpkgs/lib/options.nix:12:16
+    default :: Int; # lib/nvim.nix:3:27
+  }; # lib/nvim.nix:3:3
+}
+-- flake.nix:19:29 type
+{
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  } -> {
+    _type :: String; # store/nixpkgs/lib/options.nix:12:16
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  }
+-- flake.nix:19:42 type
+{
+  _type :: String; # store/nixpkgs/lib/options.nix:12:16
+  default :: Int; # lib/nvim.nix:3:27
+}
+-- flake.nix:23:20 type
+a -> a
+-- main.nix:20:13 type
+[Int | Bool | String]
+-- main.nix:22:15 type
+{
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  } -> {
+    _type :: String; # store/nixpkgs/lib/options.nix:12:16
+    default? :: Any; # store/nixpkgs/lib/options.nix:8:7
+    description? :: Any; # store/nixpkgs/lib/options.nix:9:7
+    type? :: Any; # store/nixpkgs/lib/options.nix:10:7
+  }
+-- main.nix:22:33 type
+a -> a
+-- main.nix:25:13 type
+[Int]
+-- main.nix:27:12 type
+[Int]
+-- main.nix:29:11 type
+Int
+-- marked.nix:1:3 type
+[Int | Bool | String]
+lib/nvim.nix is imported by lib/stdlib-extended.nix (Import ./nvim.nix)
+lib/stdlib-extended.nix is imported by flake.nix (Import ./lib/stdlib-extended.nix)
+store/nixpkgs/lib/default.nix is imported by main.nix (Import ./store/nixpkgs/lib)
+store/nixpkgs/lib/default.nix is imported by marked.nix (Import ./store/nixpkgs/lib)
+store/nixpkgs/lib/default.nix is imported by store/nixpkgs/flake.nix (Import ./lib)
+store/nixpkgs/lib/flake-version-info.nix is imported by store/nixpkgs/flake.nix (Import ./lib/flake-version-info.nix)
+=== import-chain
+//- a.nix
+{
+  fromB = import ./b.nix;
+  own = "a";
+}
+//- b.nix
+let c = import ./c.nix; in { fromC = c; }
+//- c.nix
+{ leaf = 3; }
+//- dir/default.nix
+{ nested = { leaf = true; }; }
+//- function.nix
+{ value, extra ? null }: { result = value; constant = "c"; }
+//- lib/default.nix
+{ strings = import ./strings.nix; }
+//- lib/strings.nix
+{ concat = a: b: a + b; }
+//- main.nix
+let
+  libPath = ./lib;
+  lib = import libPath;
+in
+{
+  chain = (import ./a.nix).fromB.fromC;
+  directory = import ./dir;
+  parenthesized = import (./a.nix);
+  builtin = builtins.import ./c.nix;
+  scoped = scopedImport { } ./c.nix;
+  withArguments = import ./function.nix { value = 1; };
+  function = import ./function.nix;
+  concatenated = import (./lib + "/strings.nix");
+  interpolated = import "${./lib}/strings.nix";
+  viaLet = lib.strings;
+  selectedFromImport = (import ./dir).nested.leaf;
+}
+//- expected.snap
+-- a.nix
+{
+  fromB :: {
+    fromC :: {
+      leaf :: Int; # c.nix:1:3
+    }; # b.nix:1:30
+  }; # a.nix:2:3
+  own :: String; # a.nix:3:3
+}
+imports Import ./b.nix -> b.nix
+-- b.nix
+{
+  fromC :: {
+    leaf :: Int; # c.nix:1:3
+  }; # b.nix:1:30
+}
+imports Import ./c.nix -> c.nix
+-- c.nix
+{
+  leaf :: Int; # c.nix:1:3
+}
+-- function.nix
+{
+    extra? :: Any; # function.nix:1:10
+    value :: Any; # function.nix:1:3
+  } -> {
+    constant :: String; # function.nix:1:44
+    result :: Any; # function.nix:1:28
+  }
+-- main.nix
+{
+  builtin :: {
+    leaf :: Int; # c.nix:1:3
+  }; # main.nix:9:3
+  chain :: {
+    leaf :: Int; # c.nix:1:3
+  }; # main.nix:6:3
+  concatenated :: {
+    concat :: Any -> Any -> Any; # lib/strings.nix:1:3
+  }; # main.nix:13:3
+  directory :: {
+    nested :: {
+      leaf :: Bool; # dir/default.nix:1:14
+    }; # dir/default.nix:1:3
+  }; # main.nix:7:3
+  function :: {
+      extra? :: Any; # function.nix:1:10
+      value :: Any; # function.nix:1:3
+    } -> {
+      constant :: String; # function.nix:1:44
+      result :: Any; # function.nix:1:28
+    }; # main.nix:12:3
+  interpolated :: {
+    concat :: Any -> Any -> Any; # lib/strings.nix:1:3
+  }; # main.nix:14:3
+  parenthesized :: {
+    fromB :: {
+      fromC :: {
+        leaf :: Int; # c.nix:1:3
+      }; # b.nix:1:30
+    }; # a.nix:2:3
+    own :: String; # a.nix:3:3
+  }; # main.nix:8:3
+  scoped :: {
+    leaf :: Int; # c.nix:1:3
+  }; # main.nix:10:3
+  selectedFromImport :: Bool; # main.nix:16:3
+  viaLet :: {
+    concat :: Any -> Any -> Any; # lib/strings.nix:1:3
+  }; # main.nix:15:3
+  withArguments :: {
+    constant :: String; # function.nix:1:44
+    result :: Int; # function.nix:1:28
+  }; # main.nix:11:3
+}
+imports Import libPath -> lib/default.nix
+imports Import ./a.nix -> a.nix
+imports Import ./dir -> dir/default.nix
+imports Import (./a.nix) -> a.nix
+imports Import ./c.nix -> c.nix
+imports ScopedImport ./c.nix -> c.nix
+imports Import ./function.nix -> function.nix
+imports Import ./function.nix -> function.nix
+imports Import (./lib + "/strings.nix") -> lib/strings.nix
+imports Import "${./lib}/strings.nix" -> lib/strings.nix
+imports Import ./dir -> dir/default.nix
+a.nix is imported by main.nix (Import ./a.nix)
+a.nix is imported by main.nix (Import (./a.nix))
+b.nix is imported by a.nix (Import ./b.nix)
+c.nix is imported by b.nix (Import ./c.nix)
+c.nix is imported by main.nix (Import ./c.nix)
+c.nix is imported by main.nix (ScopedImport ./c.nix)
+dir/default.nix is imported by main.nix (Import ./dir)
+dir/default.nix is imported by main.nix (Import ./dir)
+function.nix is imported by main.nix (Import ./function.nix)
+function.nix is imported by main.nix (Import ./function.nix)
+lib/default.nix is imported by main.nix (Import libPath)
+lib/strings.nix is imported by lib/default.nix (Import ./strings.nix)
+lib/strings.nix is imported by main.nix (Import (./lib + "/strings.nix"))
+lib/strings.nix is imported by main.nix (Import "${./lib}/strings.nix")
+=== import-cycle
+//- a.nix
+{ fromB = (import ./b.nix).value; value = "a"; }
+//- b.nix
+{ fromA = (import ./a.nix).fromB; value = "b"; }
+//- lazy-self.nix
+{ me = import ./lazy-self.nix; name = "lazy"; }
+//- merge-a.nix
+import ./merge-b.nix // { a = 1; }
+//- merge-b.nix
+import ./merge-a.nix // { b = 1; }
+//- self.nix
+import ./self.nix
+//- expected.snap
+-- a.nix
+{
+  fromB :: String; # a.nix:1:3
+  value :: String; # a.nix:1:35
+}
+imports Import ./b.nix -> b.nix
+-- b.nix
+{
+  fromA :: String; # b.nix:1:3
+  value :: String; # b.nix:1:35
+}
+imports Import ./a.nix -> a.nix
+-- lazy-self.nix
+{
+  me :: {
+    me :: {
+      me :: {
+        me :: {
+          me :: {
+            me :: …; # lazy-self.nix:1:3
+            name :: …; # lazy-self.nix:1:32
+          }; # lazy-self.nix:1:3
+          name :: String; # lazy-self.nix:1:32
+        }; # lazy-self.nix:1:3
+        name :: String; # lazy-self.nix:1:32
+      }; # lazy-self.nix:1:3
+      name :: String; # lazy-self.nix:1:32
+    }; # lazy-self.nix:1:3
+    name :: String; # lazy-self.nix:1:32
+  }; # lazy-self.nix:1:3
+  name :: String; # lazy-self.nix:1:32
+}
+imports Import ./lazy-self.nix -> lazy-self.nix
+-- merge-a.nix
+Any
+imports Import ./merge-b.nix -> merge-b.nix
+-- merge-b.nix
+Any
+imports Import ./merge-a.nix -> merge-a.nix
+-- self.nix
+Any
+imports Import ./self.nix -> self.nix
+a.nix is imported by b.nix (Import ./a.nix)
+b.nix is imported by a.nix (Import ./b.nix)
+lazy-self.nix is imported by lazy-self.nix (Import ./lazy-self.nix)
+merge-a.nix is imported by merge-b.nix (Import ./merge-a.nix)
+merge-b.nix is imported by merge-a.nix (Import ./merge-b.nix)
+self.nix is imported by self.nix (Import ./self.nix)
+=== lambdas
+//- main.nix
+{
+  simple = x: { value = x; };
+  formals = { a, b ? { c = 1; }, ... }: { inherit a b; };
+  alias = args @ { a }: args;
+  aliasAfter = { a }@args: a;
+  applied = (x: { result = x; known = 1; }) 2;
+  curried = (a: b: { sum = 1; }) 1 2;
+  argument = ({ a }: a) { a = 1; };
+}
+//- marked.nix
+let
+  f = { name, version ? "1.0" }: { inherit name version; meta = { homepage = "https://example.org"; }; };
+  result = f { name = "x"; };
+in
+result.meta
+# ^^^^ type
+//- expected.snap
+-- main.nix
+{
+  alias :: {
+      a :: Any; # main.nix:4:20
+    } -> {
+      a :: Any; # main.nix:4:20
+    }; # main.nix:4:3
+  aliasAfter :: {
+      a :: Any; # main.nix:5:18
+    } -> Any; # main.nix:5:3
+  applied :: {
+    known :: Int; # main.nix:6:31
+    result :: Int; # main.nix:6:19
+  }; # main.nix:6:3
+  argument :: Int; # main.nix:8:3
+  curried :: {
+    sum :: Int; # main.nix:7:22
+  }; # main.nix:7:3
+  formals :: {
+      a :: Any; # main.nix:3:15
+      b? :: Any; # main.nix:3:18
+      ...
+    } -> {
+      a :: Any; # main.nix:3:51
+      b :: Any; # main.nix:3:53
+    }; # main.nix:3:3
+  simple :: Any -> {
+      value :: Any; # main.nix:2:17
+    }; # main.nix:2:3
+}
+-- marked.nix
+{
+  homepage :: String; # marked.nix:2:67
+}
+-- marked.nix:5:3 type
+{
+  meta :: {
+    homepage :: String; # marked.nix:2:67
+  }; # marked.nix:2:58
+  name :: String; # marked.nix:2:44
+  version :: String; # marked.nix:2:49
+}
+=== lib-fixpoint
+//- lib/default.nix
+# The structure of nixpkgs lib/default.nix.
+let
+  inherit (import ./fixed-points.nix { inherit lib; }) makeExtensible;
+
+  lib = makeExtensible (
+    self:
+    let
+      callLibs = file: import file { lib = self; };
+    in
+    {
+      trivial = callLibs ./trivial.nix;
+      lists = callLibs ./lists.nix;
+      inherit (self.trivial) id version;
+      inherit (self.lists) foldr singleton;
+    }
+  );
+in
+lib
+//- lib/fixed-points.nix
+# Trimmed from nixpkgs lib/fixed-points.nix.
+{ lib, ... }:
+rec {
+  fix' =
+    f:
+    let
+      x = f x // {
+        __unfix__ = f;
+      };
+    in
+    x;
+
+  extends =
+    overlay: f:
+    (
+      final:
+      let
+        prev = f final;
+      in
+      prev // overlay final prev
+    );
+
+  makeExtensibleWithCustomName =
+    extenderName: rattrs:
+    fix' (
+      self:
+      (rattrs self)
+      // {
+        ${extenderName} = f: makeExtensibleWithCustomName extenderName (extends f rattrs);
+      }
+    );
+
+  makeExtensible = makeExtensibleWithCustomName "extend";
+}
+//- lib/lists.nix
+{ lib }:
+{
+  /**
+    # Type
+
+    ```
+    foldr :: (a -> b -> b) -> b -> [a] -> b
+    ```
+  */
+  foldr = op: nul: list: nul;
+
+  /**
+    # Type
+
+    ```
+    singleton :: a -> [a]
+    ```
+  */
+  singleton = x: [ x ];
+}
+//- lib/trivial.nix
+{ lib }:
+{
+  /**
+    The identity function.
+
+    # Type
+
+    ```
+    id :: a -> a
+    ```
+  */
+  id = x: x;
+  version = "26.05";
+  versionSuffix = lib.trivial.version + "pre";
+}
+//- main.nix
+let
+  lib = import ./lib;
+in
+{
+  inherit (lib) id version;
+  folded = lib.foldr (x: acc: [ x ] ++ acc) [ ] [ 1 ];
+  single = lib.singleton "a";
+  identity = lib.id true;
+  suffix = lib.trivial.versionSuffix;
+  extended = (lib.extend (final: prev: { extra = 1; })).extra;
+}
+//- marked.nix
+(let lib = import ./lib; in [ (lib.singleton "a") (lib.id 1) lib.version ])
+# ^^^^ type eval
+//- expected.snap
+-- main.nix
+{
+  extended :: Int; # main.nix:10:3
+  folded :: [Int]; # main.nix:6:3
+  id :: a -> a; # main.nix:5:17
+  identity :: Bool; # main.nix:8:3
+  single :: [String]; # main.nix:7:3
+  suffix :: String; # main.nix:9:3
+  version :: String; # main.nix:5:20
+}
+imports Import ./lib -> lib/default.nix
+-- marked.nix
+[[String] | Int | String]
+imports Import ./lib -> lib/default.nix
+-- marked.nix:1:3 type
+[[String] | Int | String]
+lib/default.nix is imported by main.nix (Import ./lib)
+lib/default.nix is imported by marked.nix (Import ./lib)
+lib/fixed-points.nix is imported by lib/default.nix (Import ./fixed-points.nix)
+=== lib-formal
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { nixpkgs, ... }: { };
+}
+//- inputs.toml
+nixpkgs = "store/nixpkgs"
+//- module.nix
+# A module: `lib` is the library of the flake's nixpkgs.
+{ config, lib, ... }:
+let
+  inherit (lib.modules) mkIf;
+in
+{
+  library = [ lib.id lib.mkIf mkIf ];
+#             ^^^^^^ type
+#                    ^^^^^^^^ type
+#                             ^^^^ type
+  # An extended library's own attributes stay known from their uses.
+  extended = lib.nvim.option;
+  whole = lib;
+#         ^^^ type
+  # Any formal named `lib`, as for `pkgs`.
+  nested = { lib, ... }: lib.id;
+#                        ^^^^^^ type
+  # A known argument wins.
+  applied = ({ lib }: lib) { lib = { custom = 1; }; };
+#           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type
+  # A plain parameter is not a formal.
+  plain = lib: lib.id;
+#              ^^^^^^ type
+}
+//- store/nixpkgs/lib/default.nix
+# The shape of nixpkgs' lib/default.nix, without its fixed point.
+let
+  lib = {
+    modules = import ./modules.nix { inherit lib; };
+    inherit (lib.modules) mkIf;
+    /**
+      The identity function.
+    */
+    id = x: x;
+  };
+in
+lib
+//- store/nixpkgs/lib/modules.nix
+{ lib }:
+{
+  /**
+    Makes a definition conditional.
+  */
+  mkIf = condition: content: {
+    _type = "if";
+    inherit condition content;
+  };
+}
+//- expected.snap
+-- flake.nix
+{
+  inputs :: {
+    nixpkgs :: {
+      url :: String; # flake.nix:2:18
+    }; # flake.nix:2:10
+  }; # flake.nix:2:3
+  outputs :: {
+      nixpkgs :: Any; # flake.nix:3:15
+      ...
+    } -> { }; # flake.nix:3:3
+}
+-- module.nix
+{
+    config :: Any; # module.nix:2:3
+    lib :: {
+      id :: Any -> Any; # store/nixpkgs/lib/default.nix:9:5
+      mkIf :: Any -> Any -> {
+            _type :: …; # store/nixpkgs/lib/modules.nix:7:5
+            condition :: …; # store/nixpkgs/lib/modules.nix:8:13
+            content :: …; # store/nixpkgs/lib/modules.nix:8:23
+          }; # store/nixpkgs/lib/default.nix:5:27
+      modules :: {
+        mkIf :: Any -> … -> …; # store/nixpkgs/lib/modules.nix:6:3
+      }; # store/nixpkgs/lib/default.nix:4:5
+      nvim :: {
+        option :: Any;
+        ...
+      };
+      ...
+    }; # module.nix:2:11
+    ...
+  } -> {
+    applied :: {
+      custom :: Int; # module.nix:19:38
+    }; # module.nix:19:3
+    extended :: Any; # module.nix:12:3
+    library :: [(Any -> Any) | (Any -> Any -> { … })]; # module.nix:7:3
+    nested :: {
+        lib :: {
+          id :: … -> …; # store/nixpkgs/lib/default.nix:9:5
+          mkIf :: … -> …; # store/nixpkgs/lib/default.nix:5:27
+          modules :: {
+            mkIf :: …; # store/nixpkgs/lib/modules.nix:6:3
+          }; # store/nixpkgs/lib/default.nix:4:5
+          ...
+        }; # module.nix:16:14
+        ...
+      } -> Any -> Any; # module.nix:16:3
+    plain :: {
+        id :: Any;
+        ...
+      } -> Any; # module.nix:22:3
+    whole :: {
+      id :: Any -> Any; # store/nixpkgs/lib/default.nix:9:5
+      mkIf :: Any -> Any -> {
+            _type :: …; # store/nixpkgs/lib/modules.nix:7:5
+            condition :: …; # store/nixpkgs/lib/modules.nix:8:13
+            content :: …; # store/nixpkgs/lib/modules.nix:8:23
+          }; # store/nixpkgs/lib/default.nix:5:27
+      modules :: {
+        mkIf :: Any -> … -> …; # store/nixpkgs/lib/modules.nix:6:3
+      }; # store/nixpkgs/lib/default.nix:4:5
+      nvim :: {
+        option :: Any;
+        ...
+      };
+      ...
+    }; # module.nix:13:3
+  }
+-- module.nix:7:15 type
+Any -> Any
+-- module.nix:7:22 type
+Any -> Any -> {
+      _type :: String; # store/nixpkgs/lib/modules.nix:7:5
+      condition :: Any; # store/nixpkgs/lib/modules.nix:8:13
+      content :: Any; # store/nixpkgs/lib/modules.nix:8:23
+    }
+-- module.nix:7:31 type
+Any -> Any -> {
+      _type :: String; # store/nixpkgs/lib/modules.nix:7:5
+      condition :: Any; # store/nixpkgs/lib/modules.nix:8:13
+      content :: Any; # store/nixpkgs/lib/modules.nix:8:23
+    }
+-- module.nix:13:11 type
+{
+  id :: Any -> Any; # store/nixpkgs/lib/default.nix:9:5
+  mkIf :: Any -> Any -> {
+        _type :: String; # store/nixpkgs/lib/modules.nix:7:5
+        condition :: Any; # store/nixpkgs/lib/modules.nix:8:13
+        content :: Any; # store/nixpkgs/lib/modules.nix:8:23
+      }; # store/nixpkgs/lib/default.nix:5:27
+  modules :: {
+    mkIf :: Any -> Any -> {
+          _type :: String; # store/nixpkgs/lib/modules.nix:7:5
+          condition :: Any; # store/nixpkgs/lib/modules.nix:8:13
+          content :: Any; # store/nixpkgs/lib/modules.nix:8:23
+        }; # store/nixpkgs/lib/modules.nix:6:3
+  }; # store/nixpkgs/lib/default.nix:4:5
+  nvim :: {
+    option :: Any;
+    ...
+  };
+  ...
+}
+-- module.nix:16:26 type
+Any -> Any
+-- module.nix:19:13 type
+{
+  custom :: Int; # module.nix:19:38
+}
+-- module.nix:22:16 type
+Any
+store/nixpkgs/lib/modules.nix is imported by store/nixpkgs/lib/default.nix (Import ./modules.nix)
+=== lib-formal-none
+//- flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  outputs = { nixpkgs, ... }: { };
+}
+//- module.nix
+# Without a nixpkgs, `lib` is what its uses imply.
+{ config, lib, ... }:
+let
+  inherit (lib.modules) mkIf;
+in
+{
+  extended = lib.nvim.option;
+  whole = lib;
+#         ^^^ type
+}
+//- expected.snap
+-- flake.nix
+{
+  inputs :: {
+    nixpkgs :: {
+      url :: String; # flake.nix:2:18
+    }; # flake.nix:2:10
+  }; # flake.nix:2:3
+  outputs :: {
+      nixpkgs :: Any; # flake.nix:3:15
+      ...
+    } -> { }; # flake.nix:3:3
+}
+-- module.nix
+{
+    config :: Any; # module.nix:2:3
+    lib :: {
+      modules :: Any;
+      nvim :: {
+        option :: Any;
+        ...
+      };
+      ...
+    }; # module.nix:2:11
+    ...
+  } -> {
+    extended :: Any; # module.nix:7:3
+    whole :: {
+      modules :: Any;
+      nvim :: {
+        option :: Any;
+        ...
+      };
+      ...
+    }; # module.nix:8:3
+  }
+-- module.nix:8:11 type
+{
+  modules :: Any;
+  nvim :: {
+    option :: Any;
+    ...
+  };
+  ...
+}
+=== literals
+//- main.nix
+{
+  int = 1;
+  float = 1.5;
+  string = "a ${toString 1} b";
+  indented = ''
+    text
+  '';
+  path = ./main.nix;
+  interpolatedPath = ./${"main"}.nix;
+  uri = https://example.org;
+  null' = null;
+  bool = true;
+  ints = [ 1 2 3 ];
+  mixed = [ 1 "a" null ];
+  empty = [ ];
+  nested = [ [ 1 ] [ 2.5 ] ];
+  set = { a = 1; b.c = "x"; };
+}
+//- marked.nix
+[
+  ([ 1 2.5 "x" ])
+# ^^^^ type eval
+  ({ a = 1; b = [ true ]; c.d = null; })
+# ^^^^ type eval
+  ("${"a"}b")
+# ^^^^ type eval
+  ([ ])
+# ^^^^ type eval
+]
+//- expected.snap
+-- main.nix
+{
+  bool :: Bool; # main.nix:12:3
+  empty :: [Never]; # main.nix:15:3
+  float :: Float; # main.nix:3:3
+  indented :: String; # main.nix:5:3
+  int :: Int; # main.nix:2:3
+  interpolatedPath :: Path; # main.nix:9:3
+  ints :: [Int]; # main.nix:13:3
+  mixed :: [Int | String | Null]; # main.nix:14:3
+  nested :: [[Int] | [Float]]; # main.nix:16:3
+  null' :: Null; # main.nix:11:3
+  path :: Path; # main.nix:8:3
+  set :: {
+    a :: Int; # main.nix:17:11
+    b :: {
+      c :: String; # main.nix:17:20
+    }; # main.nix:17:18
+  }; # main.nix:17:3
+  string :: String; # main.nix:4:3
+  uri :: String; # main.nix:10:3
+}
+-- marked.nix
+[[Number | String] | { a :: Int; b :: [Bool]; c :: { … }; } | String]
+-- marked.nix:2:3 type
+[Number | String]
+-- marked.nix:4:3 type
+{
+  a :: Int; # marked.nix:4:6
+  b :: [Bool]; # marked.nix:4:13
+  c :: {
+    d :: Null; # marked.nix:4:29
+  }; # marked.nix:4:27
+}
+-- marked.nix:6:3 type
+String
+-- marked.nix:8:3 type
+[Never]
+=== lookup-paths
+//- flake.nix
+{
+  inputs.foo.url = "github:example/foo";
+  outputs = inputs @ { self, foo, bar, ... }: {
+    fromFormal = import foo;
+    fromAlias = import inputs.bar;
+    concatenated = import (bar + "/lib.nix");
+    interpolated = import "${bar}/lib.nix";
+    fromSelf = import (self + "/main.nix");
+    notAnInput = import inputs.baz;
+  };
+}
+//- inputs.toml
+foo = "store/foo"
+bar = "store/bar"
+//- main.nix
+{
+  whole = import <foo>;
+  sub = import <foo/sub.nix>;
+  missingName = import <nope>;
+}
+//- store/bar/default.nix
+{ fromBar = "bar"; }
+//- store/bar/lib.nix
+{ barLib = 1; }
+//- store/foo/default.nix
+{ fromFoo = true; }
+//- store/foo/sub.nix
+{ fromSub = 1; }
+//- expected.snap
+-- flake.nix
+{
+  inputs :: {
+    foo :: {
+      url :: String; # flake.nix:2:14
+    }; # flake.nix:2:10
+  }; # flake.nix:2:3
+  outputs :: {
+      bar :: Any; # flake.nix:3:35
+      foo :: Any; # flake.nix:3:30
+      self :: {
+        concatenated :: {
+          barLib :: Int; # store/bar/lib.nix:1:3
+        }; # flake.nix:6:5
+        fromAlias :: {
+          fromBar :: String; # store/bar/default.nix:1:3
+        }; # flake.nix:5:5
+        fromFormal :: {
+          fromFoo :: Bool; # store/foo/default.nix:1:3
+        }; # flake.nix:4:5
+        fromSelf :: {
+          missingName :: Any; # main.nix:4:3
+          sub :: {
+            fromSub :: …; # store/foo/sub.nix:1:3
+          }; # main.nix:3:3
+          whole :: {
+            fromFoo :: …; # store/foo/default.nix:1:3
+          }; # main.nix:2:3
+        }; # flake.nix:8:5
+        interpolated :: {
+          barLib :: Int; # store/bar/lib.nix:1:3
+        }; # flake.nix:7:5
+        notAnInput :: Any; # flake.nix:9:5
+        ...
+      }; # flake.nix:3:24
+      ...
+    } -> {
+      concatenated :: {
+        barLib :: Int; # store/bar/lib.nix:1:3
+      }; # flake.nix:6:5
+      fromAlias :: {
+        fromBar :: String; # store/bar/default.nix:1:3
+      }; # flake.nix:5:5
+      fromFormal :: {
+        fromFoo :: Bool; # store/foo/default.nix:1:3
+      }; # flake.nix:4:5
+      fromSelf :: {
+        missingName :: Any; # main.nix:4:3
+        sub :: {
+          fromSub :: Int; # store/foo/sub.nix:1:3
+        }; # main.nix:3:3
+        whole :: {
+          fromFoo :: Bool; # store/foo/default.nix:1:3
+        }; # main.nix:2:3
+      }; # flake.nix:8:5
+      interpolated :: {
+        barLib :: Int; # store/bar/lib.nix:1:3
+      }; # flake.nix:7:5
+      notAnInput :: Any; # flake.nix:9:5
+    }; # flake.nix:3:3
+}
+imports Import foo -> store/foo/default.nix
+imports Import inputs.bar -> store/bar/default.nix
+imports Import (bar + "/lib.nix") -> store/bar/lib.nix
+imports Import "${bar}/lib.nix" -> store/bar/lib.nix
+imports Import (self + "/main.nix") -> main.nix
+-- main.nix
+{
+  missingName :: Any; # main.nix:4:3
+  sub :: {
+    fromSub :: Int; # store/foo/sub.nix:1:3
+  }; # main.nix:3:3
+  whole :: {
+    fromFoo :: Bool; # store/foo/default.nix:1:3
+  }; # main.nix:2:3
+}
+imports Import <foo> -> store/foo/default.nix
+imports Import <foo/sub.nix> -> store/foo/sub.nix
+main.nix is imported by flake.nix (Import (self + "/main.nix"))
+store/bar/default.nix is imported by flake.nix (Import inputs.bar)
+store/bar/lib.nix is imported by flake.nix (Import (bar + "/lib.nix"))
+store/bar/lib.nix is imported by flake.nix (Import "${bar}/lib.nix")
+store/foo/default.nix is imported by flake.nix (Import foo)
+store/foo/default.nix is imported by main.nix (Import <foo>)
+store/foo/sub.nix is imported by main.nix (Import <foo/sub.nix>)
+=== lookup-paths-empty
+//- flake.nix
+{
+  inputs.foo.url = "github:example/foo";
+  outputs = inputs @ { self, foo, bar, ... }: {
+    fromFormal = import foo;
+    fromAlias = import inputs.bar;
+    concatenated = import (bar + "/lib.nix");
+    interpolated = import "${bar}/lib.nix";
+    fromSelf = import (self + "/main.nix");
+    notAnInput = import inputs.baz;
+  };
+}
+//- main.nix
+{
+  whole = import <foo>;
+  sub = import <foo/sub.nix>;
+  missingName = import <nope>;
+}
+//- expected.snap
+-- flake.nix
+{
+  inputs :: {
+    foo :: {
+      url :: String; # flake.nix:2:14
+    }; # flake.nix:2:10
+  }; # flake.nix:2:3
+  outputs :: {
+      bar :: Any; # flake.nix:3:35
+      foo :: Any; # flake.nix:3:30
+      self :: {
+        concatenated :: Any; # flake.nix:6:5
+        fromAlias :: Any; # flake.nix:5:5
+        fromFormal :: Any; # flake.nix:4:5
+        fromSelf :: {
+          missingName :: Any; # main.nix:4:3
+          sub :: Any; # main.nix:3:3
+          whole :: Any; # main.nix:2:3
+        }; # flake.nix:8:5
+        interpolated :: Any; # flake.nix:7:5
+        notAnInput :: Any; # flake.nix:9:5
+        ...
+      }; # flake.nix:3:24
+      ...
+    } -> {
+      concatenated :: Any; # flake.nix:6:5
+      fromAlias :: Any; # flake.nix:5:5
+      fromFormal :: Any; # flake.nix:4:5
+      fromSelf :: {
+        missingName :: Any; # main.nix:4:3
+        sub :: Any; # main.nix:3:3
+        whole :: Any; # main.nix:2:3
+      }; # flake.nix:8:5
+      interpolated :: Any; # flake.nix:7:5
+      notAnInput :: Any; # flake.nix:9:5
+    }; # flake.nix:3:3
+}
+imports Import (self + "/main.nix") -> main.nix
+-- main.nix
+{
+  missingName :: Any; # main.nix:4:3
+  sub :: Any; # main.nix:3:3
+  whole :: Any; # main.nix:2:3
+}
+main.nix is imported by flake.nix (Import (self + "/main.nix"))
+=== missing-and-dynamic
+//- main.nix
+{ name, f }:
+{
+  missing = import ./missing.nix;
+  missingDirectory = import ./nothing-here;
+  dynamicPath = import ./${name}.nix;
+  dynamicString = import "${name}/x.nix";
+  computed = import (f ./present.nix);
+  escaped = import (./. + "\x2fpresent.nix");
+  present = import ./present.nix;
+  unknownLookup = import <unknown>;
+}
+//- present.nix
+{ here = true; }
+//- expected.snap
+-- main.nix
+{
+    f :: Any; # main.nix:1:9
+    name :: Any; # main.nix:1:3
+  } -> {
+    computed :: Any; # main.nix:7:3
+    dynamicPath :: Any; # main.nix:5:3
+    dynamicString :: Any; # main.nix:6:3
+    escaped :: Any; # main.nix:8:3
+    missing :: Any; # main.nix:3:3
+    missingDirectory :: Any; # main.nix:4:3
+    present :: {
+      here :: Bool; # present.nix:1:3
+    }; # main.nix:9:3
+    unknownLookup :: Any; # main.nix:10:3
+  }
+imports Import ./missing.nix -> unknown
+imports Import ./nothing-here -> unknown
+imports Import ./present.nix -> present.nix
+-- present.nix
+{
+  here :: Bool; # present.nix:1:3
+}
+present.nix is imported by main.nix (Import ./present.nix)
+=== module-imports
+//- configuration.nix
+{ config, pkgs, ... }:
+{
+  imports = [
+    ./hardware.nix
+    ./modules/networking
+    (import ./modules/inline.nix)
+    ./missing.nix
+    { services.inline = true; }
+  ];
+  networking.hostName = "nib";
+}
+//- hardware.nix
+{ ... }: { boot.loader.grub.enable = true; }
+//- let-wrapped.nix
+let common = ./hardware.nix; in { imports = [ common ]; }
+//- modules/inline.nix
+{ ... }: { }
+//- modules/networking/default.nix
+{ lib, ... }: { networking.firewall.enable = lib.mkDefault true; }
+//- expected.snap
+-- configuration.nix
+{
+    config :: Any; # configuration.nix:1:3
+    pkgs :: Any; # configuration.nix:1:11
+    ...
+  } -> {
+    imports :: [Path | ({ ... } -> { }) | { services :: { … }; }]; # configuration.nix:3:3
+    networking :: {
+      hostName :: String; # configuration.nix:10:14
+    }; # configuration.nix:10:3
+  }
+imports Module ./hardware.nix -> hardware.nix
+imports Module ./modules/networking -> modules/networking/default.nix
+imports Import ./modules/inline.nix -> modules/inline.nix
+imports Module ./missing.nix -> unknown
+-- hardware.nix
+{ ... } -> {
+    boot :: {
+      loader :: {
+        grub :: {
+          enable :: Bool; # hardware.nix:1:29
+        }; # hardware.nix:1:24
+      }; # hardware.nix:1:17
+    }; # hardware.nix:1:12
+  }
+-- let-wrapped.nix
+{
+  imports :: [Path]; # let-wrapped.nix:1:35
+}
+imports Module common -> hardware.nix
+hardware.nix is imported by configuration.nix (Module ./hardware.nix)
+hardware.nix is imported by let-wrapped.nix (Module common)
+modules/inline.nix is imported by configuration.nix (Import ./modules/inline.nix)
+modules/networking/default.nix is imported by configuration.nix (Module ./modules/networking)
+=== operators
+//- marked.nix
+[
+  (1 + 2)
+# ^^^^ type eval
+  (1 + 2.5)
+# ^^^^ type eval
+  (2.0 * 3)
+# ^^^^ type eval
+  (7 / 2)
+# ^^^^ type eval
+  (- 3)
+# ^^^^ type eval
+  ("a" + "b")
+# ^^^^ type eval
+  (./. + "/marked.nix")
+# ^^^^ type eval
+  ([ 1 ] ++ [ "a" ])
+# ^^^^ type eval
+  ({ a = 1; b = 2; } // { b = "x"; c = null; })
+# ^^^^ type eval
+  (1 < 2 && !false || true -> false)
+# ^^^^ type eval
+  ({ a = 1; } ? a)
+# ^^^^ type eval
+  (1 == "a")
+# ^^^^ type eval
+  (let f = x: x + 1; in f 1)
+# ^^^^ type eval
+  (let f = x: x * 2; in f 1.5)
+# ^^^^ type eval
+  (let f = s: s + "!"; in f "hi")
+# ^^^^ type eval
+]
+//- unknown.nix
+x: y: {
+  plus = x + y;
+#        ^^^^^ type
+  minus = x - y;
+#         ^^^^^ type
+  stringRight = x + "a";
+#               ^^^^^^^ type
+  merge = x // { a = 1; };
+#         ^^^^^^^^^^^^^^^ type
+  mergeLeft = { a = 1; } // x;
+#             ^^^^^^^^^^^^^^^ type
+  concat = x ++ [ 1 ];
+#          ^^^^^^^^^^ type
+}
+//- expected.snap
+-- marked.nix
+[Number | String | Path | [Int | String] | { a :: Int; b :: String; c :: Null; } | Bool]
+-- unknown.nix
+Any -> Any -> {
+      concat :: [Any]; # unknown.nix:12:3
+      merge :: {
+        a :: Int; # unknown.nix:8:18
+        ...
+      }; # unknown.nix:8:3
+      mergeLeft :: {
+        a :: Any; # unknown.nix:10:17
+        ...
+      }; # unknown.nix:10:3
+      minus :: Number; # unknown.nix:4:3
+      plus :: Any; # unknown.nix:2:3
+      stringRight :: String | Path; # unknown.nix:6:3
+    }
+-- marked.nix:2:3 type
+Int
+-- marked.nix:4:3 type
+Float
+-- marked.nix:6:3 type
+Float
+-- marked.nix:8:3 type
+Int
+-- marked.nix:10:3 type
+Int
+-- marked.nix:12:3 type
+String
+-- marked.nix:14:3 type
+Path
+-- marked.nix:16:3 type
+[Int | String]
+-- marked.nix:18:3 type
+{
+  a :: Int; # marked.nix:18:6
+  b :: String; # marked.nix:18:27
+  c :: Null; # marked.nix:18:36
+}
+-- marked.nix:20:3 type
+Bool
+-- marked.nix:22:3 type
+Bool
+-- marked.nix:24:3 type
+Bool
+-- marked.nix:26:3 type
+Int
+-- marked.nix:28:3 type
+Float
+-- marked.nix:30:3 type
+String
+-- unknown.nix:2:10 type
+Any
+-- unknown.nix:4:11 type
+Number
+-- unknown.nix:6:17 type
+String | Path
+-- unknown.nix:8:11 type
+{
+  a :: Int; # unknown.nix:8:18
+  ...
+}
+-- unknown.nix:10:15 type
+{
+  a :: Any; # unknown.nix:10:17
+  ...
+}
+-- unknown.nix:12:12 type
+[Any]
+=== parameter-uses
+//- main.nix
+{
+  selects = x: x.a.b + x.c;
+  formals = { pkgs, lib, cfg ? { }, ... }: [ pkgs.hello lib.mkIf lib.types.str ];
+  guarded = x: if x ? a then x.a else x.b or 1;
+  dynamic = x: x.${"a"};
+  alias = args@{ a, ... }: args.b;
+}
+//- marked.nix
+x: [ x.foo.bar x.baz ]
+# ^^^^ type
+//- expected.snap
+-- main.nix
+{
+  alias :: {
+      a :: Any; # main.nix:6:18
+      ...
+    } -> Any; # main.nix:6:3
+  dynamic :: {
+      a :: Any;
+      ...
+    } -> Any; # main.nix:5:3
+  formals :: {
+      cfg? :: Any; # main.nix:3:26
+      lib :: {
+        mkIf :: Any;
+        types :: {
+          str :: Any;
+          ...
+        };
+        ...
+      }; # main.nix:3:21
+      pkgs :: {
+        hello :: Any;
+        ...
+      }; # main.nix:3:15
+      ...
+    } -> [Any]; # main.nix:3:3
+  guarded :: {
+      a :: Any;
+      ...
+    } -> Any; # main.nix:4:3
+  selects :: {
+      a :: {
+        b :: Any;
+        ...
+      };
+      c :: Any;
+      ...
+    } -> Any; # main.nix:2:3
+}
+-- marked.nix
+{
+    baz :: Any;
+    foo :: {
+      bar :: Any;
+      ...
+    };
+    ...
+  } -> [Any]
+-- marked.nix:1:3 type
+{
+    baz :: Any;
+    foo :: {
+      bar :: Any;
+      ...
+    };
+    ...
+  } -> [Any]
+=== selection
+//- main.nix
+let
+  s = { a = 1; b = { c = "x"; }; };
+  open = s // builtins.fromJSON "{}";
+in
+{
+  present = s.b.c;
+  missing = s.z or null;
+  presentOr = s.a or "x";
+  maybe = open.z or 1;
+  maybeKnown = open.a or "x";
+  nonSet = (1).a or true;
+  dynamic = s.${"a"};
+}
+//- marked.nix
+(let s = { a = 1; }; in [ (s.a or "x") (s.b or "y") ])
+# ^^^^ type eval
+//- expected.snap
+-- main.nix
+{
+  dynamic :: Int; # main.nix:12:3
+  maybe :: Any; # main.nix:9:3
+  maybeKnown :: Any; # main.nix:10:3
+  missing :: Null; # main.nix:7:3
+  nonSet :: Bool; # main.nix:11:3
+  present :: String; # main.nix:6:3
+  presentOr :: Int; # main.nix:8:3
+}
+-- marked.nix
+[Int | String]
+-- marked.nix:1:3 type
+[Int | String]
+=== sets
+//- dynamic.nix
+{ ${builtins.currentSystem} = 1; known = 2; }
+//- main.nix
+let
+  base = { x = 1; };
+  extra = rec {
+    y = x;
+    x = "two";
+    self = { inner = y; };
+  };
+in
+{
+  plain = 1;
+  nested = { a.b.c = true; a.d = null; };
+  dotted.one = 1;
+  dotted.two = { deeper = ./main.nix; };
+  "quoted key" = [ 1 ];
+  ${"interpolated"} = 2.5;
+  inherit base;
+  inherit (extra) y self;
+  merged = base // { z = 3; };
+  overridden = { a = 1; b = 2; } // { a = "a"; };
+  wrapped = let inner = { w = 1; }; in (inner);
+  selected = extra.self.inner;
+  fallback = base.missing or { used = true; };
+  unknownUpdate = base // unknownName;
+}
+//- recursive.nix
+rec {
+  loop = loop;
+  tree = { left = tree; };
+  later = { value = earlier; };
+  earlier = 1;
+}
+//- expected.snap
+-- dynamic.nix
+{
+  known :: Int; # dynamic.nix:1:34
+  ...
+}
+-- main.nix
+{
+  base :: {
+    x :: Int; # main.nix:2:12
+  }; # main.nix:16:11
+  dotted :: {
+    one :: Int; # main.nix:12:10
+    two :: {
+      deeper :: Path; # main.nix:13:18
+    }; # main.nix:13:10
+  }; # main.nix:12:3, main.nix:13:3
+  fallback :: {
+    used :: Bool; # main.nix:22:32
+  }; # main.nix:22:3
+  interpolated :: Float; # main.nix:15:3
+  merged :: {
+    x :: Int; # main.nix:2:12
+    z :: Int; # main.nix:18:22
+  }; # main.nix:18:3
+  nested :: {
+    a :: {
+      b :: {
+        c :: Bool; # main.nix:11:18
+      }; # main.nix:11:16
+      d :: Null; # main.nix:11:30
+    }; # main.nix:11:14, main.nix:11:28
+  }; # main.nix:11:3
+  overridden :: {
+    a :: String; # main.nix:19:39
+    b :: Int; # main.nix:19:25
+  }; # main.nix:19:3
+  plain :: Int; # main.nix:10:3
+  "quoted key" :: [Int]; # main.nix:14:3
+  selected :: String; # main.nix:21:3
+  self :: {
+    inner :: String; # main.nix:6:14
+  }; # main.nix:17:21
+  unknownUpdate :: {
+    x :: Any; # main.nix:2:12
+    ...
+  }; # main.nix:23:3
+  wrapped :: {
+    w :: Int; # main.nix:20:27
+  }; # main.nix:20:3
+  y :: String; # main.nix:17:19
+}
+-- recursive.nix
+{
+  earlier :: Int; # recursive.nix:5:3
+  later :: {
+    value :: Int; # recursive.nix:4:13
+  }; # recursive.nix:4:3
+  loop :: Any; # recursive.nix:2:3
+  tree :: {
+    left :: {
+      left :: {
+        left :: {
+          left :: {
+            left :: …; # recursive.nix:3:12
+          }; # recursive.nix:3:12
+        }; # recursive.nix:3:12
+      }; # recursive.nix:3:12
+    }; # recursive.nix:3:12
+  }; # recursive.nix:3:3
+}
+=== tack-inputs
+//- .tack/default.nix
+# Stands for tack's resolver, which nib does not infer: `import` of it
+# gives the pins.
+throw "not inferred"
+//- flake.nix
+# A flake taking its inputs from tack, as `self` alone gets none.
+{
+  outputs =
+    { self }:
+    let
+      inputs = import ./.tack // { inherit self; };
+    in
+    {
+      pins = import ./.tack;
+      greeting = inputs.foo.lib.greeting;
+    };
+}
+//- inputs.toml
+[tack]
+dir = ".tack"
+pins = { foo = "store/foo", bar = "store/bar" }
+//- module.nix
+# A module: `inputs` is the project's inputs, as passed by `specialArgs`.
+{ inputs, ... }:
+{
+  whole = inputs;
+#         ^^^^^^ type
+  greeting = inputs.foo.lib.greeting;
+#            ^^^^^^^^^^^^^^^^^^^^^^^ type
+  # Any formal named `inputs`, as for `lib`.
+  nested = { inputs, ... }: inputs.bar;
+#                           ^^^^^^^^^^ type
+  # A known argument wins.
+  applied = ({ inputs }: inputs) { inputs = { custom = 1; }; };
+#           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type
+}
+//- store/bar/default.nix
+# Not a flake.
+{ fromBar = 1; }
+//- store/foo/flake.nix
+{
+  outputs = _: {
+    lib.greeting = "hello";
+    packages.x86_64-linux.default = 1;
+  };
+}
+//- expected.snap
+-- flake.nix
+{
+  outputs :: {
+      self :: {
+        greeting :: String; # flake.nix:10:7
+        pins :: {
+          _meta :: { ... };
+          _patched :: { ... };
+          bar :: Any;
+          foo :: {
+            lib :: …; # store/foo/flake.nix:3:5
+            packages :: …; # store/foo/flake.nix:4:5
+            ...
+          };
+          ...
+        }; # flake.nix:9:7
+        ...
+      }; # flake.nix:4:7
+    } -> {
+      greeting :: String; # flake.nix:10:7
+      pins :: {
+        _meta :: { ... };
+        _patched :: { ... };
+        bar :: Any;
+        foo :: {
+          lib :: {
+            greeting :: …; # store/foo/flake.nix:3:9
+          }; # store/foo/flake.nix:3:5
+          packages :: {
+            x86_64-linux :: …; # store/foo/flake.nix:4:14
+          }; # store/foo/flake.nix:4:5
+          ...
+        };
+        ...
+      }; # flake.nix:9:7
+    }; # flake.nix:3:3
+}
+imports Import ./.tack -> .tack/default.nix
+imports Import ./.tack -> .tack/default.nix
+-- module.nix
+{
+    inputs :: {
+      bar :: Any;
+      foo :: {
+        lib :: {
+          greeting :: String; # store/foo/flake.nix:3:9
+        }; # store/foo/flake.nix:3:5
+        packages :: {
+          x86_64-linux :: {
+            default :: …; # store/foo/flake.nix:4:27
+          }; # store/foo/flake.nix:4:14
+        }; # store/foo/flake.nix:4:5
+        ...
+      };
+      self :: {
+        greeting :: String; # flake.nix:10:7
+        pins :: {
+          _meta :: { ... };
+          _patched :: { ... };
+          bar :: Any;
+          foo :: {
+            lib :: …; # store/foo/flake.nix:3:5
+            packages :: …; # store/foo/flake.nix:4:5
+            ...
+          };
+          ...
+        }; # flake.nix:9:7
+        ...
+      };
+      ...
+    }; # module.nix:2:3
+    ...
+  } -> {
+    applied :: {
+      custom :: Int; # module.nix:12:47
+    }; # module.nix:12:3
+    greeting :: String; # module.nix:6:3
+    nested :: {
+        inputs :: {
+          bar :: Any;
+          foo :: {
+            lib :: …; # store/foo/flake.nix:3:5
+            packages :: …; # store/foo/flake.nix:4:5
+            ...
+          };
+          self :: {
+            greeting :: …; # flake.nix:10:7
+            pins :: …; # flake.nix:9:7
+            ...
+          };
+          ...
+        }; # module.nix:9:14
+        ...
+      } -> Any; # module.nix:9:3
+    whole :: {
+      bar :: Any;
+      foo :: {
+        lib :: {
+          greeting :: String; # store/foo/flake.nix:3:9
+        }; # store/foo/flake.nix:3:5
+        packages :: {
+          x86_64-linux :: {
+            default :: …; # store/foo/flake.nix:4:27
+          }; # store/foo/flake.nix:4:14
+        }; # store/foo/flake.nix:4:5
+        ...
+      };
+      self :: {
+        greeting :: String; # flake.nix:10:7
+        pins :: {
+          _meta :: { ... };
+          _patched :: { ... };
+          bar :: Any;
+          foo :: {
+            lib :: …; # store/foo/flake.nix:3:5
+            packages :: …; # store/foo/flake.nix:4:5
+            ...
+          };
+          ...
+        }; # flake.nix:9:7
+        ...
+      };
+      ...
+    }; # module.nix:4:3
+  }
+-- module.nix:4:11 type
+{
+  bar :: Any;
+  foo :: {
+    lib :: {
+      greeting :: String; # store/foo/flake.nix:3:9
+    }; # store/foo/flake.nix:3:5
+    packages :: {
+      x86_64-linux :: {
+        default :: Int; # store/foo/flake.nix:4:27
+      }; # store/foo/flake.nix:4:14
+    }; # store/foo/flake.nix:4:5
+    ...
+  };
+  self :: {
+    greeting :: String; # flake.nix:10:7
+    pins :: {
+      _meta :: { ... };
+      _patched :: { ... };
+      bar :: Any;
+      foo :: {
+        lib :: {
+          greeting :: String; # store/foo/flake.nix:3:9
+        }; # store/foo/flake.nix:3:5
+        packages :: {
+          x86_64-linux :: {
+            default :: …; # store/foo/flake.nix:4:27
+          }; # store/foo/flake.nix:4:14
+        }; # store/foo/flake.nix:4:5
+        ...
+      };
+      ...
+    }; # flake.nix:9:7
+    ...
+  };
+  ...
+}
+-- module.nix:6:14 type
+String
+-- module.nix:9:29 type
+Any
+-- module.nix:12:13 type
+{
+  custom :: Int; # module.nix:12:47
+}
+.tack/default.nix is imported by flake.nix (Import ./.tack)
+.tack/default.nix is imported by flake.nix (Import ./.tack)

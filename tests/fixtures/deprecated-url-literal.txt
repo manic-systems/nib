@@ -1,0 +1,120 @@
+=== attribute-value
+//- default.nix
+# nib-test: eval
+{ url = http://example.com/a; }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[deprecated-url-literal]: URL literals are deprecated
+  |
+2 | { url = http://example.com/a; }
+  |         ^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Quote URL
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{ url = "http://example.com/a"; }
+
+=== comment-adjacent
+//- default.nix
+# nib-test: eval
+{
+  # where to fetch from
+  url = https://example.com/x; # TODO: pin
+}
+//- expected.snap
+-- default.nix
+default.nix:4:9: warning[deprecated-url-literal]: URL literals are deprecated
+  |
+4 |   url = https://example.com/x; # TODO: pin
+  |         ^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Quote URL
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+{
+  # where to fetch from
+  url = "https://example.com/x"; # TODO: pin
+}
+
+=== function-argument
+//- default.nix
+fetchurl { url = https://example.org/f.tgz; sha256 = "0"; }
+//- expected.snap
+-- default.nix
+default.nix:1:18: warning[deprecated-url-literal]: URL literals are deprecated
+  |
+1 | fetchurl { url = https://example.org/f.tgz; sha256 = "0"; }
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Quote URL
+
+-- default.nix (fixed, safe)
+fetchurl { url = "https://example.org/f.tgz"; sha256 = "0"; }
+
+=== nib-in-let-binding
+//- default.nix
+# nib-test: eval
+let src = https://example.org/x; in src
+//- expected.snap
+-- default.nix
+default.nix:2:11: warning[deprecated-url-literal]: URL literals are deprecated
+  |
+2 | let src = https://example.org/x; in src
+  |           ^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Quote URL
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+let src = "https://example.org/x"; in src
+
+=== not-a-url
+//- default.nix
+let f = a: a; in f 1
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== quoted
+//- default.nix
+# nib-test: eval
+"https://example.com/x.tar.gz"
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+# nib-test: eval
+https://example.com/x.tar.gz
+//- expected.snap
+-- default.nix
+default.nix:2:1: warning[deprecated-url-literal]: URL literals are deprecated
+  |
+2 | https://example.com/x.tar.gz
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Quote URL
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+"https://example.com/x.tar.gz"
+
+=== two-in-list
+//- default.nix
+# nib-test: eval
+[ https://a.example.com https://b.example.com/path?x=1 ]
+//- expected.snap
+-- default.nix
+default.nix:2:3: warning[deprecated-url-literal]: URL literals are deprecated
+  |
+2 | [ https://a.example.com https://b.example.com/path?x=1 ]
+  |   ^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Quote URL
+default.nix:2:25: warning[deprecated-url-literal]: URL literals are deprecated
+  |
+2 | [ https://a.example.com https://b.example.com/path?x=1 ]
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = fix (safe): Quote URL
+
+-- default.nix (fixed, safe)
+# nib-test: eval
+[ "https://a.example.com" "https://b.example.com/path?x=1" ]
+

@@ -1,0 +1,21 @@
+
+discovery:
+source: NixPath
+nix: Disabled
+inputs:
+  nixpkgs: <root>/channels/nixpkgs
+nested:
+lookup path:
+  nixpkgs=<root>/channels/nixpkgs
+  =<root>/channels
+unresolved:
+  home-manager=https://github.com/nix-community/home-manager/archive/master.tar.gz: Remote { entry: "home-manager=https://github.com/nix-community/home-manager/archive/master.tar.gz" }
+  nixos=flake:nixpkgs: Remote { entry: "nixos=flake:nixpkgs" }
+  channel:nixos-unstable: Remote { entry: "channel:nixos-unstable" }
+  relative/dir: Relative { entry: "relative/dir" }
+  missing=/nonexistent/nib-fixture: Missing { path: "/nonexistent/nib-fixture" }
+warnings:
+<nixpkgs>: <root>/channels/nixpkgs
+<nixpkgs/default.nix>: <root>/channels/nixpkgs/default.nix
+<extra>: <root>/channels/extra
+<sub/flake.nix>: not found

@@ -1,0 +1,67 @@
+{
+  "flake-parts": {
+    "type": "github",
+    "owner": "hercules-ci",
+    "repo": "flake-parts",
+    "rev": "024633cd702b10285db5cb19b40ad48d2399ba60",
+    "narHash": "sha256-zTwuwezD0w3hpga6a6P8emidzAZFyWqlNeRBlpWOOl8=",
+    "lastModified": 1790898470
+  },
+  "nixpkgs": {
+    "type": "github",
+    "owner": "nixos",
+    "repo": "nixpkgs",
+    "rev": "4fe25e12eb9f4c744966dd3de5a05246cf098601",
+    "narHash": "sha256-WrSODdZFVIs/Hh2NzC0bY+ROByi0bATg8WfePX8dPj8=",
+    "lastModified": 1793977579,
+    "patched": {
+      "path": "/nix/store/0aw2m8l1cssfhldv1mdjrcr6dzyd530k-source",
+      "narHash": "sha256-Z0H0X++viM18GKHwTp+O/hjyKSnTSAsL70PCViNKS/w=",
+      "lastModified": 1793977579,
+      "patches": [
+        {
+          "source": "patches/nixpkgs/tilegx.patch",
+          "file": "patches/nixpkgs/tilegx.patch",
+          "sha256": "097a0000073e50fd6588ae49ea37cb597342a0dfac05e53ee99647eabf42ac29"
+        },
+        {
+          "source": "patches/nixpkgs/limine-boot-assessment.patch",
+          "file": "patches/nixpkgs/limine-boot-assessment.patch",
+          "sha256": "f9e1f1ed5802ef345f26dbeac67f169899d6c9d2057bae42c1cb6221567a2c7e"
+        }
+      ]
+    }
+  },
+  "paperwm-spoon": {
+    "type": "github",
+    "owner": "mogenson",
+    "repo": "PaperWM.spoon",
+    "rev": "2a561eb63df4fd72fc2556e411bd4e1c88f57f48",
+    "narHash": "sha256-DrC2qq9Oy6hUQLFb1TDmP9gfcrjzbAgA98DLpj+jXUc=",
+    "lastModified": 1791924854
+  },
+  "roamgate": {
+    "type": "fixed",
+    "url": "https://github.com/powerfooI/roamgate/releases/download/v0.8.3/roamgate-v0.8.3-linux-x64.tar.xz",
+    "sha256": "sha256-foCdPISPHO5cVWgdcsMEXt39ZypIByXq2rzkNHrEoIU=",
+    "unpack": "tarball",
+    "tag": "v0.8.3",
+    "version": "0.8.3"
+  },
+  "t3code-nightly": {
+    "type": "fixed",
+    "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.4-nightly.20261028.3841/T3-Code-0.1.4-nightly.20261028.3841-x86_64.AppImage",
+    "sha256": "sha256-AsAm/xSgmok48+1CT5p7HOlbEw5nDR59WWMP4kgwddk=",
+    "unpack": "file",
+    "tag": "v0.1.4-nightly.20261028.3841",
+    "version": "20261028.3841"
+  },
+  "niri": {
+    "type": "github",
+    "owner": "amaanq",
+    "repo": "niri-flake",
+    "rev": "5b84eaeae3265b5da89dbcb6f649faabb6bafcec",
+    "narHash": "sha256-+CFGb/zNCj8j8YrewB9YBeITIBpd74L52Ph7mk2fXSE=",
+    "lastModified": 1789507601
+  }
+}

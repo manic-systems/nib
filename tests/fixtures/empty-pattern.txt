@@ -1,0 +1,93 @@
+=== alias-used
+//- default.nix
+# nib-test: eval
+let f = { ... } @ args: args; in f { a = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== module-with-config
+//- default.nix
+{ ... }: { config = { }; options = { }; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== module-with-imports
+//- default.nix
+{ ... }: { imports = [ ]; services.foo.enable = true; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== module-with-options
+//- default.nix
+{ ... }: { options.foo = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== nested-lambda
+//- default.nix
+# nib-test: eval
+let f = { ... }: x: x; in f { } 5
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[empty-pattern]: use `_` for an empty pattern
+  |
+2 | let f = { ... }: x: x; in f { } 5
+  |         ^^^^^^^
+  = fix (unsafe): Replace pattern with `_`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = _: x: x; in f { } 5
+
+=== non-empty-pattern
+//- default.nix
+# nib-test: eval
+let f = { a, ... }: a; in f { a = 1; }
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== simple
+//- default.nix
+# nib-test: eval
+let f = { ... }: 1; in f { }
+//- expected.snap
+-- default.nix
+default.nix:2:9: warning[empty-pattern]: use `_` for an empty pattern
+  |
+2 | let f = { ... }: 1; in f { }
+  |         ^^^^^^^
+  = fix (unsafe): Replace pattern with `_`
+
+-- default.nix (fixed, safe and unsafe)
+# nib-test: eval
+let f = _: 1; in f { }
+
+=== top-level-plain-attrset
+//- default.nix
+{ ... }: { x = 1; }
+//- expected.snap
+-- default.nix
+default.nix:1:1: warning[empty-pattern]: use `_` for an empty pattern
+  |
+1 | { ... }: { x = 1; }
+  | ^^^^^^^
+  = fix (unsafe): Replace pattern with `_`
+
+-- default.nix (fixed, safe and unsafe)
+_: { x = 1; }
+
+=== underscore-used
+//- default.nix
+let _ = 1; in { ... }: _
+//- expected.snap
+-- default.nix
+default.nix:1:15: warning[empty-pattern]: use `_` for an empty pattern
+  |
+1 | let _ = 1; in { ... }: _
+  |               ^^^^^^^
+

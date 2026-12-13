@@ -1,0 +1,94 @@
+=== guarded
+//- flake.nix
+{ outputs = { self }: { a = import ./lib.nix { }; }; }
+//- lib.nix
+{
+  system ? if builtins ? currentSystem then builtins.currentSystem else "x86_64-linux",
+  time ? builtins.currentTime or 0,
+}:
+{ inherit system time; }
+//- expected.snap
+-- flake.nix
+no diagnostics
+
+-- lib.nix
+no diagnostics
+
+=== import-file
+//- flake.nix
+# second for `pkgs`; none on the third, which passes both
+{
+  outputs = { self }: {
+    a = import ./lib.nix { };
+    b = import ./lib.nix { system = "x86_64-linux"; };
+    c = import ./lib.nix { system = "x86_64-linux"; pkgs = { }; };
+  };
+}
+//- lib.nix
+{ system ? builtins.currentSystem, pkgs ? import <nixpkgs> { }, flag ? false }:
+{ inherit system pkgs flag; }
+//- expected.snap
+-- flake.nix
+flake.nix:4:9: warning[impure-default-argument]: default for `system`: `builtins.currentSystem` fails in pure evaluation
+  |
+4 |     a = import ./lib.nix { };
+  |         ^^^^^^^^^^^^^^^^
+flake.nix:4:9: warning[impure-default-argument]: default for `pkgs`: `<nixpkgs>` is unavailable in pure evaluation
+  |
+4 |     a = import ./lib.nix { };
+  |         ^^^^^^^^^^^^^^^^
+flake.nix:5:9: warning[impure-default-argument]: default for `pkgs`: `<nixpkgs>` is unavailable in pure evaluation
+  |
+5 |     b = import ./lib.nix { system = "x86_64-linux"; };
+  |         ^^^^^^^^^^^^^^^^
+
+-- lib.nix
+no diagnostics
+
+=== let-function
+//- flake.nix
+# scope; one on `mk { x = 1; }` outside it, without a fix
+{
+  outputs = { self }:
+    let
+      mk = { system ? builtins.currentSystem, x ? 0 }: { inherit system x; };
+      forSystem = system: mk { };
+    in
+    {
+      a = forSystem "x86_64-linux";
+      b = mk { x = 1; };
+    };
+}
+//- expected.snap
+-- flake.nix
+flake.nix:6:27: warning[impure-default-argument]: default for `system`: `builtins.currentSystem` fails in pure evaluation
+  |
+6 |       forSystem = system: mk { };
+  |                           ^^
+  = fix (unsafe): Inherit `system`
+flake.nix:10:11: warning[impure-default-argument]: default for `system`: `builtins.currentSystem` fails in pure evaluation
+   |
+10 |       b = mk { x = 1; };
+   |           ^^
+
+-- flake.nix (fixed, safe and unsafe)
+# scope; one on `mk { x = 1; }` outside it, without a fix
+{
+  outputs = { self }:
+    let
+      mk = { system ? builtins.currentSystem, x ? 0 }: { inherit system x; };
+      forSystem = system: mk { inherit system; };
+    in
+    {
+      a = forSystem "x86_64-linux";
+      b = mk { x = 1; };
+    };
+}
+
+=== no-flake
+//- default.nix
+let f = { system ? builtins.currentSystem }: system; in f { }
+//- expected.snap
+-- default.nix
+no diagnostics
+

@@ -1,0 +1,42 @@
+[licenses]
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "EUPL-1.2",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+[bans]
+deny = [
+  { crate = "anyhow", reason = "Use misstep." },
+  { crate = "askama", reason = "Use topcoat." },
+  { crate = "base64", reason = "Use data-encoding." },
+  { crate = "chrono", reason = "Use jiff." },
+  { crate = "clap", reason = "Use pound." },
+  { crate = "color-eyre", reason = "Use misstep." },
+  { crate = "dirs", reason = "Use etcetera." },
+  { crate = "eyre", reason = "Use misstep." },
+  { crate = "git2", reason = "Use gix." },
+  { crate = "handlebars", reason = "Use topcoat." },
+  { crate = "libgit2-sys", reason = "Use gix." },
+  { crate = "maud", reason = "Use topcoat." },
+  { crate = "nix-archive", reason = "Use hallmark with the nar feature." },
+  { crate = "nix-narinfo", reason = "Use hallmark." },
+  { crate = "rand", reason = "Use getrandom for OS randomness." },
+  { crate = "sha2", reason = "Use hmac-sha256 for SHA-256." },
+  { crate = "sha256", reason = "Use hmac-sha256 and data-encoding." },
+  { crate = "sqlx", reason = "Use cornucopia for PostgreSQL or rusqlite for SQLite." },
+  { crate = "tera", reason = "Use topcoat." },
+  { crate = "thiserror", reason = "Use flub." },
+  { crate = "time", reason = "Use jiff." },
+  { crate = "zbus", reason = "Use dbus." },
+]
+wildcards = "deny"
+
+[sources]
+allow-git        = [ "https://github.com/manic-systems/nixon" ]
+unknown-git      = "deny"
+unknown-registry = "deny"

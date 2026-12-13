@@ -1,0 +1,5 @@
+{
+  "exit_code": 0,
+  "stdout": "1\n",
+  "stderr": "warning: unknown experimental feature 'ca-derivations'\nwarning: unknown experimental feature 'dynamic-derivations'\nwarning: unknown experimental feature 'pipe-operators'\n"
+}

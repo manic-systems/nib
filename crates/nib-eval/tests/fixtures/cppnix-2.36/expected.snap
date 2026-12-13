@@ -1,0 +1,251 @@
+implementation: nix (Nix) 2.36.0pre20261116_dirty
+kind: CppNix
+source: DumpAndAttrNames
+experimental features: dynamic-derivations fetch-closure fetch-tree flakes
+
+builtins (120):
+  abort: function/1 (s), 1 lines of doc
+  add: function/2 (e1 e2), 1 lines of doc
+  addDrvOutputDependencies: function/1 (s), 12 lines of doc
+  addErrorContext: function/2 (context value), 27 lines of doc
+  all: function/2 (pred list), 3 lines of doc
+  any: function/2 (pred list), 3 lines of doc
+  appendContext: undocumented
+  attrNames: function/1 (set), 5 lines of doc
+  attrValues: function/1 (set), 4 lines of doc
+  baseNameOf: function/1 (x), 10 lines of doc
+  bitAnd: function/2 (e1 e2), 1 lines of doc
+  bitOr: function/2 (e1 e2), 1 lines of doc
+  bitXor: function/2 (e1 e2), 1 lines of doc
+  break: function/1 (v), 2 lines of doc
+  builtins: constant set, 8 lines of doc
+  catAttrs: function/2 (attr list), 11 lines of doc
+  ceil: function/1 (number), 9 lines of doc
+  compareVersions: function/2 (s1 s2), 5 lines of doc
+  concatLists: function/1 (lists), 1 lines of doc
+  concatMap: function/2 (f list), 2 lines of doc
+  concatStringsSep: function/2 (separator list), 3 lines of doc
+  convertHash: function/1 (args), 68 lines of doc
+  currentSystem: constant string, impure only, 21 lines of doc
+  currentTime: constant integer, impure only, 17 lines of doc
+  deepSeq: function/2 (e1 e2), 3 lines of doc
+  derivation: undocumented
+  derivationStrict: undocumented
+  dirOf: function/1 (s), 3 lines of doc
+  div: function/2 (e1 e2), 1 lines of doc
+  elem: function/2 (x xs), 3 lines of doc
+  elemAt: function/2 (xs n), 2 lines of doc
+  false: constant Boolean, 13 lines of doc
+  fetchClosure: function/1 (args), needs fetch-closure, 67 lines of doc
+  fetchGit: function/1 (args), 207 lines of doc
+  fetchMercurial: undocumented
+  fetchTarball: function/1 (args), 37 lines of doc
+  fetchTree: function/1 (input), needs fetch-tree, 452 lines of doc
+  fetchurl: function/1 (arg), 13 lines of doc
+  filter: function/2 (f list), 3 lines of doc
+  filterSource: function/2 (e1 e2), 47 lines of doc
+  findFile: function/2 (search-path lookup-path), 126 lines of doc
+  flakeRefToString: function/1 (attrs), needs flakes, 15 lines of doc
+  floor: function/1 (number), 9 lines of doc
+  foldl': function/3 (op nul list), 35 lines of doc
+  fromJSON: function/1 (e), 7 lines of doc
+  fromTOML: function/1 (e), 12 lines of doc
+  functionArgs: function/1 (f), 11 lines of doc
+  genList: function/2 (generator length), 10 lines of doc
+  genericClosure: function/1 (attrset), 48 lines of doc
+  getAttr: function/2 (s set), 6 lines of doc
+  getContext: function/1 (s), 17 lines of doc
+  getEnv: function/1 (s), 9 lines of doc
+  getFlake: function/1 (args), needs flakes, 13 lines of doc
+  groupBy: function/2 (f list), 18 lines of doc
+  hasAttr: function/2 (s set), 7 lines of doc
+  hasContext: function/1 (s), 16 lines of doc
+  hashFile: function/2 (type p), 3 lines of doc
+  hashString: function/2 (type s), 3 lines of doc
+  head: function/1 (list), 5 lines of doc
+  import: function/1 (path), 65 lines of doc
+  intersectAttrs: function/2 (e1 e2), 4 lines of doc
+  isAttrs: function/1 (e), 1 lines of doc
+  isBool: function/1 (e), 1 lines of doc
+  isFloat: function/1 (e), 1 lines of doc
+  isFunction: function/1 (e), 1 lines of doc
+  isInt: function/1 (e), 1 lines of doc
+  isList: function/1 (e), 1 lines of doc
+  isNull: function/1 (e), 3 lines of doc
+  isPath: function/1 (e), 1 lines of doc
+  isString: function/1 (e), 1 lines of doc
+  langVersion: constant integer, 1 lines of doc
+  length: function/1 (e), 1 lines of doc
+  lessThan: function/2 (e1 e2), 3 lines of doc
+  listToAttrs: function/1 (e), 25 lines of doc
+  map: function/2 (f list), 12 lines of doc
+  mapAttrs: function/2 (f attrset), 11 lines of doc
+  match: function/2 (regex str), 28 lines of doc
+  mul: function/2 (e1 e2), 1 lines of doc
+  nixPath: constant list, 24 lines of doc
+  nixVersion: constant string, 15 lines of doc
+  null: constant null, 8 lines of doc
+  outputOf: function/2 (derivation-reference output-name), needs dynamic-derivations, 21 lines of doc
+  parseDrvName: function/1 (s), 6 lines of doc
+  parseFlakeRef: function/1 (flake-ref), needs flakes, 13 lines of doc
+  partition: function/2 (pred list), 17 lines of doc
+  path: function/1 (args), 30 lines of doc
+  pathExists: function/1 (path), 2 lines of doc
+  placeholder: function/1 (output), 7 lines of doc
+  readDir: function/1 (path), 11 lines of doc
+  readFile: function/1 (path), 1 lines of doc
+  readFileType: function/1 (p), 2 lines of doc
+  removeAttrs: function/2 (set list), 10 lines of doc
+  replaceStrings: function/3 (from to s), 14 lines of doc
+  scopedImport: function/2 (scope path), 38 lines of doc
+  seq: function/2 (e1 e2), 2 lines of doc
+  sort: function/2 (comparator list), 58 lines of doc
+  split: function/2 (regex str), 29 lines of doc
+  splitVersion: function/1 (s), 3 lines of doc
+  storeDir: constant string, 8 lines of doc
+  storePath: function/1 (path), 12 lines of doc
+  stringLength: function/1 (e), 2 lines of doc
+  sub: function/2 (e1 e2), 1 lines of doc
+  substring: function/3 (start len s), 13 lines of doc
+  tail: function/1 (list), 8 lines of doc
+  throw: function/1 (s), 5 lines of doc
+  toFile: function/2 (name s), 69 lines of doc
+  toJSON: function/1 (e), 6 lines of doc
+  toPath: function/1 (s), 2 lines of doc
+  toString: function/1 (e), 16 lines of doc
+  toXML: function/1 (e), 89 lines of doc
+  trace: function/2 (e1 e2), 9 lines of doc
+  traceVerbose: function/2 (e1 e2), 3 lines of doc
+  true: constant Boolean, 13 lines of doc
+  tryEval: function/1 (e), 16 lines of doc
+  typeOf: function/1 (e), 3 lines of doc
+  unsafeDiscardOutputDependency: function/1 (s), 15 lines of doc
+  unsafeDiscardStringContext: function/1 (s), 1 lines of doc
+  unsafeGetAttrPos: function/2 (s set), 3 lines of doc
+  warn: function/2 (e1 e2), 15 lines of doc
+  zipAttrsWith: function/2 (f list), 26 lines of doc
+
+globals (121):
+  __add
+  __addDrvOutputDependencies
+  __addErrorContext
+  __all
+  __any
+  __appendContext
+  __attrNames
+  __attrValues
+  __bitAnd
+  __bitOr
+  __bitXor
+  __catAttrs
+  __ceil
+  __compareVersions
+  __concatLists
+  __concatMap
+  __concatStringsSep
+  __convertHash
+  __curPos
+  __currentSystem
+  __currentTime
+  __deepSeq
+  __div
+  __elem
+  __elemAt
+  __fetchClosure
+  __fetchurl
+  __filter
+  __filterSource
+  __findFile
+  __flakeRefToString
+  __floor
+  __foldl'
+  __fromJSON
+  __functionArgs
+  __genList
+  __genericClosure
+  __getAttr
+  __getContext
+  __getEnv
+  __getFlake
+  __groupBy
+  __hasAttr
+  __hasContext
+  __hashFile
+  __hashString
+  __head
+  __intersectAttrs
+  __isAttrs
+  __isBool
+  __isFloat
+  __isFunction
+  __isInt
+  __isList
+  __isPath
+  __isString
+  __langVersion
+  __length
+  __lessThan
+  __listToAttrs
+  __mapAttrs
+  __match
+  __mul
+  __nixPath
+  __nixVersion
+  __outputOf
+  __parseDrvName
+  __parseFlakeRef
+  __partition
+  __path
+  __pathExists
+  __readDir
+  __readFile
+  __readFileType
+  __replaceStrings
+  __seq
+  __sort
+  __split
+  __splitVersion
+  __storeDir
+  __storePath
+  __stringLength
+  __sub
+  __substring
+  __tail
+  __toFile
+  __toJSON
+  __toPath
+  __toXML
+  __trace
+  __traceVerbose
+  __tryEval
+  __typeOf
+  __unsafeDiscardOutputDependency
+  __unsafeDiscardStringContext
+  __unsafeGetAttrPos
+  __warn
+  __zipAttrsWith
+  abort
+  baseNameOf
+  break
+  builtins
+  derivation
+  derivationStrict
+  dirOf
+  false
+  fetchGit
+  fetchMercurial
+  fetchTarball
+  fetchTree
+  fromTOML
+  import
+  isNull
+  map
+  null
+  placeholder
+  removeAttrs
+  scopedImport
+  throw
+  toString
+  true
+
+without the dump: 120 builtins, AttrNames; missing: none
