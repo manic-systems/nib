@@ -98,6 +98,10 @@ pub fn is_ignored(db: &dyn Db, root: &Path, path: &Path, is_dir: bool) -> bool {
   let Ok(relative) = path.strip_prefix(root) else {
     return false;
   };
+  // Ignore patterns apply to entries inside the tree, never the root itself.
+  if relative.as_os_str().is_empty() {
+    return false;
+  }
   let mut files = vec![root.join(".git/info/exclude")];
   let mut dir = root.to_owned();
   files.push(dir.join(".gitignore"));
