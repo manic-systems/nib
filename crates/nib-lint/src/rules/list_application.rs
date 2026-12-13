@@ -1,3 +1,5 @@
+use std::iter;
+
 use nib_analysis::{Type, resolve::unparenthesise};
 
 use super::prelude::*;
@@ -12,7 +14,23 @@ define_rule! {
   }
 }
 
+// Each element of these lists is an overlay or module, so in
+// `[ a.overlays.default (final: prev: { }) ]` the lambda is its own element.
+const FUNCTION_LISTS: &[&str] = &["overlays", "modules", "imports", "sharedModules"];
+
 fn check<'a>(context: &mut Context<'a>, list: List<'a, 'a>) {
+  let key = iter::successors(list.syntax().parent(), |node| node.parent())
+    .find(|node| {
+      node.kind() != SyntaxKind::Parenthesized
+        && !BinaryOperation::cast(*node)
+          .is_some_and(|binary| binary.operator() == Some(BinaryOperator::Concatenate))
+    })
+    .and_then(Binding::cast)
+    .and_then(|binding| binding.path()?.components().last()?.static_name());
+  if key.is_some_and(|name| FUNCTION_LISTS.contains(&&*name)) {
+    return;
+  }
+
   let items = list.items().collect::<Vec<_>>();
   let types = items
     .iter()
