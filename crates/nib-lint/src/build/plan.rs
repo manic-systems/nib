@@ -323,8 +323,23 @@ impl Build<'_> {
       return None;
     }
     let phase = Phase::of_script(r.hook())?;
-    let list = phase.test_inputs()?.native;
-    (self.input_phase(list) == Some(phase)).then_some((phase, list))
+    Some((phase, self.native_inputs(phase)?))
+  }
+
+  // A builder can route another phase's list into this one, e.g. Python
+  // runs nativeCheckInputs in installCheckPhase. That list is its convention.
+  fn native_inputs(&self, phase: Phase) -> Option<&'static str> {
+    let lists = Phase::ALL
+      .iter()
+      .filter_map(|p| Some((p.test_inputs()?.native, *p)))
+      .filter(|&(list, _)| self.input_phase(list) == Some(phase))
+      .collect::<Vec<_>>();
+    let routed = lists.iter().filter(|&&(_, own)| own != phase);
+    match (lists.as_slice(), routed.clone().count()) {
+      ([(list, _)], _) => Some(list),
+      (_, 1) => routed.map(|&(list, _)| list).next(),
+      _ => None,
+    }
   }
 
   // The package can call the hook's functions or tools from any phase.
