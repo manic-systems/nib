@@ -183,7 +183,7 @@ target_query! {
   }
 
   /// The module graph ([`graph::module_graph`]).
-  ModuleGraphQuery = graph::module_graph, "module-graph", heavy = true, graph::ModuleGraph {}
+  ModuleGraphQuery = graph::module_graph, "module-files", heavy = true, graph::ModuleGraph {}
 
   /// The names a configuration passes its modules
   /// ([`arguments::module_arguments`]).

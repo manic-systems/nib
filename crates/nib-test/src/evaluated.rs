@@ -291,7 +291,8 @@ fn given(dir: &Path, table: &Table) -> GivenEvaluation {
     .as_ref()
     .map_or(ModuleGraph::Unavailable, |modules| {
       ModuleGraph::Available {
-        files: modules.iter().map(|module| dir.join(module)).collect(),
+        files:     modules.iter().map(|module| dir.join(module)).collect(),
+        anonymous: [].into(),
       }
     });
   let checks = |reports: &[Report]| reports.iter().map(|report| report.check(dir)).collect();

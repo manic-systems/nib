@@ -9,11 +9,15 @@ let
     startSet = enabled graph;
     operator = module: enabled module.imports;
   };
+  # Anonymous modules can inherit the caller's location or supply their own _file.
+  byKey = builtins.partition (module: builtins.match ".*:anon-[0-9]+" module.key == null) modules;
+  locations = map (module: toString module.file);
 in
 if graph == null then
   { graph = "unavailable"; }
 else
   {
     graph = "available";
-    files = map (module: toString module.file) modules;
+    files = locations byKey.right;
+    anonymous = locations byKey.wrong;
   }

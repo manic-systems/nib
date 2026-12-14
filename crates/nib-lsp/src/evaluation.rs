@@ -654,7 +654,8 @@ mod tests {
     let module = root.join("module.nix");
     let answers = Answers {
       graph: Some(fresh(ModuleGraph::Available {
-        files: [module.clone()].into(),
+        files:     [module.clone()].into(),
+        anonymous: [].into(),
       })),
       diagnostics: Some(fresh(Diagnostics {
         assertions: Vec::new(),

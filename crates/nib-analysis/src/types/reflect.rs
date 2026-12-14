@@ -100,7 +100,7 @@ pub trait Reflection: Send + Sync {
   }
 
   /// Returns whether `file` is part of the evaluated module graph, or
-  /// `None` when the configuration does not record one.
+  /// `None` if the graph is unavailable or only gives an anonymous location.
   fn in_module_graph(&self, _file: &Path) -> Option<bool> {
     None
   }

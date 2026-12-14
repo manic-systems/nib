@@ -1,6 +1,9 @@
 //! Module imports recorded by `evalModules`.
 
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{
+  collections::BTreeSet,
+  path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,21 +19,33 @@ pub const GRAPH_NIX: &str = include_str!("../nix/graph.nix");
 pub enum ModuleGraph {
   Available {
     /// A file may provide several modules.
-    files: BTreeSet<PathBuf>,
+    files:     BTreeSet<PathBuf>,
+    /// Locations reported by anonymous modules, possibly their callers.
+    anonymous: BTreeSet<PathBuf>,
   },
   /// The configuration does not record it.
   Unavailable,
 }
 
 impl ModuleGraph {
-  /// Whether the graph contains an enabled module at `file`.
-  ///
-  /// Returns `false` when the graph is unavailable.
+  /// Returns `None` when only the file's syntax can establish membership.
   #[must_use]
-  pub fn contains(&self, file: &std::path::Path) -> bool {
-    match self {
-      Self::Available { files } => files.contains(file),
-      Self::Unavailable => false,
+  pub fn membership(&self, file: &Path) -> Option<bool> {
+    let Self::Available { files, anonymous } = self else {
+      return None;
+    };
+    // A direct import takes precedence over an anonymous location, even
+    // when the editor opened the file through a symlink.
+    let canonical = std::cell::LazyCell::new(|| file.canonicalize().ok());
+    let matches = |paths: &BTreeSet<PathBuf>| {
+      paths.contains(file) || canonical.as_ref().is_some_and(|path| paths.contains(path))
+    };
+    if matches(files) {
+      Some(true)
+    } else if matches(anonymous) {
+      None
+    } else {
+      Some(false)
     }
   }
 }

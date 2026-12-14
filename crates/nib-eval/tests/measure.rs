@@ -110,7 +110,7 @@ fn measure_a_real_configuration() {
   let graph = module_graph(&backend, &workspace, &target, &run);
   assert!(graph.is_ok(), "{graph:?}");
   let size = match graph.unwrap_or(ModuleGraph::Unavailable) {
-    ModuleGraph::Available { files } => {
+    ModuleGraph::Available { files, .. } => {
       format!("{} module files", files.len())
     },
     ModuleGraph::Unavailable => "unavailable".to_owned(),

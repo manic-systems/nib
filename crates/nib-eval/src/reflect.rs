@@ -572,14 +572,12 @@ impl Reflection for Evaluation {
   }
 
   fn in_module_graph(&self, file: &Path) -> Option<bool> {
-    match self.answers.graph.as_ref().map(|graph| &*graph.value) {
-      // The graph not yet evaluated makes no file a module.
-      None => Some(false),
-      Some(graph @ ModuleGraph::Available { .. }) => {
-        Some(same_file(file, |file| graph.contains(file).then_some(())).is_some())
-      },
-      Some(ModuleGraph::Unavailable) => None,
-    }
+    // Wait for the first graph result before checking options.
+    self
+      .answers
+      .graph
+      .as_ref()
+      .map_or(Some(false), |graph| graph.value.membership(file))
   }
 
   fn module_arguments(&self, _file: &Path) -> Option<ModuleArguments> {

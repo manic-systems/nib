@@ -278,9 +278,12 @@ fn queries_the_fixture_flake() {
     assert!(graph.is_ok(), "{name}: {graph:?}");
     let graph = graph.unwrap_or_else(|_| unreachable!());
     assert!(matches!(graph, ModuleGraph::Available { .. }));
-    assert!(graph.contains(&dir.join("modules/options.nix")));
-    assert!(graph.contains(&dir.join("hosts/machine.nix")));
-    assert!(!graph.contains(&dir.join("hosts/broken.nix")));
+    assert_eq!(
+      graph.membership(&dir.join("modules/options.nix")),
+      Some(true)
+    );
+    assert_eq!(graph.membership(&dir.join("hosts/machine.nix")), Some(true));
+    assert_eq!(graph.membership(&dir.join("hosts/broken.nix")), Some(false));
 
     // Diagnostics: a failed assertion and a warning; a broken toplevel.
     let checks = diagnostics(&backend, &workspace, &machine, &run);
