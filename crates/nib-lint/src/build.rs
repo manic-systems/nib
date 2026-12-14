@@ -255,6 +255,25 @@ impl<'a> Build<'a> {
       .any(|f| !f.registrations.is_empty() && f.usage.hooks.contains(key))
   }
 
+  // A by-name package can reach itself through its own callPackage argument,
+  // e.g. `passthru.tests.x = gzip.overrideAttrs { doCheck = true; }`.
+  fn names_package(&self, base: nib_analysis::nixon::Node<'_, '_>) -> bool {
+    let Some(name) = nib_analysis::syntax::identifier_reference(base) else {
+      return false;
+    };
+    let Some(lambda) = self.parsed.root().child_nodes().next().map(unparenthesise) else {
+      return false;
+    };
+    self
+      .scopes
+      .reference_by_element(base.id())
+      .and_then(nib_analysis::scope::Reference::definition)
+      .is_some_and(|id| self.scopes.scope(self.scopes.definition(id).scope).node == lambda.id())
+      && nib_analysis::arguments::nixpkgs(self.db, self.file).is_some_and(|root| {
+        nib_analysis::packages::by_name(&root, name.text()) == *self.file.path(self.db)
+      })
+  }
+
   // Only an override of this expression or its own finalPackage is relevant.
   fn overridden(&self, switch: &str) -> bool {
     let Some(argument) = self.drv.call.argument() else {
@@ -293,7 +312,9 @@ impl<'a> Build<'a> {
           return false;
         };
         match names.as_slice() {
-          [method] if method == "overrideAttrs" => base == self.drv.call.syntax(),
+          [method] if method == "overrideAttrs" => {
+            base == self.drv.call.syntax() || self.names_package(base)
+          },
           [package, method] if package == "finalPackage" && method == "overrideAttrs" => {
             self
               .scopes
