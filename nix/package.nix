@@ -1,39 +1,33 @@
 {
   lib,
-  craneLib,
+  rustPlatform,
   shellcheck-minimal,
 }:
-let
-  fs = lib.fileset;
-  root = ../.;
-  src = fs.toSource {
-    inherit root;
-    fileset = fs.unions [
-      ../.cargo/config.toml
+rustPlatform.buildRustPackage {
+  pname = "nib";
+  version = (lib.importTOML ../Cargo.toml).workspace.package.version;
+
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
       ../crates
-      (fs.maybeMissing ../tests)
       ../Cargo.toml
       ../Cargo.lock
-      ../.clippy.toml
-      ../.rustfmt.toml
-      ../.tombi.toml
-      ../.deny.toml
     ];
   };
-  commonArgs = {
-    inherit src;
-    strictDeps = true;
-    pname = "nib";
-    version = "0.1.0";
-    cargoExtraArgs = "--package nib";
+
+  cargoLock = {
+    lockFile = ../Cargo.lock;
+    outputHashes."nixon-0.1.0" = "sha256-DfgCeAyxBC4fWB5M1gdFj3z3c5i4BBOmxuSUn2xMEy4=";
   };
-  cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-in
-craneLib.buildPackage (
-  commonArgs
-  // {
-    inherit cargoArtifacts;
-    NIB_SHELLCHECK_FALLBACK = "${shellcheck-minimal}/bin/shellcheck";
-    passthru = { inherit cargoArtifacts; };
-  }
-)
+  cargoBuildFlags = [
+    "-p"
+    "nib"
+  ];
+  cargoTestFlags = [
+    "-p"
+    "nib"
+  ];
+
+  env.NIB_SHELLCHECK_FALLBACK = "${shellcheck-minimal}/bin/shellcheck";
+}

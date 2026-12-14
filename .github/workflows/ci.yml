@@ -21,37 +21,36 @@ jobs:
       contents: read
     uses: manic-systems/workflows/.github/workflows/nix-checks.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
     with:
-      flake-check-command: nix flake check --no-build
       cache: true
       cache-save: true
 
-  # Each check is a flake output, so CI runs what `nix build .#checks.<system>.<name>`
-  # runs locally. Evaluation tests run once per Nix implementation, each against
-  # a temporary store (see `evalTests` in flake.nix).
   checks:
-    name: ${{ matrix.check }}
-    strategy:
-      fail-fast: false
-      matrix:
-        check:
-          - package
-          - rustfmt
-          - tombi
-          - clippy
-          - deny
-          - test
-          - eval-cppnix
-          - eval-lix
-    permissions:
-      actions: write # purge this ref's stale cache entries
-      contents: read
-    uses: manic-systems/workflows/.github/workflows/nix-checks.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
+    name: Rust
+    uses: manic-systems/workflows/.github/workflows/rust-checks.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
     with:
+      os: ubuntu-latest
       flake-check: false
-      build: true
-      build-command: nix build -L --no-link ".#checks.x86_64-linux.${{ matrix.check }}"
-      cache: true
-      cache-save: true
+      fmt: true
+      fmt-command: |
+        cargo fmt --all --check
+        cargo fmt --manifest-path editors/zed/Cargo.toml --check
+        tombi format --offline --check
+      clippy: true
+      clippy-command: |
+        cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+        cargo deny check bans licenses sources
+      test: true
+      test-command: |
+        cargo test --locked --workspace
+        nixpkgs=$(nix eval --raw --inputs-from . nixpkgs#path --apply toString)
+        for backend in nixVersions.latest lix; do
+          scratch=$(mktemp -d)
+          nix shell --inputs-from . "nixpkgs#$backend" -c env \
+            NIB_TEST_EVAL=1 NIB_TEST_NIXPKGS="$nixpkgs" \
+            NIX_CONF_DIR="$scratch" NIX_REMOTE="$scratch/store" \
+            NIX_CONFIG="experimental-features = nix-command flakes" \
+            cargo test --locked --workspace
+        done
 
   editors:
     name: Editors
@@ -61,7 +60,6 @@ jobs:
       build: true
       build-command: |
         nix develop --command bash -euo pipefail -c '
-          cargo fmt --manifest-path editors/zed/Cargo.toml --check
           cd editors/vscode
           npm ci
           npm run build

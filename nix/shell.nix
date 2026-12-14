@@ -1,26 +1,31 @@
 {
   mkShell,
-  package,
-  fenixPackages,
+  cargo,
   cargo-deny,
-  tombi,
   cargo-nextest,
+  clippy,
   nodejs,
+  rust-analyzer,
+  rustPlatform,
+  rustc,
+  rustfmt,
   sqlite,
+  tombi,
 }:
 mkShell {
   strictDeps = true;
-  inputsFrom = [ package ];
   nativeBuildInputs = [
-    fenixPackages.latest.rustfmt
-    fenixPackages.stable.clippy
-    fenixPackages.stable.rust-analyzer
+    cargo
     cargo-deny
     cargo-nextest
+    clippy
     nodejs
+    rust-analyzer
+    rustc
+    (rustfmt.override { asNightly = true; })
     sqlite
     tombi
   ];
 
-  env.RUST_SRC_PATH = "${fenixPackages.stable.rust-src}/lib/rustlib/src/rust/library";
+  env.RUST_SRC_PATH = "${rustPlatform.rustLibSrc}";
 }
