@@ -14,7 +14,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use nib_analysis::config::EvalSection;
+use nib_analysis::{config::EvalSection, types::Reflection as _};
 use nib_eval::{
   Cache,
   Cancel,
@@ -24,7 +24,10 @@ use nib_eval::{
   Limits,
   NixCli,
   Run,
+  query::DiagnosticsQuery,
+  reflect::{Evaluation, cached, entry_file},
   session::{Event, Query, Session},
+  target::{Configuration, System, Target},
   workspace::Workspace,
 };
 use nib_test::Scratch;
@@ -38,10 +41,20 @@ impl Fake {
     let scratch = Scratch::new();
     let d = scratch.path().display();
     let script = format!(
-      "#!/bin/sh\necho \"start $$\" >> {d}/log\nfor pid in $(cat {d}/live 2>/dev/null); do kill \
-       -0 \"$pid\" 2>/dev/null && echo overlap >> {d}/log; done\necho $$ >> {d}/live\nsleep \
-       \"$(cat {d}/delay)\" </dev/null >/dev/null 2>&1 &\nwait $!\necho \"end $$\" >> \
-       {d}/log\ncat {d}/answer\n"
+      r#"#!/bin/sh
+echo "start $$" >> {d}/log
+for pid in $(cat {d}/live 2>/dev/null); do
+  kill -0 "$pid" 2>/dev/null && echo overlap >> {d}/log
+done
+echo $$ >> {d}/live
+sleep "$(cat {d}/delay)" </dev/null >/dev/null 2>&1 &
+wait $!
+echo "end $$" >> {d}/log
+[ -f {d}/stderr ] && cat {d}/stderr >&2
+cat {d}/answer
+[ -f {d}/status ] && exit "$(cat {d}/status)"
+exit 0
+"#
     );
     scratch.programs("bin", &["nix", "nix-instantiate"], &script);
     let fake = Self { scratch };
@@ -252,4 +265,94 @@ fn heavy_runs_never_overlap() {
   let log = fake.log();
   assert_eq!(log.matches("start").count(), 5, "{log}");
   assert!(!log.contains("overlap"), "{log}");
+}
+
+#[test]
+fn stale_diagnostics_are_not_reported() {
+  let fake = Fake::new();
+  let (session, events) = fake.session();
+  let root = session.workspace().root.clone();
+  let file = root.join("default.nix");
+  let target = Target::new(session.workspace(), Configuration {
+    output: None,
+    name:   "default.nix".to_owned(),
+    system: System::Custom,
+  });
+  let entry = entry_file(session.workspace(), &target);
+
+  // Cache a rebuild error mentioning `default.nix`.
+  fake.set("answer", "");
+  fake.set(
+    "stderr",
+    &format!(
+      "error: The option `age` does not exist.\n- In {}:\n",
+      file.display()
+    ),
+  );
+  fake.set("status", "1");
+  session.refresh(DiagnosticsQuery {
+    target: target.clone(),
+  });
+  let event = next(&events);
+  assert_eq!(
+    event.map(|event| (event.kind, event.error)),
+    Some((DiagnosticsQuery::KIND, None))
+  );
+  let mut evaluation = Evaluation::new(cached(&session, &target), &root, &entry);
+  assert!(
+    evaluation
+      .problems(&file)
+      .iter()
+      .any(|problem| problem.message.contains("age")),
+    "{:?}",
+    evaluation.problems(&file)
+  );
+
+  // Restarting without changing disk files still serves the cached error.
+  {
+    let (restarted, _events) = fake.session();
+    let fresh_eval = Evaluation::new(cached(&restarted, &target), &root, &entry);
+    assert!(
+      fresh_eval
+        .problems(&file)
+        .iter()
+        .any(|problem| problem.message.contains("age"))
+    );
+  }
+
+  // External disk change invalidates the fingerprint without rebuilding
+  // diagnostics.
+  fake.edit("{ networking.hostName = \"host\"; }");
+  session.invalidate();
+  let stale = cached(&session, &target);
+  assert!(stale.diagnostics.as_ref().is_some_and(|d| !d.fresh));
+  evaluation.update(stale, &root, &entry);
+  assert!(evaluation.problems(&file).is_empty());
+
+  // A failed refresh keeps the previous cached answer as stale and must not
+  // resurface it.
+  fake.set(
+    "stderr",
+    "nix process crashed without an evaluation error\n",
+  );
+  session.refresh(DiagnosticsQuery {
+    target: target.clone(),
+  });
+  let failed = next(&events);
+  assert!(
+    failed
+      .as_ref()
+      .is_some_and(|event| event.kind == DiagnosticsQuery::KIND && event.error.is_some()),
+    "{failed:?}"
+  );
+  evaluation.update(cached(&session, &target), &root, &entry);
+  assert!(evaluation.problems(&file).is_empty());
+
+  // Restarting after the fix on disk loads the stale disk entry and withholds it.
+  drop(session);
+  let (restarted, _events) = fake.session();
+  let from_disk = cached(&restarted, &target);
+  assert!(from_disk.diagnostics.as_ref().is_some_and(|d| !d.fresh));
+  let restarted_eval = Evaluation::new(from_disk, &root, &entry);
+  assert!(restarted_eval.problems(&file).is_empty());
 }

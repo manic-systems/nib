@@ -81,7 +81,6 @@ impl Analysis {
       .and_then(|container| self.map.scope_of_node(container.id()))
       .unwrap_or(reference.scope)
   }
-
 }
 
 /// Returns the text of `range` in `text`, or nothing when it is not one.
