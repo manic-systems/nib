@@ -18,6 +18,11 @@ pub(crate) enum Blocked<'a> {
   Excluded(&'a str),
   Disabled(&'a str),
   WrongList(&'static str),
+  /// In the wrong list, and the right list's phase is also off.
+  Dormant {
+    list:   &'static str,
+    switch: &'a str,
+  },
   Suppressed(&'a str),
   Skipped,
   Multiple,
@@ -194,6 +199,7 @@ impl Build<'_> {
       _ => return None,
     }
     let mut destination = None;
+    let mut dormant = None;
     let mut local = false;
     for r in input.functions().iter().flat_map(|f| &f.registrations) {
       if !matches!(self.guard(r), Some(Guard::Possible)) {
@@ -223,11 +229,25 @@ impl Build<'_> {
         },
         _ => false,
       };
-      if scheduled && self.input_phase(inputs.native) == Some(phase) {
-        destination = Some(Blocked::WrongList(inputs.native));
+      if self.input_phase(inputs.native) == Some(phase) {
+        if scheduled {
+          destination = Some(Blocked::WrongList(inputs.native));
+        } else if matches!(
+          self.enabled(phase),
+          Flag::Default(false) | Flag::Explicit(false)
+        ) && let Some(switch) = self.stage(phase).control.as_deref()
+        {
+          // Moving alone does not run the hook, but the list is still wrong.
+          dormant = Some(Blocked::Dormant {
+            list: inputs.native,
+            switch,
+          });
+        }
       }
     }
-    destination.or_else(|| local.then_some(Blocked::Excluded(switch)))
+    destination
+      .or_else(|| local.then_some(Blocked::Excluded(switch)))
+      .or(dormant)
   }
 
   pub(crate) fn blocked_input(&self, input: &HookInput) -> Option<Blocked<'_>> {
@@ -322,7 +342,13 @@ impl Build<'_> {
       if omitted.next().is_some() {
         return None;
       }
-      (f, self.blocked_input(input)?)
+      // A misplaced hook in a disabled phase is reported once, at the input.
+      (
+        f,
+        self
+          .blocked_input(input)
+          .filter(|b| !matches!(b, Blocked::Dormant { .. }))?,
+      )
     };
     if self.uses(key)
       || self.used_in_nix(key)

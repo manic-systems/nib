@@ -25,7 +25,9 @@ fn unreachable(context: &mut Context<'_>, build: &Build<'_>) {
     let message = match blocked {
       Blocked::Excluded(key) => format!("`{name}` requires `{key} = true`"),
       Blocked::Disabled(key) => format!("`{name}` cannot run without `{key} = true`"),
-      Blocked::WrongList(list) => format!("Move `{name}` to `{list}`"),
+      Blocked::WrongList(list) | Blocked::Dormant { list, .. } => {
+        format!("Move `{name}` to `{list}`")
+      },
       Blocked::Suppressed(key) => format!("`{key}` disables automatic `{name}` registration"),
       Blocked::Multiple => format!("No enabled phase runs `{name}`"),
       Blocked::Skipped => continue, // Report at the replacement phase below.
@@ -34,6 +36,10 @@ fn unreachable(context: &mut Context<'_>, build: &Build<'_>) {
     // A custom runner can still need tools supplied by this input.
     if matches!(blocked, Blocked::Suppressed(_)) && !input.propagated.is_empty() {
       diagnostic.severity = crate::Severity::Hint;
+    }
+    if let Blocked::Dormant { switch, .. } = blocked {
+      diagnostic.severity = crate::Severity::Hint;
+      diagnostic.note(format!("`{name}` also needs `{switch} = true` to run"));
     }
   }
   for body in build.bodies() {
