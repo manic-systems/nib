@@ -17,7 +17,12 @@ enum Guard<'a> {
 pub(crate) enum Blocked<'a> {
   Excluded(&'a str),
   Disabled(&'a str),
-  WrongList(&'static str),
+  /// In the wrong list. `needs` is a switch the right list's phase also
+  /// needs.
+  WrongList {
+    list:  &'static str,
+    needs: Option<&'a str>,
+  },
   /// In the wrong list, and the right list's phase is also off.
   Dormant {
     list:   &'static str,
@@ -231,7 +236,10 @@ impl Build<'_> {
       };
       if self.input_phase(inputs.native) == Some(phase) {
         if scheduled {
-          destination = Some(Blocked::WrongList(inputs.native));
+          destination = Some(Blocked::WrongList {
+            list:  inputs.native,
+            needs: None,
+          });
         } else if matches!(
           self.enabled(phase),
           Flag::Default(false) | Flag::Explicit(false)
@@ -279,7 +287,34 @@ impl Build<'_> {
       }
       result = Some(combine(result, reason));
     }
+    // A hook loaded through another phase's list only runs by accident.
+    if let Some(Blocked::Disabled(switch)) = result
+      && let Some(list) = self.destination(input)
+    {
+      return Some(Blocked::WrongList {
+        list,
+        needs: Some(switch),
+      });
+    }
     result
+  }
+
+  /// The list `input` should move to.
+  fn destination(&self, input: &HookInput) -> Option<&'static str> {
+    let mut phases = input
+      .functions()
+      .iter()
+      .flat_map(|f| &f.registrations)
+      .map(|r| (!r.list.ends_with("Phases")).then(|| Phase::of_script(r.hook()))?);
+    let phase = phases.next()??;
+    if !phases.all(|p| p == Some(phase)) {
+      return None;
+    }
+    let list = phase.test_inputs()?.native;
+    (list != input.list
+      && self.input_phase(list) == Some(phase)
+      && self.input_phase(input.list) != Some(phase))
+    .then_some(list)
   }
 
   fn uses_propagated_tool(&self, input: &HookInput) -> bool {

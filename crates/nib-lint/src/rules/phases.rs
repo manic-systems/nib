@@ -25,7 +25,7 @@ fn unreachable(context: &mut Context<'_>, build: &Build<'_>) {
     let message = match blocked {
       Blocked::Excluded(key) => format!("`{name}` requires `{key} = true`"),
       Blocked::Disabled(key) => format!("`{name}` cannot run without `{key} = true`"),
-      Blocked::WrongList(list) | Blocked::Dormant { list, .. } => {
+      Blocked::WrongList { list, .. } | Blocked::Dormant { list, .. } => {
         format!("Move `{name}` to `{list}`")
       },
       Blocked::Suppressed(key) => format!("`{key}` disables automatic `{name}` registration"),
@@ -37,9 +37,18 @@ fn unreachable(context: &mut Context<'_>, build: &Build<'_>) {
     if matches!(blocked, Blocked::Suppressed(_)) && !input.propagated.is_empty() {
       diagnostic.severity = crate::Severity::Hint;
     }
-    if let Blocked::Dormant { switch, .. } = blocked {
-      diagnostic.severity = crate::Severity::Hint;
-      diagnostic.note(format!("`{name}` also needs `{switch} = true` to run"));
+    match blocked {
+      Blocked::Dormant { switch, .. } => {
+        diagnostic.severity = crate::Severity::Hint;
+        diagnostic.note(format!("`{name}` also needs `{switch} = true` to run"));
+      },
+      Blocked::WrongList {
+        needs: Some(switch),
+        ..
+      } => {
+        diagnostic.note(format!("`{name}` also needs `{switch} = true` to run"));
+      },
+      _ => {},
     }
   }
   for body in build.bodies() {
