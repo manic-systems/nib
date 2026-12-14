@@ -1,4 +1,4 @@
-edition = "2024"     # Keep in sync with Cargo.toml
+edition = "2024"  # Keep in sync with Cargo.toml
 ignore  = [ "fuzz" ]
 
 condense_wildcard_suffixes   = true

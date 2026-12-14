@@ -1,11 +1,11 @@
 [package]
 name                   = "nib-xtask"
-description            = "Development tasks for nib"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
-license.workspace      = true
+description            = "Development tasks for nib"
 repository.workspace   = true
+license.workspace      = true
 publish                = false
 
 [dependencies]

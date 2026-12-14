@@ -36,7 +36,7 @@ jobs:
         check:
           - package
           - rustfmt
-          - taplo
+          - tombi
           - clippy
           - deny
           - test

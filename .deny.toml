@@ -10,7 +10,7 @@ allow = [
 ]
 
 [bans]
-deny = [
+deny      = [
   { crate = "anyhow", reason = "Use misstep." },
   { crate = "askama", reason = "Use topcoat." },
   { crate = "base64", reason = "Use data-encoding." },

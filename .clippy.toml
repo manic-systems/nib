@@ -3,7 +3,7 @@
 # See:
 #  <https://doc.rust-lang.org/nightly/clippy/lint_configuration.html>
 
-msrv = "1.98.0" # must match Cargo.toml
+msrv = "1.98.0"  # must match Cargo.toml
 
 cognitive-complexity-threshold = 25
 excessive-nesting-threshold    = 7

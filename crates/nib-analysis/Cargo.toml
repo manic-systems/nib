@@ -1,11 +1,11 @@
 [package]
 name                   = "nib-analysis"
-description            = "Incremental syntax, scope and type analysis"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
-license.workspace      = true
+description            = "Incremental syntax, scope and type analysis"
 repository.workspace   = true
+license.workspace      = true
 publish                = false
 
 [dependencies]

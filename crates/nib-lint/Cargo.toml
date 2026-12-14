@@ -1,11 +1,11 @@
 [package]
 name                   = "nib-lint"
-description            = "Lint rules and fixes"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
-license.workspace      = true
+description            = "Lint rules and fixes"
 repository.workspace   = true
+license.workspace      = true
 publish                = false
 
 [dependencies]
