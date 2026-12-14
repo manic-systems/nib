@@ -4,15 +4,20 @@
   <p>A linter and language server for Nix.</p>
   <a href="docs/rules.md">Rules</a> |
   <a href="docs/configuration.md">Configuration</a>
+  <a href="docs/editors.md">Editors</a>
 </div>
+
+> [!WARNING]
+> nib is in very early development. Expect breaking changes, false
+> positives, and rough edges.
 
 ## Try it
 
-Run these commands from the root of this repository.
+
+Run nib on any Nix file or directory:
 
 ```sh
-nix build
-./result/bin/nib check flake.nix
+nix run github:manic-systems/nib -- check .
 ```
 
 Replace `flake.nix` with any Nix file or directory. Add `--fix` to apply
