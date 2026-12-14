@@ -31,4 +31,13 @@ rustPlatform.buildRustPackage {
   ];
 
   env.NIB_SHELLCHECK_FALLBACK = "${shellcheck-minimal}/bin/shellcheck";
+
+  meta = {
+    description = "A linter and language server for Nix.";
+    license = lib.licenses.eupl12;
+    mainProgram = "nib";
+    maintainers = with lib.maintainers; [
+      faukah
+    ];
+  };
 }
