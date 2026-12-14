@@ -36,9 +36,9 @@ For a broader review, add these checks to `nib.toml`.
 [lint]
 select = [
   "call-arguments", "ineffective-builder-argument", "overwritten-builder-argument",
-  "unreachable-setup-hook", "missing-phase-hook", "phase-hook-order",
-  "late-phase-switch", "gated-check-inputs", "invalid-wrapper-arguments",
-  "source-mismatch", "shellcheck",
+  "unreachable-setup-hook", "misplaced-setup-hook", "missing-phase-hook",
+  "phase-hook-order", "late-phase-switch", "gated-check-inputs",
+  "invalid-wrapper-arguments", "source-mismatch", "shellcheck",
 ]
 ```
 

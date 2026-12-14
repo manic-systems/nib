@@ -167,6 +167,7 @@ pub(crate) static RULES: &[&Rule] = &[
   &call_arguments::CALL_ARGUMENTS,
   // The specific hook diagnostic takes precedence over a disabled input list.
   &phases::UNREACHABLE_SETUP_HOOK,
+  &phases::MISPLACED_SETUP_HOOK,
   &ineffective::INEFFECTIVE_BUILDER_ARGUMENT,
   &phases::OVERWRITTEN_BUILDER_ARGUMENT,
   &phases::PHASE_HOOK_ORDER,

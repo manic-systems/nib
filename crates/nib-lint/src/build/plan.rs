@@ -33,6 +33,13 @@ pub(crate) enum Blocked<'a> {
   Multiple,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Placement<'a> {
+  Blocked(Blocked<'a>),
+  /// Runs, but only because another phase's list loads it.
+  Misplaced(&'static str),
+}
+
 fn combine<'a>(previous: Option<Blocked<'a>>, reason: Blocked<'a>) -> Blocked<'a> {
   if previous == Some(Blocked::Skipped) || reason == Blocked::Skipped {
     Blocked::Skipped
@@ -189,6 +196,61 @@ impl Build<'_> {
     })
   }
 
+  // A hook runs only if its list loads and its phase runs. Either way, it
+  // belongs in the list of that phase.
+  pub(crate) fn placement(&self, input: &HookInput) -> Option<Placement<'_>> {
+    let functions = input.functions();
+    let file = functions.first()?.file;
+    if input.list == nib_analysis::phase::PROPAGATED.native
+      || !self.hooks().unique_input(file)
+      || self.overridden(input.list)
+    {
+      return None;
+    }
+    let loaded = input.gate.map(|p| self.stage(p).evaluated);
+    if matches!(loaded, Some(Flag::Default(false) | Flag::Explicit(false))) {
+      return self.omitted(input).map(Placement::Blocked);
+    }
+    let misplaced = self
+      .expected(input)
+      .filter(|&(phase, _)| self.input_phase(input.list) != Some(phase))
+      .map(|(_, list)| list);
+    let mut result = None;
+    let mut unblocked = false;
+    for f in functions.iter().filter(|f| !f.registrations.is_empty()) {
+      let Some(reason) = self.blocked_function(f) else {
+        unblocked = true;
+        continue;
+      };
+      // Replacing a default implementation is normal. A propagated tool
+      // can also be used independently of the hook that provides it.
+      if matches!(reason, Blocked::Suppressed(_))
+        && (f.default_phase().is_some() || self.uses_propagated_tool(input))
+      {
+        return None;
+      }
+      result = Some(combine(result, reason));
+    }
+    match (unblocked, result, misplaced) {
+      (false, Some(Blocked::Disabled(switch)), Some(list)) => {
+        Some(Placement::Blocked(Blocked::WrongList {
+          list,
+          needs: Some(switch),
+        }))
+      },
+      (false, result, _) => result.map(Placement::Blocked),
+      (true, _, Some(list))
+        if matches!(
+          loaded,
+          None | Some(Flag::Default(true) | Flag::Explicit(true))
+        ) && !self.used_directly(input) =>
+      {
+        Some(Placement::Misplaced(list))
+      },
+      (true, ..) => None,
+    }
+  }
+
   // An omitted input cannot register even when the package calls runHook.
   // Prefer moving it to a phase the package already uses over enabling more
   // tests.
@@ -203,7 +265,7 @@ impl Build<'_> {
           && gate.test_inputs().is_some_and(|i| i.native == input.list) => {},
       _ => return None,
     }
-    let mut destination = None;
+    let mut moved = None;
     let mut dormant = None;
     let mut local = false;
     for r in input.functions().iter().flat_map(|f| &f.registrations) {
@@ -212,109 +274,73 @@ impl Build<'_> {
       }
       // A phase list schedules independent commands, even when the
       // subsequent phase (e.g. distPhase) is disabled.
-      if r.list.ends_with("Phases") {
+      if r.list.ends_with("Phases") || Phase::of_script(r.hook()) == Some(gate) {
         local = true;
         continue;
       }
-      let phase = Phase::of_script(r.hook())?;
-      if phase == gate {
-        local = true;
-        continue;
-      }
-      let inputs = phase.test_inputs()?;
-      let scheduled = match self.enabled(phase) {
-        Flag::Explicit(true) | Flag::Default(true) => true,
-        Flag::Unknown => {
-          self
+      let (phase, list) = self.expected_list(r)?;
+      match self.enabled(phase) {
+        Flag::Explicit(true) | Flag::Default(true) => moved = Some(list),
+        Flag::Unknown
+          if self
             .stage(phase)
             .replacement
             .as_ref()
             .and_then(|(name, _)| self.body(name))
-            .is_some_and(|body| body.facts(self).usage.hooks.contains(r.hook()))
-        },
-        _ => false,
-      };
-      if self.input_phase(inputs.native) == Some(phase) {
-        if scheduled {
-          destination = Some(Blocked::WrongList {
-            list:  inputs.native,
-            needs: None,
-          });
-        } else if matches!(
-          self.enabled(phase),
-          Flag::Default(false) | Flag::Explicit(false)
-        ) && let Some(switch) = self.stage(phase).control.as_deref()
+            .is_some_and(|body| body.facts(self).usage.hooks.contains(r.hook())) =>
         {
+          moved = Some(list);
+        },
+        Flag::Unknown => {},
+        Flag::Default(false) | Flag::Explicit(false) => {
           // Moving alone does not run the hook, but the list is still wrong.
-          dormant = Some(Blocked::Dormant {
-            list: inputs.native,
-            switch,
-          });
-        }
+          if let Some(switch) = self.stage(phase).control.as_deref() {
+            dormant = Some(Blocked::Dormant { list, switch });
+          }
+        },
       }
     }
-    destination
+    moved
+      .map(|list| Blocked::WrongList { list, needs: None })
       .or_else(|| local.then_some(Blocked::Excluded(switch)))
       .or(dormant)
   }
 
-  pub(crate) fn blocked_input(&self, input: &HookInput) -> Option<Blocked<'_>> {
-    let functions = input.functions();
-    let file = functions.first()?.file;
-    if input.list == nib_analysis::phase::PROPAGATED.native
-      || !self.hooks().unique_input(file)
-      || self.overridden(input.list)
-    {
-      return None;
-    }
-    if input.gate.is_some_and(|p| {
-      matches!(
-        self.stage(p).evaluated,
-        Flag::Default(false) | Flag::Explicit(false)
-      )
-    }) {
-      return self.omitted(input);
-    }
-    let mut result = None;
-    for f in functions.iter().filter(|f| !f.registrations.is_empty()) {
-      let reason = self.blocked_function(f)?;
-      // Replacing a default implementation is normal. A propagated tool
-      // can also be used independently of the hook that provides it.
-      if matches!(reason, Blocked::Suppressed(_))
-        && (f.default_phase().is_some() || self.uses_propagated_tool(input))
-      {
-        return None;
-      }
-      result = Some(combine(result, reason));
-    }
-    // A hook loaded through another phase's list only runs by accident.
-    if let Some(Blocked::Disabled(switch)) = result
-      && let Some(list) = self.destination(input)
-    {
-      return Some(Blocked::WrongList {
-        list,
-        needs: Some(switch),
-      });
-    }
-    result
-  }
-
-  /// The list `input` should move to.
-  fn destination(&self, input: &HookInput) -> Option<&'static str> {
-    let mut phases = input
+  /// The list `input` belongs in, and its phase.
+  fn expected(&self, input: &HookInput) -> Option<(Phase, &'static str)> {
+    let mut lists = input
       .functions()
       .iter()
       .flat_map(|f| &f.registrations)
-      .map(|r| (!r.list.ends_with("Phases")).then(|| Phase::of_script(r.hook()))?);
-    let phase = phases.next()??;
-    if !phases.all(|p| p == Some(phase)) {
+      .map(|r| self.expected_list(r));
+    let first = lists.next()??;
+    lists.all(|l| l == Some(first)).then_some(first)
+  }
+
+  /// The list a hook registered by `r` belongs in, and its phase.
+  fn expected_list(&self, r: &Registration) -> Option<(Phase, &'static str)> {
+    if r.list.ends_with("Phases") {
       return None;
     }
+    let phase = Phase::of_script(r.hook())?;
     let list = phase.test_inputs()?.native;
-    (list != input.list
-      && self.input_phase(list) == Some(phase)
-      && self.input_phase(input.list) != Some(phase))
-    .then_some(list)
+    (self.input_phase(list) == Some(phase)).then_some((phase, list))
+  }
+
+  // The package can call the hook's functions or tools from any phase.
+  fn used_directly(&self, input: &HookInput) -> bool {
+    let functions = input.functions();
+    self.uses_propagated_tool(input)
+      || self.bodies().iter().any(|b| {
+        let facts = b.facts(self);
+        facts.usage.uncertain
+          || functions
+            .iter()
+            .any(|f| facts.usage.calls.contains(&f.name))
+      })
+      || functions
+        .iter()
+        .any(|f| f.registrations.iter().any(|r| self.may_invoke(f, r)))
   }
 
   fn uses_propagated_tool(&self, input: &HookInput) -> bool {
@@ -378,12 +404,10 @@ impl Build<'_> {
         return None;
       }
       // A misplaced hook in a disabled phase is reported once, at the input.
-      (
-        f,
-        self
-          .blocked_input(input)
-          .filter(|b| !matches!(b, Blocked::Dormant { .. }))?,
-      )
+      match self.placement(input)? {
+        Placement::Blocked(b) if !matches!(b, Blocked::Dormant { .. }) => (f, b),
+        _ => return None,
+      }
     };
     if self.uses(key)
       || self.used_in_nix(key)

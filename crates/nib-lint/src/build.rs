@@ -27,8 +27,8 @@ use nib_analysis::{
   phase::{self, Phase, PhaseBinding},
   resolve::unparenthesise,
 };
-pub(crate) use plan::Blocked;
 pub use plan::Stage;
+pub(crate) use plan::{Blocked, Placement};
 
 use crate::{
   hooks::{self, Model},

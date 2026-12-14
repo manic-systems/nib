@@ -1,7 +1,7 @@
 use nib_analysis::{callee, phase::Phase};
 
 use super::prelude::*;
-use crate::build::{Blocked, Build, Flag};
+use crate::build::{Blocked, Build, Flag, Placement};
 
 define_rule! {
   UNREACHABLE_SETUP_HOOK {
@@ -18,7 +18,7 @@ fn unreachable(context: &mut Context<'_>, build: &Build<'_>) {
     return;
   }
   for input in &build.hooks().declarations {
-    let Some(blocked) = build.blocked_input(input) else {
+    let Some(Placement::Blocked(blocked)) = build.placement(input) else {
       continue;
     };
     let name = &input.name;
@@ -69,6 +69,34 @@ fn unreachable(context: &mut Context<'_>, build: &Build<'_>) {
         );
       }
     }
+  }
+}
+
+define_rule! {
+  MISPLACED_SETUP_HOOK {
+    name: "misplaced-setup-hook",
+    summary: "A setup hook runs from another phase's input list",
+    category: Correctness,
+    default: Off(Warning),
+    check: derivation(misplaced),
+  }
+}
+
+fn misplaced(context: &mut Context<'_>, build: &Build<'_>) {
+  if !build.standard_dispatch() {
+    return;
+  }
+  for input in &build.hooks().declarations {
+    let Some(Placement::Misplaced(list)) = build.placement(input) else {
+      continue;
+    };
+    let name = &input.name;
+    context
+      .report(input.range, format!("Move `{name}` to `{list}`"))
+      .note(format!(
+        "`{}` loads `{name}` into phases that do not use it",
+        input.list
+      ));
   }
 }
 
