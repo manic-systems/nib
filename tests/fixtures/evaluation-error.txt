@@ -39,3 +39,35 @@ web.nix:3:24: error[evaluation-error]: attribute 'nonexistent' missing
 3 |   systemd.packages = [ pkgs.nonexistent ];
   |                        ^^^^
 
+=== stale
+//- configuration.nix
+{ config, ... }:
+{
+  imports = [ ./web.nix ];
+}
+//- eval.toml
+stale = true
+modules = ["configuration.nix", "web.nix"]
+
+[rebuild]
+error = { message = "attribute 'nonexistent' missing", file = "web.nix", line = 3, column = 24 }
+assertions = [{ message = "services.web needs a port", file = "configuration.nix" }]
+//- flake.nix
+{
+  outputs = _: { };
+}
+//- web.nix
+{ pkgs, ... }:
+{
+  systemd.packages = [ pkgs.hello ];
+}
+//- expected.snap
+-- configuration.nix
+no diagnostics
+
+-- flake.nix
+no diagnostics
+
+-- web.nix
+no diagnostics
+

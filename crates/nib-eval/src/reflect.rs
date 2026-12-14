@@ -1,8 +1,4 @@
 //! Configuration data shared by the editor and `nib check --eval`.
-//!
-//! [`Evaluation`] derives types lazily from available answers. A missing
-//! name in stale data is inconclusive. Diagnostics without a workspace
-//! position fall back to files named in the message or the entry file.
 
 use std::{
   collections::{BTreeMap, HashMap},
@@ -304,18 +300,16 @@ impl Evaluation {
       }
       self.options = Arc::new(index);
     }
-    if !unchanged(
-      self.answers.diagnostics.as_ref(),
-      answers.diagnostics.as_ref(),
-    ) {
-      self.problems = Arc::new(
-        answers
-          .diagnostics
-          .as_ref()
-          .map_or_else(HashMap::new, |diagnostics| {
-            place(&diagnostics.value, root, entry)
-          }),
-      );
+    let previous = self
+      .answers
+      .diagnostics
+      .as_ref()
+      .filter(|cached| cached.fresh);
+    let current = answers.diagnostics.as_ref().filter(|cached| cached.fresh);
+    if !unchanged(previous, current) {
+      self.problems = Arc::new(current.map_or_else(HashMap::new, |diagnostics| {
+        place(&diagnostics.value, root, entry)
+      }));
     }
     if !unchanged(self.answers.packages.as_ref(), answers.packages.as_ref()) {
       let names = answers.packages.as_ref().map(|packages| {
@@ -731,5 +725,68 @@ fn check_files(check: &Check, root: &Path) -> Vec<PathBuf> {
   match &check.file {
     Some(file) if file.starts_with(root) => vec![file.clone()],
     _ => check.mentioned.clone(),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::query::diagnostics::Toplevel;
+
+  fn sample_diagnostics(file: &Path) -> Arc<Diagnostics> {
+    Arc::new(Diagnostics {
+      assertions: vec![Check {
+        message:   "assertion failed".to_owned(),
+        file:      Some(file.to_owned()),
+        mentioned: Vec::new(),
+      }],
+      warnings:   vec![Check {
+        message:   "deprecated option".to_owned(),
+        file:      Some(file.to_owned()),
+        mentioned: Vec::new(),
+      }],
+      checks:     None,
+      toplevel:   Toplevel::Skipped,
+      sources:    BTreeMap::new(),
+    })
+  }
+
+  #[test]
+  fn stale_diagnostics_are_withheld() {
+    let root = PathBuf::from("/workspace");
+    let entry = root.join("flake.nix");
+    let module = root.join("configuration.nix");
+    let value = sample_diagnostics(&module);
+
+    let stale = Answers {
+      diagnostics: Some(Cached {
+        value: Arc::clone(&value),
+        fresh: false,
+      }),
+      ..Answers::default()
+    };
+    let fresh = Answers {
+      diagnostics: Some(Cached {
+        value: Arc::clone(&value),
+        fresh: true,
+      }),
+      ..Answers::default()
+    };
+
+    // Starting from a stale cache entry must not report problems.
+    let mut evaluation = Evaluation::new(stale.clone(), &root, &entry);
+    assert!(evaluation.problems(&module).is_empty());
+
+    // Becoming fresh with the same `Arc<Diagnostics>` populates problems.
+    evaluation.update(fresh.clone(), &root, &entry);
+    assert_eq!(evaluation.problems(&module).len(), 2);
+
+    // Becoming stale with the same `Arc<Diagnostics>` clears problems.
+    evaluation.update(stale, &root, &entry);
+    assert!(evaluation.problems(&module).is_empty());
+
+    // Becoming fresh again restores problems.
+    evaluation.update(fresh, &root, &entry);
+    assert_eq!(evaluation.problems(&module).len(), 2);
   }
 }
