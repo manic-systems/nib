@@ -3,7 +3,7 @@
   package,
   fenixPackages,
   cargo-deny,
-  taplo,
+  tombi,
   cargo-nextest,
   nodejs,
   sqlite,
@@ -16,10 +16,10 @@ mkShell {
     fenixPackages.stable.clippy
     fenixPackages.stable.rust-analyzer
     cargo-deny
-    taplo
     cargo-nextest
     nodejs
     sqlite
+    tombi
   ];
 
   env.RUST_SRC_PATH = "${fenixPackages.stable.rust-src}/lib/rustlib/src/rust/library";

@@ -1,0 +1,11 @@
+# Thank you Nix.
+toml-version = "v1.0.0"
+
+[files]
+exclude = [ "**/tests/fixtures/**", "target/**", "tests/**" ]
+
+[format.rules]
+array-bracket-space-width       = 1
+group-blank-lines-limit         = 1
+key-value-equals-sign-alignment = true
+line-width                      = 100

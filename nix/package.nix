@@ -16,7 +16,7 @@ let
       ../Cargo.lock
       ../.clippy.toml
       ../.rustfmt.toml
-      ../.taplo.toml
+      ../.tombi.toml
       ../.deny.toml
     ];
   };

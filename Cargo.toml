@@ -73,9 +73,9 @@ unused_result_ok                = "warn"
 unwrap_used                     = "deny"
 
 # Common exceptions in the organization's manifests.
-cargo_common_metadata   = "allow"
-get_unwrap              = "allow"
-multiple_crate_versions = "allow"
+cargo_common_metadata        = "allow"
+get_unwrap                   = "allow"
+multiple_crate_versions      = "allow"
 # Explicit crate visibility keeps internal items internal if a module is exported.
 redundant_pub_crate          = "allow"
 similar_names                = "allow"
