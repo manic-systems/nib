@@ -22,26 +22,6 @@ nib applies `select`, then `ignore`, then each matching path override
 in order. `--only` skips configuration files and both other flags.
 Syntax checks always run.
 
-## Nixpkgs packages
-
-Check a package for ignored arguments, disabled tests and unreachable hooks.
-
-```sh
-nib check --only ineffective-builder-argument,overwritten-builder-argument,unreachable-setup-hook package.nix
-```
-
-For a broader review, add these checks to `nib.toml`.
-
-```toml
-[lint]
-select = [
-  "call-arguments", "ineffective-builder-argument", "overwritten-builder-argument",
-  "unreachable-setup-hook", "misplaced-setup-hook", "missing-phase-hook",
-  "phase-hook-order", "late-phase-switch", "gated-check-inputs",
-  "invalid-wrapper-arguments", "source-mismatch", "shellcheck",
-]
-```
-
 ### ShellCheck
 
 Enable `shellcheck` to check Bash in Nixpkgs build phases and hooks.

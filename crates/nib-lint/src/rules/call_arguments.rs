@@ -24,7 +24,7 @@ define_rule! {
     name: "call-arguments",
     summary: "Missing or invalid arguments",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: nodes(Apply => check),
   }
 }

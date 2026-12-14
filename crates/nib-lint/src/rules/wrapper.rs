@@ -11,7 +11,7 @@ define_rule! {
     name: "invalid-wrapper-arguments",
     summary: "Invalid wrapper arguments",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: command(COMMANDS, check),
   }
 }

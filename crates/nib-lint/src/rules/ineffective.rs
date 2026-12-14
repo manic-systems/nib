@@ -11,7 +11,7 @@ define_rule! {
     name: "ineffective-builder-argument",
     summary: "Argument ignored by a phase or hook",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: derivation(check),
   }
 }

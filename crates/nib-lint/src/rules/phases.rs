@@ -8,7 +8,7 @@ define_rule! {
     name: "unreachable-setup-hook",
     summary: "A setup hook cannot run",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: derivation(unreachable),
   }
 }
@@ -77,7 +77,7 @@ define_rule! {
     name: "misplaced-setup-hook",
     summary: "A setup hook runs from another phase's input list",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: derivation(misplaced),
   }
 }
@@ -105,7 +105,7 @@ define_rule! {
     name: "overwritten-builder-argument",
     summary: "Builder ignores a phase switch",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: derivation(overwritten),
   }
 }
@@ -148,7 +148,7 @@ define_rule! {
     name: "phase-hook-order",
     summary: "Repeated or reversed phase hooks",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: derivation(order),
   }
 }
@@ -204,7 +204,7 @@ define_rule! {
     name: "late-phase-switch",
     summary: "Phase switch set after dispatch",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: derivation(late),
   }
 }
@@ -245,7 +245,7 @@ define_rule! {
     name: "gated-check-inputs",
     summary: "Runtime switch cannot add test inputs",
     category: Correctness,
-    default: Off(Warning),
+    default: On(Warning),
     check: derivation(gated),
   }
 }
