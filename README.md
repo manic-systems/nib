@@ -20,8 +20,7 @@ Run nib on any Nix file or directory:
 nix run github:manic-systems/nib -- check .
 ```
 
-Replace `flake.nix` with any Nix file or directory. Add `--fix` to apply
-safe fixes in place.
+Add `--fix` to apply safe fixes in place.
 
 ## Install
 
