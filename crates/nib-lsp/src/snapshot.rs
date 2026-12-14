@@ -135,7 +135,6 @@ pub(crate) struct Client {
   pub watched_files:       bool,
   pub definition_links:    bool,
   pub nested_symbols:      bool,
-  pub multiline_tokens:    bool,
   pub line_folding_only:   bool,
   pub snippets:            bool,
   pub completion_markdown: bool,

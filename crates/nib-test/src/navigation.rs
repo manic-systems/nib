@@ -24,8 +24,6 @@ pub fn runner(name: &str) -> Option<Runner> {
     "symbols" => Some(symbols),
     "folding" => Some(folding),
     "selection" => Some(selection),
-    "semantic-tokens" => Some(semantic_tokens),
-    "semantic-tokens-range" => Some(semantic_tokens_range),
     "links" => Some(links),
     "workspace-symbols" => Some(workspace_symbols),
     "inlay-hints" => Some(inlay_hints),
@@ -415,91 +413,6 @@ fn selection(context: &mut Context<'_>, marker: &Marker) -> Result<String, Failu
     }
   }
   Ok(output)
-}
-
-fn decode(context: &Context<'_>, tokens: &lsp::SemanticTokens) -> String {
-  let legend = match &context
-    .client
-    .initialized
-    .capabilities
-    .semantic_tokens_provider
-  {
-    Some(lsp::SemanticTokensProvider::SemanticTokensOptions(options)) => Some(&options.legend),
-    Some(lsp::SemanticTokensProvider::SemanticTokensRegistrationOptions(options)) => {
-      Some(&options.semantic_tokens_options.legend)
-    },
-    None => None,
-  };
-  let Some(legend) = legend else {
-    return "no legend\n".to_owned();
-  };
-  let mut output = String::new();
-  let (mut line, mut character) = (0, 0);
-  for token in &tokens.data {
-    if token.delta_line > 0 {
-      line += token.delta_line;
-      character = token.delta_start;
-    } else {
-      character += token.delta_start;
-    }
-    let start = lsp::Position { line, character };
-    let end = lsp::Position {
-      line,
-      character: character + token.length,
-    };
-    let range = lsp::Range { start, end };
-    let text = context.text(range).unwrap_or("<invalid>");
-    let kind = usize::try_from(token.token_type)
-      .ok()
-      .and_then(|index| legend.token_types.get(index))
-      .map_or("?", String::as_str);
-    let modifiers = legend
-      .token_modifiers
-      .iter()
-      .enumerate()
-      .filter(|(index, _)| {
-        u32::try_from(*index)
-          .ok()
-          .and_then(|index| 1_u32.checked_shl(index))
-          .is_some_and(|bit| token.token_modifiers_bitset & bit != 0)
-      })
-      .fold(String::new(), |mut joined, (_, modifier)| {
-        let _ = write!(joined, ".{modifier}");
-        joined
-      });
-    let _ = writeln!(
-      output,
-      "{} {kind}{modifiers} {text:?}",
-      show_position(&context.lines, start)
-    );
-  }
-  if output.is_empty() {
-    output.push_str("no tokens\n");
-  }
-  output
-}
-
-fn semantic_tokens(context: &mut Context<'_>, _marker: &Marker) -> Result<String, Failure> {
-  let params = context.document();
-  let tokens = context
-    .client
-    .request_json::<lsp::SemanticTokensRequest>(params)?;
-  Ok(tokens.map_or_else(
-    || "no tokens\n".to_owned(),
-    |tokens| decode(context, &tokens),
-  ))
-}
-
-fn semantic_tokens_range(context: &mut Context<'_>, marker: &Marker) -> Result<String, Failure> {
-  let mut params = context.document();
-  params["range"] = json!(context.range(marker));
-  let tokens = context
-    .client
-    .request_json::<lsp::SemanticTokensRangeRequest>(params)?;
-  Ok(tokens.map_or_else(
-    || "no tokens\n".to_owned(),
-    |tokens| decode(context, &tokens),
-  ))
 }
 
 fn links(context: &mut Context<'_>, _marker: &Marker) -> Result<String, Failure> {

@@ -579,7 +579,6 @@ fn initialize_params(options: &ClientOptions) -> lsp::InitializeParams {
       diagnostic: options
         .pull_diagnostics
         .then(lsp::DiagnosticClientCapabilities::default),
-      // Require the server to split multiline tokens.
       definition: Some(lsp::DefinitionClientCapabilities {
         dynamic_registration: None,
         link_support:         Some(true),
@@ -587,10 +586,6 @@ fn initialize_params(options: &ClientOptions) -> lsp::InitializeParams {
       document_symbol: Some(lsp::DocumentSymbolClientCapabilities {
         hierarchical_document_symbol_support: Some(true),
         ..lsp::DocumentSymbolClientCapabilities::default()
-      }),
-      semantic_tokens: Some(lsp::SemanticTokensClientCapabilities {
-        multiline_token_support: Some(false),
-        ..lsp::SemanticTokensClientCapabilities::default()
       }),
       completion: Some(lsp::CompletionClientCapabilities {
         completion_item: Some(lsp::ClientCompletionItemOptions {

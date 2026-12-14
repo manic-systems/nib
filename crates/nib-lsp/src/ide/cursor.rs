@@ -82,16 +82,6 @@ impl Analysis {
       .unwrap_or(reference.scope)
   }
 
-  /// Whether the only binding for this name assigns a lambda.
-  #[must_use]
-  pub(crate) fn definition_is_function(&self, definition: DefinitionId) -> bool {
-    self
-      .map
-      .definition(definition)
-      .bound_value()
-      .and_then(|value| self.node(value))
-      .is_some_and(|node| nib_analysis::resolve::unparenthesise(node).kind() == SyntaxKind::Lambda)
-  }
 }
 
 /// Returns the text of `range` in `text`, or nothing when it is not one.

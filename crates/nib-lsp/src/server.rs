@@ -120,10 +120,6 @@ fn negotiate(capabilities: &lsp::ClientCapabilities) -> Client {
       .and_then(|text| text.document_symbol.as_ref())
       .and_then(|symbols| symbols.hierarchical_document_symbol_support)
       == Some(true),
-    multiline_tokens: text
-      .and_then(|text| text.semantic_tokens.as_ref())
-      .and_then(|tokens| tokens.multiline_token_support)
-      == Some(true),
     line_folding_only: text
       .and_then(|text| text.folding_range.as_ref())
       .and_then(|folding| folding.line_folding_only)

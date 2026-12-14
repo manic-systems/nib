@@ -18,7 +18,6 @@ pub(crate) mod refactor;
 pub(crate) mod references;
 pub(crate) mod rename;
 pub(crate) mod selection_range;
-pub(crate) mod semantic_tokens;
 pub(crate) mod signature_help;
 pub(crate) mod workspace_symbol;
 
@@ -42,8 +41,6 @@ pub(crate) fn register(registry: &mut Registry) {
   registry.add::<document_symbol::DocumentSymbols>();
   registry.add::<folding_range::FoldingRanges>();
   registry.add::<selection_range::SelectionRanges>();
-  registry.add::<semantic_tokens::SemanticTokensFull>();
-  registry.add::<semantic_tokens::SemanticTokensRange>();
   registry.add::<document_link::DocumentLinks>();
   registry.add::<completion::Completion>();
   registry.add::<hover::Hover>();
