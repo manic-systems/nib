@@ -4,7 +4,7 @@ use std::{
   sync::Arc,
 };
 
-use nib_analysis::config::{self, Config, EvalSection, FormatSection};
+use nib_analysis::config::{self, Config, EvalSection, FormatSection, HintsSection};
 use nib_lint::LintConfig;
 
 #[derive(Clone, Debug, Default)]
@@ -14,6 +14,7 @@ pub(crate) struct DocumentConfig {
   pub root:   Option<PathBuf>,
   pub lint:   LintConfig,
   pub format: FormatSection,
+  pub hints:  HintsSection,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -156,6 +157,7 @@ impl Configs {
       root,
       lint,
       format: config.format,
+      hints: config.hints,
     };
     (resolved, broken)
   }

@@ -8,18 +8,23 @@ use nib_analysis::{
   SourceFile,
   module::{definitions, is_module},
   nixon::{
+    Element,
     TextRange,
     TokenNode,
-    ast::{AstNode as _, AttributePath},
+    ast::{AstNode as _, AttributePath, Select},
   },
-  types::{Field, Lazy, Name, Root, reflect},
+  scope::Resolution,
+  types::{Field, Lazy, Name, Root, reflect, type_of},
 };
 use nib_eval::query::{
   options::{OptionDetail, OptionInfo},
   packages::PackageDetail,
 };
 
-use crate::evaluation::Evaluated;
+use crate::{
+  evaluation::Evaluated,
+  ide::{cursor::Analysis, with_namespace},
+};
 
 const MAX_DEFINITIONS: usize = 8;
 
@@ -49,6 +54,75 @@ pub(crate) fn field_subject(field: &Field) -> Option<Subject> {
     Lazy::Reflect(Root::Packages, path) => Some(Subject::Package(path.to_vec())),
     _ => None,
   }
+}
+
+#[must_use]
+pub(crate) fn packages_in(
+  db: &Database,
+  file: SourceFile,
+  analysis: &Analysis,
+  range: TextRange,
+) -> Vec<(TextRange, Vec<String>)> {
+  let package = |field: Option<&Field>| {
+    match field.and_then(field_subject) {
+      Some(Subject::Package(path)) => Some(path),
+      _ => None,
+    }
+  };
+  let selected = |id| {
+    analysis.node(id).is_some_and(|node| {
+      let value = node.parent().and_then(Select::cast).and_then(Select::value);
+      value.is_some_and(|value| value.syntax().id() == node.id())
+    })
+  };
+  let mut found = Vec::new();
+  for reference in analysis.map.references_in(range) {
+    let Resolution::With(withs) = &reference.resolution else {
+      continue;
+    };
+    if selected(reference.element) {
+      continue;
+    }
+    for with in withs {
+      let namespace = with_namespace(db, file, &analysis.map, *with);
+      if let Some(field) = namespace.field(&reference.name) {
+        found.extend(package(Some(field)).map(|path| (reference.range, path)));
+        break;
+      }
+      if !namespace.lacks(&reference.name) {
+        break;
+      }
+    }
+  }
+  let selections = analysis
+    .parsed
+    .root()
+    .descendants()
+    .filter_map(Element::as_node)
+    .filter(|node| node.range().intersect(range).is_some())
+    .filter_map(Select::cast);
+  for select in selections {
+    let (Some(value), Some(path)) = (select.value(), select.path()) else {
+      continue;
+    };
+    let mut current = type_of(db, file, value.syntax().id());
+    let mut components = path.components().peekable();
+    while let Some(component) = components.next() {
+      let Some(name) = component.static_name() else {
+        break;
+      };
+      if components.peek().is_none() {
+        if range.contains_range(component.range())
+          && let Some(path) = package(current.field(&name))
+        {
+          found.push((component.range(), path));
+        }
+        break;
+      }
+      current = current.attribute(db, &name);
+    }
+  }
+  found
 }
 
 /// Returns the option a key of a module's definitions names, with the

@@ -13,6 +13,7 @@ use crate::server;
 pub(crate) struct Update {
   /// Re-lint open documents when analysis inputs change.
   pub changed:   bool,
+  pub hints:     bool,
   pub messages:  Vec<String>,
   /// Warnings shown to the user, each once.
   pub warnings:  Vec<String>,

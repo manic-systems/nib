@@ -958,7 +958,8 @@ impl Server {
       walk |= path.extension().is_some_and(|extension| extension == "nix")
         && change.kind != lsp::FileChangeType::Changed;
     }
-    if changes.iter().any(|change| self.is_config(&change.uri)) {
+    let reload = changes.iter().any(|change| self.is_config(&change.uri));
+    if reload {
       self.reload(rediscover);
     } else if rediscover {
       self.discover(true);
@@ -970,7 +971,7 @@ impl Server {
     if walk {
       self.walk();
     }
-    if rediscover && self.client.inlay_hint_refresh {
+    if rediscover && !reload && self.client.inlay_hint_refresh {
       self.request_client::<lsp::InlayHintRefreshRequest>(());
     }
   }
@@ -1018,6 +1019,9 @@ impl Server {
     self.configs.reload();
     self.sync_jobs(rediscover);
     self.relint(true);
+    if self.client.inlay_hint_refresh {
+      self.request_client::<lsp::InlayHintRefreshRequest>(());
+    }
   }
 
   /// Computes and publishes the diagnostics of `uri`'s current revision on
@@ -1130,6 +1134,9 @@ impl Server {
       self.db.set_inputs(self.inputs.table());
       self.db.set_reflection(self.evaluations.reflection());
       self.relint(false);
+    }
+    if update.hints && self.client.inlay_hint_refresh {
+      self.request_client::<lsp::InlayHintRefreshRequest>(());
     }
   }
 
