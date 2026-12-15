@@ -17,6 +17,8 @@ pub const PACKAGES_NIX: &str = include_str!("../nix/packages.nix");
 /// The package detail query.
 pub const PACKAGE_NIX: &str = include_str!("../nix/package.nix");
 
+pub const VERSIONS_NIX: &str = include_str!("../nix/versions.nix");
+
 /// One attribute of a package set.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct PackageName {
@@ -176,6 +178,42 @@ pub fn package_detail(
     path: path.to_vec(),
     value,
   })
+}
+
+/// # Errors
+///
+/// Fails on process failure, timeout, cancellation or malformed output.
+pub fn package_version(
+  backend: &NixCli,
+  workspace: &Workspace,
+  target: &Target,
+  path: &[String],
+  run_with: &Run,
+) -> Result<Option<String>, EvalError> {
+  let versions = package_versions(backend, workspace, target, &[path], run_with)?;
+  Ok(versions.into_iter().next().flatten())
+}
+
+/// Paths that fail or name non-derivations return `None`.
+///
+/// # Errors
+///
+/// Fails on process failure, timeout, cancellation or malformed output.
+pub fn package_versions(
+  backend: &NixCli,
+  workspace: &Workspace,
+  target: &Target,
+  paths: &[&[String]],
+  run_with: &Run,
+) -> Result<Vec<Option<String>>, EvalError> {
+  run(
+    backend,
+    workspace,
+    target,
+    VERSIONS_NIX,
+    &json!({ "paths": paths }),
+    run_with,
+  )
 }
 
 // Nixpkgs does not enforce the types of all metadata fields.

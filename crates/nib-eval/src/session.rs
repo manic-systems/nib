@@ -7,7 +7,7 @@
 use std::{
   any::Any,
   collections::{HashMap, VecDeque},
-  sync::{Arc, Condvar, Mutex, PoisonError, mpsc},
+  sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
   thread,
 };
 
@@ -25,6 +25,7 @@ use crate::{
   cache::{MAX_AGE, MAX_BYTES},
   fingerprint::fingerprint,
   lock,
+  query::{PackageVersionQuery, packages},
   workspace::Workspace,
 };
 
@@ -94,11 +95,14 @@ struct Job {
 
 const PARAMETERS: &str = "parameters";
 
+const VERSIONS: usize = 64;
+
 #[derive(Default)]
 struct State {
   // Unlike configuration queries these don't depend on a chosen target.
   parameters: HashMap<String, (Option<Arc<Parameters>>, bool)>,
   pending:    VecDeque<Job>,
+  versions:   VecDeque<(PackageVersionQuery, String)>,
   running:    Option<(String, String, Cancel)>,
   stop:       bool,
 }
@@ -169,8 +173,16 @@ impl Session {
 
   /// Starts a new revision after a save or a change on disk.
   /// The next configuration query recomputes the workspace fingerprint.
+  /// Queued and running version refreshes are dropped.
   pub fn invalidate(&self) {
     *lock(&self.shared.revision) = None;
+    let mut state = lock(&self.shared.state);
+    state.versions.clear();
+    if let Some((key, _, cancel)) = &state.running
+      && key == PackageVersionQuery::KIND
+    {
+      cancel.cancel();
+    }
   }
 
   /// Returns a stored answer and its freshness without running Nix.
@@ -229,6 +241,42 @@ impl Session {
       cancel: cancel.clone(),
     };
     self.shared.evaluate(&query, depends, &run)
+  }
+
+  /// Batches up to 64 stale lookups when no other work is queued.
+  pub fn refresh_versions(&self, queries: Vec<PackageVersionQuery>) {
+    if queries.is_empty() {
+      return;
+    }
+    let depends = self.shared.depends();
+    let stale = queries
+      .into_iter()
+      .filter(|query| {
+        self
+          .shared
+          .load(query)
+          .is_none_or(|answer| answer.depends != depends)
+      })
+      .collect::<Vec<_>>();
+    if stale.is_empty() {
+      return;
+    }
+    let mut state = lock(&self.shared.state);
+    if state.stop {
+      return;
+    }
+    for query in stale {
+      match state
+        .versions
+        .iter_mut()
+        .find(|(queued, _)| *queued == query)
+      {
+        Some((_, queued)) => queued.clone_from(&depends),
+        None => state.versions.push_back((query, depends.clone())),
+      }
+    }
+    drop(state);
+    self.shared.wake.notify_all();
   }
 
   fn enqueue<Q: Query>(
@@ -364,6 +412,7 @@ impl Session {
     let mut state = lock(&self.shared.state);
     state.stop = true;
     state.pending.clear();
+    state.versions.clear();
     if let Some((_, _, cancel)) = &state.running {
       cancel.cancel();
     }
@@ -389,18 +438,59 @@ impl Shared {
     run: &Run,
   ) -> Result<Arc<Q::Output>, EvalError> {
     let value = query.evaluate(&self.backend, &self.workspace, run)?;
+    let writer = self.publishing(Q::KIND, &depends, run)?;
+    let value = self.store(query, depends, value);
+    drop(writer);
+    Ok(value)
+  }
+
+  fn versions(
+    &self,
+    queries: Vec<PackageVersionQuery>,
+    depends: &str,
+    run: &Run,
+  ) -> Result<(), EvalError> {
+    let queries = queries
+      .into_iter()
+      .filter(|query| {
+        self
+          .load(query)
+          .is_none_or(|answer| answer.depends != depends)
+      })
+      .collect::<Vec<_>>();
+    let Some(first) = queries.first() else {
+      return Ok(());
+    };
+    let paths = queries
+      .iter()
+      .map(|query| query.path.as_slice())
+      .collect::<Vec<_>>();
+    let found =
+      packages::package_versions(&self.backend, &self.workspace, &first.target, &paths, run)?;
+    let writer = self.publishing(PackageVersionQuery::KIND, depends, run)?;
+    for (query, version) in queries.iter().zip(found) {
+      self.store(query, depends.to_owned(), version);
+    }
+    drop(writer);
+    Ok(())
+  }
+
+  fn publishing(
+    &self,
+    kind: &str,
+    depends: &str,
+    run: &Run,
+  ) -> Result<MutexGuard<'_, ()>, EvalError> {
     // A late answer from a superseded evaluation must never overwrite
     // a newer cache entry, including when the engine missed cancellation.
     // Serialise writers without making readers wait for disk I/O.
     let writer = lock(&self.publish);
     if run.cancel.is_cancelled() || self.depends() != depends {
       return Err(EvalError::Cancelled {
-        command: format!("the {} query", Q::KIND),
+        command: format!("the {kind} query"),
       });
     }
-    let value = self.store(query, depends, value);
-    drop(writer);
-    Ok(value)
+    Ok(writer)
   }
 
   fn depends(&self) -> String {
@@ -482,7 +572,8 @@ fn work(shared: &Shared) {
         if state.stop {
           return;
         }
-        if let Some(job) = state.pending.pop_front() {
+        let next = state.pending.pop_front();
+        if let Some(job) = next.or_else(|| versions_job(&mut state.versions)) {
           let cancel = Cancel::new();
           state.running = Some((job.key.clone(), job.depends.clone(), cancel.clone()));
           break (job, cancel);
@@ -514,4 +605,33 @@ fn work(shared: &Shared) {
       });
     }
   }
+}
+
+fn versions_job(versions: &mut VecDeque<(PackageVersionQuery, String)>) -> Option<Job> {
+  let (first, depends) = versions.front()?;
+  let (target, depends) = (first.target.clone(), depends.clone());
+  let mut batch = Vec::new();
+  while batch.len() < VERSIONS
+    && versions
+      .front()
+      .is_some_and(|(query, queued)| query.target == target && *queued == depends)
+  {
+    batch.extend(versions.pop_front().map(|(query, _)| query));
+  }
+  let id = batch
+    .iter()
+    .map(Query::identity)
+    .collect::<Vec<_>>()
+    .join("\n");
+  let queued = depends.clone();
+  Some(Job {
+    key: PackageVersionQuery::KIND.to_owned(),
+    depends,
+    kind: PackageVersionQuery::KIND,
+    id,
+    task: Box::new(move |shared, run| {
+      let answered = shared.versions(batch, &queued, run);
+      answered.err().map(|error| crate::error_chain(&error))
+    }),
+  })
 }

@@ -193,4 +193,10 @@ target_query! {
   /// Evaluation diagnostics for a rebuild ([`diagnostics::diagnostics`]).
   DiagnosticsQuery = diagnostics::diagnostics, "diagnostics", heavy = true,
   diagnostics::Diagnostics {}
+
+  /// The version of one package ([`packages::package_version`]).
+  PackageVersionQuery = packages::package_version, "package-version", heavy = false,
+  Option<String> {
+    path: Vec<String>,
+  }
 }
