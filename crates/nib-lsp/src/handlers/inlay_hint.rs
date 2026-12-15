@@ -1,14 +1,24 @@
 //! Flake hints show the revision and source age from `lastModified`.
+//! Package hints show the evaluated version after each package name.
 
 use std::time::{Duration, UNIX_EPOCH};
 
 use gen_lsp_types as lsp;
 use nib_analysis::{
   flake::{declarations, is_flake, lock, lock_file},
+  nixon::TextRange,
   parse,
 };
 
-use crate::{Client, Error, Handler, Snapshot};
+use crate::{
+  Client,
+  Error,
+  Handler,
+  Snapshot,
+  convert::Lines,
+  ide::{cursor::Analysis, evaluated::packages_in},
+  snapshot::Document,
+};
 
 const SHORT: usize = 7;
 
@@ -26,48 +36,100 @@ impl Handler for InlayHints {
     params: lsp::InlayHintParams,
   ) -> Result<Option<Vec<lsp::InlayHint>>, Error> {
     let document = snapshot.document(&params.text_document.uri)?;
-    if !document.analysed || !is_flake(&document.path) {
+    if !document.analysed {
       return Ok(None);
     }
-    let db = &snapshot.db;
-    let Some(lock) = lock_file(db, document.file) else {
-      return Ok(None);
-    };
     let lines = document.lines(snapshot.encoding());
     let wanted = lines.text_range(params.range)?;
-    let root = lock.root_node();
-    let parsed = parse(db, document.file);
-    let hints = declarations(&parsed)
-      .into_iter()
-      .filter_map(|declaration| {
-        let (field, label) = match root?.inputs.get(&declaration.name)? {
-          lock::InputRef::Follows(path) => ("follows", format!("follows {}", path.join("/"))),
-          lock::InputRef::Node(_) => {
-            let node = lock.node_of(&declaration.name)?;
-            ("url", describe(node, &snapshot)?)
-          },
-        };
-        let offset = declaration
-          .field_range(&parsed, field)
-          .unwrap_or(declaration.range)
-          .end();
-        if !wanted.contains_inclusive(offset) {
-          return None;
-        }
-        Some(lsp::InlayHint {
-          position:      lines.position(offset),
-          label:         lsp::Label::String(label),
-          kind:          None,
-          text_edits:    None,
-          tooltip:       node_tooltip(&lock, &declaration.name),
-          padding_left:  Some(true),
-          padding_right: None,
-          data:          None,
-        })
-      })
-      .collect::<Vec<_>>();
+    let mut hints = flake_hints(&snapshot, document, &lines, wanted);
+    if document.config.hints.package_versions {
+      hints.extend(package_hints(&snapshot, document, &lines, wanted));
+    }
     Ok(Some(hints))
   }
+}
+
+fn package_hints(
+  snapshot: &Snapshot,
+  document: &Document,
+  lines: &Lines,
+  wanted: TextRange,
+) -> Vec<lsp::InlayHint> {
+  let db = &snapshot.db;
+  let (Some(view), Some(analysis)) = (
+    snapshot.evaluation(document.file.path(db)),
+    Analysis::of(snapshot, document),
+  ) else {
+    return Vec::new();
+  };
+  let (ranges, paths): (Vec<_>, Vec<_>) = packages_in(db, document.file, &analysis, wanted)
+    .into_iter()
+    .unzip();
+  if paths.is_empty() {
+    return Vec::new();
+  }
+  ranges
+    .into_iter()
+    .zip(view.package_versions(&paths))
+    .filter_map(|(range, version)| {
+      Some(lsp::InlayHint {
+        position:      lines.position(range.end()),
+        label:         lsp::Label::String(version?),
+        kind:          None,
+        text_edits:    None,
+        tooltip:       None,
+        padding_left:  Some(true),
+        padding_right: None,
+        data:          None,
+      })
+    })
+    .collect()
+}
+
+fn flake_hints(
+  snapshot: &Snapshot,
+  document: &Document,
+  lines: &Lines,
+  wanted: TextRange,
+) -> Vec<lsp::InlayHint> {
+  let db = &snapshot.db;
+  if !is_flake(&document.path) {
+    return Vec::new();
+  }
+  let Some(lock) = lock_file(db, document.file) else {
+    return Vec::new();
+  };
+  let root = lock.root_node();
+  let parsed = parse(db, document.file);
+  declarations(&parsed)
+    .into_iter()
+    .filter_map(|declaration| {
+      let (field, label) = match root?.inputs.get(&declaration.name)? {
+        lock::InputRef::Follows(path) => ("follows", format!("follows {}", path.join("/"))),
+        lock::InputRef::Node(_) => {
+          let node = lock.node_of(&declaration.name)?;
+          ("url", describe(node, snapshot)?)
+        },
+      };
+      let offset = declaration
+        .field_range(&parsed, field)
+        .unwrap_or(declaration.range)
+        .end();
+      if !wanted.contains_inclusive(offset) {
+        return None;
+      }
+      Some(lsp::InlayHint {
+        position:      lines.position(offset),
+        label:         lsp::Label::String(label),
+        kind:          None,
+        text_edits:    None,
+        tooltip:       node_tooltip(&lock, &declaration.name),
+        padding_left:  Some(true),
+        padding_right: None,
+        data:          None,
+      })
+    })
+    .collect()
 }
 
 fn describe(node: &lock::Node, snapshot: &Snapshot) -> Option<String> {

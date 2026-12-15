@@ -97,3 +97,11 @@ evaluated configuration.
 nib looks in `flake.lock`, tack pins, then `NIX_PATH`. If a locked input
 is missing from the store, choose **Fetch inputs** in the editor.
 For a `flake:` lookup, check your user or system registry.
+
+## Inlay hints
+
+| Key                | Default | Effect                                                |
+| ------------------ | ------- | ----------------------------------------------------- |
+| `package-versions` | `true`  | Show each package's evaluated version after its name. |
+
+Set these under `[hints]`. Package versions need evaluation enabled.

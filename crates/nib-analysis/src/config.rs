@@ -59,6 +59,7 @@ pub struct Config {
   pub lint:   LintSection,
   pub format: FormatSection,
   pub eval:   EvalSection,
+  pub hints:  HintsSection,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -133,6 +134,20 @@ impl Default for EvalSection {
       import_from_derivation: false,
       configuration:          None,
       pipe_operators:         None,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct HintsSection {
+  pub package_versions: bool,
+}
+
+impl Default for HintsSection {
+  fn default() -> Self {
+    Self {
+      package_versions: true,
     }
   }
 }

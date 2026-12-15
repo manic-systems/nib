@@ -20,6 +20,7 @@ use nib_eval::{
     ModuleGraphQuery,
     OptionDetailQuery,
     PackageDetailQuery,
+    PackageVersionQuery,
     options::{OptionDetail, OptionInfo},
     packages::PackageDetail,
   },
@@ -140,6 +141,42 @@ impl Evaluated {
       },
       |given| given.packages.get(&path.join(".")),
     )
+  }
+
+  #[must_use]
+  pub(crate) fn package_versions(&self, paths: &[Vec<String>]) -> Vec<Option<String>> {
+    match &self.source {
+      Source::Session { session, target } => {
+        let queries = paths
+          .iter()
+          .map(|path| {
+            PackageVersionQuery {
+              target: target.as_ref().clone(),
+              path:   path.clone(),
+            }
+          })
+          .collect::<Vec<_>>();
+        let versions = queries
+          .iter()
+          .map(|query| {
+            session
+              .cached(query)
+              .and_then(|cached| cached.value.as_ref().clone())
+          })
+          .collect();
+        session.refresh_versions(queries);
+        versions
+      },
+      Source::Given(prepared) => {
+        paths
+          .iter()
+          .map(|path| {
+            let detail = prepared.packages.get(&path.join("."))?;
+            detail.value.as_ref().ok()?.version.clone()
+          })
+          .collect()
+      },
+    }
   }
 
   /// Returns the stored answer to the query `ask` makes for the
@@ -286,6 +323,7 @@ impl Evaluations {
           };
           self.set_current(Arc::from([view]));
           update.changed = true;
+          update.hints = true;
         }
         return update;
       },
@@ -294,6 +332,7 @@ impl Evaluations {
           self.stop_folders();
           self.rebuild();
           update.changed = true;
+          update.hints = true;
         }
         return update;
       },
@@ -433,6 +472,7 @@ impl Evaluations {
             folder.refresh_view();
             self.rebuild();
             update.changed = true;
+            update.hints = true;
           },
           Err(message) => {
             folder.session = SessionState::Unavailable;
@@ -468,6 +508,10 @@ impl Evaluations {
           folder.refresh_view();
           self.rebuild();
           update.changed = true;
+          update.hints = true;
+        }
+        if event.kind == PackageVersionQuery::KIND && event.error.is_none() {
+          update.hints = true;
         }
       },
     }
