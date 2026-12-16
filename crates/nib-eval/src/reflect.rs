@@ -775,7 +775,7 @@ mod tests {
 
     // Starting from a stale cache entry must not report problems.
     let mut evaluation = Evaluation::new(stale.clone(), &root, &entry);
-    assert!(evaluation.problems(&module).is_empty());
+    assert_eq!(evaluation.problems(&module), Vec::new());
 
     // Becoming fresh with the same `Arc<Diagnostics>` populates problems.
     evaluation.update(fresh.clone(), &root, &entry);
@@ -783,7 +783,7 @@ mod tests {
 
     // Becoming stale with the same `Arc<Diagnostics>` clears problems.
     evaluation.update(stale, &root, &entry);
-    assert!(evaluation.problems(&module).is_empty());
+    assert_eq!(evaluation.problems(&module), Vec::new());
 
     // Becoming fresh again restores problems.
     evaluation.update(fresh, &root, &entry);
