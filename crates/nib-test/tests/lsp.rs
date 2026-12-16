@@ -969,6 +969,7 @@ fn evaluation_reaches_the_editor() {
   let mut client = TestClient::start(&ClientOptions {
     folders: vec![scratch.path().to_owned()],
     server: ServerOptions {
+      inputs: nib_lsp::InputsSource::Discover,
       evaluation: EvaluationSource::Evaluate,
       ..ClientOptions::default().server
     },
