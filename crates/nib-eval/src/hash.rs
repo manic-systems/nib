@@ -145,8 +145,10 @@ mod tests {
   #[test]
   fn reads_both_layouts() {
     let text = format!(
-      "error: hash mismatch in fixed-output derivation '/nix/store/x.drv':\n  specified: \
-       {ZERO_SRI}\n     got:    {EMPTY_SRI}\n"
+      r"error: hash mismatch in fixed-output derivation '/nix/store/x.drv':
+  specified: {ZERO_SRI}
+     got:    {EMPTY_SRI}
+"
     );
     let expected = Some(HashOutcome::Mismatch {
       got:       EMPTY_SRI.to_owned(),
@@ -159,6 +161,22 @@ mod tests {
        {ZERO_SRI}, got: {EMPTY_SRI}"
     );
     assert_eq!(parse_mismatch(&folded), expected);
+    // Internal JSON records (CppNix & Lix with ANSI escapes and extra lines).
+    let raw_msg = format!(
+      "hash mismatch in fixed-output derivation '/nix/store/x.drv':
+  likely URL: file:///x
+  specified: \u{1b}[35;1m{ZERO_SRI}\u{1b}[0m
+  got: \u{1b}[35;1m{EMPTY_SRI}\u{1b}[0m"
+    );
+    let record = format!(
+      "@nix {}\n",
+      serde_json::json!({
+        "action": "msg",
+        "level": 0,
+        "raw_msg": raw_msg,
+      })
+    );
+    assert_eq!(parse_mismatch(&record), expected);
     assert_eq!(parse_mismatch("hash mismatch: got: nonsense"), None);
     assert_eq!(parse_mismatch("error: something else"), None);
   }
