@@ -1,17 +1,23 @@
-//! Layered `nib.toml` configuration.
+//! Layered `nib.toml` and editor configuration.
 //!
-//! Project settings override user settings. Tables merge by key, while
-//! arrays and scalar values replace earlier values. Serde rejects unknown
-//! keys and `nib-lint` validates rule selectors.
+//! Project settings override user settings. Editor settings sit above or
+//! below both, see [`EditorSettings`]. Tables merge by key, while arrays
+//! and scalar values replace earlier values. Serde rejects unknown keys and
+//! `nib-lint` validates rule selectors.
 //!
 //! The `schemars` feature derives the JSON schema of `nib.toml`.
 
+mod editor;
+
 use std::{
   ffi::OsString,
+  fmt,
   path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
+
+pub use crate::editor::{ConfigurationPreference, EditorConfiguration, EditorSettings};
 
 pub const FILE_NAME: &str = "nib.toml";
 
@@ -55,7 +61,7 @@ fn user_files_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
   files
 }
 
-/// Settings read from `nib.toml`.
+/// Settings read from `nib.toml` or the editor.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
@@ -192,6 +198,22 @@ impl Default for HintsSection {
   }
 }
 
+/// Where a configuration layer came from.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Origin {
+  File(PathBuf),
+  Editor,
+}
+
+impl fmt::Display for Origin {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::File(path) => path.display().fmt(f),
+      Self::Editor => f.write_str("editor settings"),
+    }
+  }
+}
+
 /// Why a configuration could not be loaded.
 #[derive(Debug, flub::Error)]
 pub enum ConfigError {
@@ -201,20 +223,30 @@ pub enum ConfigError {
     #[source]
     cause: std::io::Error,
   },
-  #[error("parsing {path}")]
+  #[error("parsing {origin}")]
   Parse {
-    path:  PathBuf,
+    origin: Origin,
     #[source]
-    cause: toml::de::Error,
+    cause:  toml::de::Error,
   },
 }
 
-/// Configuration files merged so far, later ones overriding earlier ones
-/// key by key.
+impl ConfigError {
+  /// The file or editor origin the error applies to.
+  #[must_use]
+  pub fn origin(&self) -> Origin {
+    match self {
+      Self::Read { path, .. } => Origin::File(path.clone()),
+      Self::Parse { origin, .. } => origin.clone(),
+    }
+  }
+}
+
+/// Configuration layers collected so far, later ones overriding earlier ones
+/// key by key when folded in [`Self::finish`].
 #[derive(Clone, Debug, Default)]
 pub struct Layers {
-  table: toml::Table,
-  last:  Option<PathBuf>,
+  entries: Vec<(Origin, toml::Table)>,
 }
 
 impl Layers {
@@ -231,7 +263,7 @@ impl Layers {
     Ok(layers)
   }
 
-  /// Validates and merges one configuration, using `path` in errors.
+  /// Validates and records one TOML configuration, using `path` in errors.
   /// On failure the existing layers stay unchanged.
   ///
   /// # Errors
@@ -241,16 +273,20 @@ impl Layers {
   pub fn add(&mut self, text: &str, path: &Path) -> Result<(), ConfigError> {
     let parse_error = |cause| {
       ConfigError::Parse {
-        path: path.to_owned(),
+        origin: Origin::File(path.to_owned()),
         cause,
       }
     };
-    // Each file is checked on its own, so an error names the file at fault.
+    // Each layer is checked on its own, so an error names the one at fault.
+    // Parsing the text directly keeps line numbers in the error.
     toml::from_str::<Config>(text).map_err(parse_error)?;
     let table = toml::from_str::<toml::Table>(text).map_err(parse_error)?;
-    merge(&mut self.table, table);
-    self.last = Some(path.to_owned());
+    self.entries.push((Origin::File(path.to_owned()), table));
     Ok(())
+  }
+
+  pub(crate) fn add_table(&mut self, table: toml::Table, origin: Origin) {
+    self.entries.push((origin, table));
   }
 
   /// Merges `path` if present. Returns `false` if the file is missing.
@@ -271,16 +307,58 @@ impl Layers {
     }
   }
 
+  /// Reads and merges `path`, failing if it does not exist.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Read`] if the file cannot be read, or
+  /// [`ConfigError::Parse`] if it is invalid.
+  pub fn add_required_file(&mut self, path: &Path) -> Result<(), ConfigError> {
+    let text = std::fs::read_to_string(path).map_err(|cause| {
+      ConfigError::Read {
+        path: path.to_owned(),
+        cause,
+      }
+    })?;
+    self.add(&text, path)
+  }
+
+  /// The last origin added to these layers, if any.
+  #[must_use]
+  pub fn last(&self) -> Option<&Origin> {
+    self.entries.last().map(|(origin, _)| origin)
+  }
+
+  /// Returns the last origin whose layer alone satisfies `predicate`.
+  #[must_use]
+  pub fn find_origin(&self, predicate: impl Fn(&Config) -> bool) -> Option<&Origin> {
+    self.entries.iter().rev().find_map(|(origin, table)| {
+      table
+        .clone()
+        .try_into::<Config>()
+        .ok()
+        .filter(&predicate)
+        .map(|_| origin)
+    })
+  }
+
   /// Returns the merged configuration.
   ///
   /// # Errors
   ///
-  /// Returns [`ConfigError::Parse`] with the last file's path if the
+  /// Returns [`ConfigError::Parse`] with the last layer's origin if the
   /// merged table fails schema validation.
-  pub fn finish(self) -> Result<Config, ConfigError> {
-    self.table.try_into().map_err(|cause| {
+  pub fn finish(&self) -> Result<Config, ConfigError> {
+    let mut merged = toml::Table::new();
+    for (_, table) in &self.entries {
+      merge(&mut merged, table.clone());
+    }
+    merged.try_into().map_err(|cause| {
       ConfigError::Parse {
-        path: self.last.unwrap_or_else(|| PathBuf::from(FILE_NAME)),
+        origin: self
+          .last()
+          .cloned()
+          .unwrap_or_else(|| Origin::File(PathBuf::from(FILE_NAME))),
         cause,
       }
     })
@@ -375,7 +453,7 @@ mod tests {
     assert_eq!(config.map(|c| c.lint.unsafe_fixes), Some(true));
     assert!(matches!(
       Layers::default().add("[eval]\nbinry = 1", Path::new("/u/nib.toml")),
-      Err(ConfigError::Parse { path, .. }) if path == Path::new("/u/nib.toml")
+      Err(ConfigError::Parse { origin, .. }) if origin == Origin::File(PathBuf::from("/u/nib.toml"))
     ));
   }
 

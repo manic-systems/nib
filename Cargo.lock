@@ -453,6 +453,7 @@ dependencies = [
  "flub",
  "schemars",
  "serde",
+ "serde_json",
  "toml",
 ]
 

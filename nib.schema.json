@@ -20,7 +20,7 @@
     }
   },
   "title": "nib.toml",
-  "description": "Settings read from `nib.toml`.",
+  "description": "Settings read from `nib.toml` or the editor.",
   "$id": "https://raw.githubusercontent.com/manic-systems/nib/main/nib.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {

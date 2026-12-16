@@ -70,7 +70,7 @@ impl Configs {
   #[must_use]
   pub(crate) fn eval_section(&self) -> EvalSection {
     let config = self.folders.first().map_or_else(
-      || config::Layers::user(&self.user).and_then(config::Layers::finish),
+      || config::Layers::user(&self.user).and_then(|layers| layers.finish()),
       |folder| Config::discover(folder, &self.user).map(|(_, config)| config),
     );
     config.map_or_else(|_| EvalSection::default(), |config| config.eval)
@@ -176,9 +176,8 @@ pub(crate) fn innermost<'a, T>(
 }
 
 fn config_path(error: &config::ConfigError) -> PathBuf {
-  match error {
-    config::ConfigError::Read { path, .. } | config::ConfigError::Parse { path, .. } => {
-      path.clone()
-    },
+  match error.origin() {
+    config::Origin::File(path) => path,
+    config::Origin::Editor => PathBuf::from(config::Origin::Editor.to_string()),
   }
 }
