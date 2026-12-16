@@ -327,7 +327,7 @@ impl NixCli {
 
   /// Builds a fixed-output derivation and reads any hash mismatch.
   ///
-  /// The build may fetch sources. It uses `store` or the user's store.
+  /// The build may fetch sources.
   ///
   /// # Errors
   ///
@@ -337,11 +337,10 @@ impl NixCli {
     &self,
     expression: &str,
     context: &Context,
-    store: Option<&Path>,
     run: &Run,
   ) -> Result<HashOutcome, EvalError> {
     let kind = self.implementation()?.kind;
-    let args = hash::arguments(kind, expression, context, store);
+    let args = hash::arguments(kind, expression, context);
     let mut invocation = self.multicall("nix-build", args, Vec::new())?;
     invocation.cwd.clone_from(&context.dir);
     let output = invocation.output(run)?;
