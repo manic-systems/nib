@@ -1,0 +1,142 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "lint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "select": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Rules, categories or `\"all\"` to enable in addition to the defaults.",
+          "default": []
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Rules, categories or `\"all\"` to disable. Takes precedence over `select`.",
+          "default": []
+        },
+        "unsafe-fixes": {
+          "type": "boolean",
+          "description": "Allow fixes that may change evaluation results.",
+          "default": false
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "description": "Globs relative to the project root, even in user configuration.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "select": {
+                "description": "Rules, categories or `\"all\"` to enable for matching files.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "ignore": {
+                "description": "Rules, categories or `\"all\"` to disable for matching files.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Per-path adjustments, applied in order after `select` and `ignore`.",
+          "default": []
+        }
+      },
+      "description": "Rule selection and fixes."
+    },
+    "format": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "nixfmt",
+                "alejandra"
+              ],
+              "description": "A formatter nib knows how to run."
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "description": "A command that reads stdin and writes the formatted source to stdout."
+            }
+          ],
+          "description": "A known formatter or an argument list. If unset, look for `nixfmt` and then `alejandra` on `PATH`."
+        }
+      },
+      "description": "The formatter for Nix files."
+    },
+    "eval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enable": {
+          "type": "boolean",
+          "description": "Enable evaluation-backed features unless `NIB_EVAL=0`. Without evaluation, builtin and global names come from static data.",
+          "default": true
+        },
+        "binary": {
+          "type": "string",
+          "description": "Path or executable name used for evaluation and builtin discovery.",
+          "default": "nix"
+        },
+        "timeout-seconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Time limit per evaluation. Defaults to 30 seconds, or 120 for heavy queries."
+        },
+        "max-memory-mb": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Memory limit per evaluation in MiB. Defaults to 2048."
+        },
+        "import-from-derivation": {
+          "type": "boolean",
+          "description": "Allow evaluation to build derivations to import their outputs.",
+          "default": false
+        },
+        "configuration": {
+          "type": "string",
+          "description": "The configuration to evaluate: a flake output, or a file or Nix expression outside a flake. Chosen automatically in flakes."
+        },
+        "pipe-operators": {
+          "type": "boolean",
+          "description": "Accept the experimental `|>` and `<|` operators. If unset, ask the binary, and accept both if the answer is inconclusive."
+        }
+      },
+      "description": "Nix evaluation."
+    }
+  },
+  "title": "nib.toml",
+  "description": "Settings from `nib.toml`.",
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
