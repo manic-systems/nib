@@ -27,6 +27,7 @@ mod inputs;
 mod registry;
 mod server;
 mod snapshot;
+mod watchers;
 mod worker;
 
 pub use builtins::{BuiltinsSource, GivenBuiltins};

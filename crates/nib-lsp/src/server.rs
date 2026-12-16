@@ -10,7 +10,7 @@ use crossbeam_channel::{Receiver, Sender};
 use gen_lsp_types::{self as lsp, Notification as _, Request as _};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use nib_analysis::{Database, PositionEncoding};
-use nib_config as config;
+use nib_config::{self as config, EditorSettings};
 use salsa::{CancellationToken, Database as _};
 
 use crate::{
@@ -23,20 +23,14 @@ use crate::{
   Snapshot,
   builtins::{Builtins, Resolved},
   config::{Broken, Configs},
-  convert::{
-    apply_changes,
-    database_path,
-    encoding_from_lsp,
-    encoding_to_lsp,
-    path_to_uri,
-    uri_to_path,
-  },
+  convert::{apply_changes, database_path, encoding_from_lsp, encoding_to_lsp, uri_to_path},
   evaluation::{self, Evaluations},
   handlers::{self, diagnostic::document_diagnostics},
   index,
   inputs::{Discovered, Inputs},
   registry::catch_cancellation,
   snapshot::Outbox,
+  watchers::{self, ConfigWatchers},
   worker::{Question, Update},
 };
 
@@ -84,7 +78,10 @@ pub fn run(connection: Connection, options: ServerOptions) -> Result<(), ServerE
     options.user_config.clone(),
     options.only.clone(),
   );
-  Server::new(connection, client, registry, configs, options).run()
+  let mut server = Server::new(connection, client, registry, configs, options);
+  // Changes after startup arrive with `workspace/didChangeConfiguration`.
+  let _ = server.apply_settings(params.initialization_options.unwrap_or_default());
+  server.run()
 }
 
 fn negotiate(capabilities: &lsp::ClientCapabilities) -> Client {
@@ -268,6 +265,7 @@ struct Server {
   clock:       Option<SystemTime>,
   /// Warnings shown already, each once.
   warned:      HashSet<String>,
+  watchers:    ConfigWatchers,
 }
 
 struct Running {
@@ -335,14 +333,18 @@ impl Server {
       evaluations: Evaluations::new(options.evaluation),
       clock: options.clock,
       warned: HashSet::new(),
+      watchers: ConfigWatchers::default(),
     }
   }
 
   fn run(mut self) -> Result<(), ServerError> {
     if self.client.watched_files {
-      self.register_watchers();
+      watchers::register_workspace(&self.outbox());
+      self.sync_config_watchers();
     }
     self.sync_jobs(true);
+    let broken = self.configs.check_workspace();
+    self.report(broken);
     self.walk();
     loop {
       let timer = self
@@ -789,6 +791,13 @@ impl Server {
     } else if method == lsp::DidChangeWatchedFilesNotification::METHOD.as_str() {
       extract::<lsp::DidChangeWatchedFilesNotification>(notification)
         .map(|params| self.watched(&params.changes))
+    } else if method == lsp::DidChangeConfigurationNotification::METHOD.as_str() {
+      extract::<lsp::DidChangeConfigurationNotification>(notification).map(|params| {
+        if self.apply_settings(params.settings) {
+          self.sync_config_watchers();
+          self.reload(false);
+        }
+      })
     } else if method == lsp::DidChangeWorkspaceFoldersNotification::METHOD.as_str() {
       extract::<lsp::DidChangeWorkspaceFoldersNotification>(notification)
         .map(|params| self.change_folders(&params.event))
@@ -936,6 +945,7 @@ impl Server {
         .filter_map(|folder| uri_to_path(&folder.uri)),
     );
     self.configs.set_folders(folders);
+    self.sync_config_watchers();
     self.reload(true);
     self.walk();
   }
@@ -1022,6 +1032,10 @@ impl Server {
     self.relint(true);
     if self.client.inlay_hint_refresh {
       self.request_client::<lsp::InlayHintRefreshRequest>(());
+    }
+    if self.documents.is_empty() {
+      let broken = self.configs.check_workspace();
+      self.report(broken);
     }
   }
 
@@ -1175,65 +1189,46 @@ impl Server {
     }
   }
 
-  /// Whether `uri` is a `nib.toml` or a user-wide configuration file.
+  /// Whether `uri` is a `nib.toml`, a user-wide configuration file or
+  /// the file named in the editor settings.
   fn is_config(&self, uri: &lsp::Uri) -> bool {
     uri_to_path(uri).is_some_and(|path| {
       path
         .file_name()
         .is_some_and(|name| name == config::FILE_NAME)
-        || self.configs.user_files().contains(&path)
+        || self.configs.outside_files().contains(&path)
     })
   }
 
-  fn register_watchers(&self) {
-    let patterns = nib_eval::fingerprint::INPUT_EXTENSIONS
-      .iter()
-      .map(|extension| format!("**/*.{extension}"))
-      .chain(
-        nib_eval::inputs::watched_files()
-          .filter(|name| !nib_eval::fingerprint::is_input(Path::new(name)))
-          .map(|name| format!("**/{name}")),
-      );
-    let mut watchers = patterns
-      .map(|pattern| {
-        lsp::FileSystemWatcher {
-          glob_pattern: lsp::GlobPattern::Pattern(pattern),
-          kind:         None,
-        }
-      })
-      .collect::<Vec<_>>();
-    // The user-wide files lie outside the workspace.
-    watchers.extend(self.configs.user_files().iter().filter_map(|file| {
-      let base = path_to_uri(file.parent()?);
-      let name = file.file_name()?.to_str()?.to_owned();
-      Some(lsp::FileSystemWatcher {
-        glob_pattern: lsp::GlobPattern::RelativePattern(lsp::RelativePattern::new(
-          base.into(),
-          name,
-        )),
-        kind:         None,
-      })
-    }));
-    let options = lsp::DidChangeWatchedFilesRegistrationOptions { watchers };
-    let Ok(options) = serde_json::to_value(options) else {
-      return;
-    };
-    self.request_client::<lsp::RegistrationRequest>(lsp::RegistrationParams {
-      registrations: vec![lsp::Registration {
-        id:               "nib-watch-config".to_owned(),
-        method:           lsp::DidChangeWatchedFilesNotification::METHOD
-          .as_str()
-          .to_owned(),
-        register_options: Some(options),
-      }],
-    });
+  /// Applies editor settings. On invalid settings, reports them and keeps
+  /// the previous ones. Returns whether the settings changed.
+  fn apply_settings(&mut self, settings: serde_json::Value) -> bool {
+    match EditorSettings::from_value(settings) {
+      Ok(Some(settings)) => self.configs.set_editor(settings),
+      Ok(None) => false,
+      Err(error) => {
+        self.notify::<lsp::ShowMessageNotification>(lsp::ShowMessageParams {
+          kind:    lsp::MessageType::Error,
+          message: format!("nib: invalid editor settings: {error}"),
+        });
+        false
+      },
+    }
+  }
+
+  fn sync_config_watchers(&mut self) {
+    if self.client.watched_files {
+      self
+        .watchers
+        .sync(self.configs.outside_files(), &self.outbox());
+    }
   }
 
   fn report(&self, broken: Option<Broken>) {
-    if let Some(Broken { path, message }) = broken {
+    if let Some(Broken { message, .. }) = broken {
       self.notify::<lsp::ShowMessageNotification>(lsp::ShowMessageParams {
         kind:    lsp::MessageType::Error,
-        message: format!("nib: {}: {message}. Using defaults", path.display()),
+        message: format!("nib: {message}. Using defaults"),
       });
     }
   }
