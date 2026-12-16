@@ -9,7 +9,8 @@ use std::{
 use crossbeam_channel::{Receiver, Sender};
 use gen_lsp_types::{self as lsp, Notification as _, Request as _};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
-use nib_analysis::{Database, PositionEncoding, config};
+use nib_analysis::{Database, PositionEncoding};
+use nib_config as config;
 use salsa::{CancellationToken, Database as _};
 
 use crate::{

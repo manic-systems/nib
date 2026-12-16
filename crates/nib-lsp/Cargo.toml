@@ -15,6 +15,7 @@ fst.workspace               = true
 gen-lsp-types.workspace     = true
 lsp-server.workspace        = true
 nib-analysis.workspace      = true
+nib-config.workspace        = true
 nib-eval.workspace          = true
 nib-lint.workspace          = true
 percent-encoding.workspace  = true

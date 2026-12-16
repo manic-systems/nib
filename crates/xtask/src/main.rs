@@ -140,7 +140,7 @@ fn main() -> Result {
 }
 
 fn pinned_release() -> Option<PathBuf> {
-  let section = nib_analysis::config::EvalSection {
+  let section = nib_config::EvalSection {
     enable: false,
     ..Default::default()
   };

@@ -56,7 +56,7 @@ pub struct ServerOptions {
   /// Defaults to the system clock.
   pub clock:       Option<std::time::SystemTime>,
   /// User configuration files in increasing precedence, below `nib.toml`.
-  /// Defaults to none. [`run_stdio`] uses [`nib_analysis::config::user_files`].
+  /// Defaults to none. [`run_stdio`] uses [`nib_config::user_files`].
   pub user_config: Vec<std::path::PathBuf>,
 }
 
@@ -75,7 +75,7 @@ pub struct ServerOptions {
 pub fn run_stdio() -> Result<(), ServerError> {
   let (connection, io_threads) = Connection::stdio();
   let options = ServerOptions {
-    user_config: nib_analysis::config::user_files(),
+    user_config: nib_config::user_files(),
     ..ServerOptions::default()
   };
   let result = run(connection, options);

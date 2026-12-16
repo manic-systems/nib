@@ -8,7 +8,7 @@ use std::{
 };
 
 use crossbeam_channel::Sender;
-use nib_analysis::config::EvalSection;
+use nib_config::EvalSection;
 use nib_eval::{Discovery, InputSource, NixUse, Reason};
 
 use crate::{

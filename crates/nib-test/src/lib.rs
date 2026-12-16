@@ -33,13 +33,8 @@ use std::{
   sync::Arc,
 };
 
-use nib_analysis::{
-  Database,
-  LineIndex,
-  SourceFile,
-  config::{self, Config},
-  types::Evaluation,
-};
+use nib_analysis::{Database, LineIndex, SourceFile, types::Evaluation};
+use nib_config::{self as config, Config};
 use nib_eval::error_chain;
 use nib_lint::{
   Category,

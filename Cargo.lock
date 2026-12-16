@@ -416,6 +416,7 @@ dependencies = [
  "gen-lsp-types",
  "misstep",
  "nib-analysis",
+ "nib-config",
  "nib-eval",
  "nib-lint",
  "nib-lsp",
@@ -430,7 +431,6 @@ name = "nib-analysis"
 version = "0.1.0"
 dependencies = [
  "data-encoding",
- "flub",
  "hallmark",
  "ignore",
  "nixon",
@@ -438,6 +438,14 @@ dependencies = [
  "self_cell",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "nib-config"
+version = "0.1.0"
+dependencies = [
+ "flub",
+ "serde",
  "toml",
 ]
 
@@ -450,6 +458,7 @@ dependencies = [
  "hmac-sha256",
  "jiff",
  "nib-analysis",
+ "nib-config",
  "nib-test",
  "rmp-serde",
  "serde",
@@ -465,6 +474,7 @@ dependencies = [
  "flub",
  "globset",
  "nib-analysis",
+ "nib-config",
  "salsa",
  "serde",
  "serde_json",
@@ -483,6 +493,7 @@ dependencies = [
  "gen-lsp-types",
  "lsp-server",
  "nib-analysis",
+ "nib-config",
  "nib-eval",
  "nib-lint",
  "percent-encoding",
@@ -499,6 +510,7 @@ dependencies = [
  "gen-lsp-types",
  "lsp-server",
  "nib-analysis",
+ "nib-config",
  "nib-eval",
  "nib-lint",
  "nib-lsp",
@@ -516,6 +528,7 @@ version = "0.1.0"
 dependencies = [
  "fst",
  "nib-analysis",
+ "nib-config",
  "nib-eval",
  "nib-lint",
  "nib-test",

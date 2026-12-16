@@ -30,12 +30,8 @@ use std::{
 
 use gen_lsp_types as lsp;
 use lsp_server::ResponseError;
-use nib_analysis::{
-  LineIndex,
-  config::{self, Config, FormatCommand},
-  nixon::TextSize,
-  resolve::normalise,
-};
+use nib_analysis::{LineIndex, nixon::TextSize, resolve::normalise};
+use nib_config::{self as config, Config, FormatCommand};
 use nib_eval::{Discovery, InputSource, LookupEntry, NixUse, TackPins};
 use nib_lsp::{
   BuiltinsSource,

@@ -220,7 +220,7 @@ pub(crate) struct Snapshot {
   pub indexed:          bool,
   /// Package names from checkout directories, shared until the next walk.
   pub by_name:          Arc<crate::handlers::completion::ByName>,
-  pub eval:             Arc<nib_analysis::config::EvalSection>,
+  pub eval:             Arc<nib_config::EvalSection>,
   /// Request start time, fixed in tests.
   pub now:              std::time::SystemTime,
   pub outbox:           Outbox,

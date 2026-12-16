@@ -4,7 +4,7 @@ use std::{
   sync::Arc,
 };
 
-use nib_analysis::config::{self, Config, EvalSection, FormatSection, HintsSection};
+use nib_config::{self as config, Config, EvalSection, FormatSection, HintsSection};
 use nib_lint::LintConfig;
 
 #[derive(Clone, Debug, Default)]

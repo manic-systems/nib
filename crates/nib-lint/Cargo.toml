@@ -12,6 +12,7 @@ publish                = false
 flub.workspace             = true
 globset.workspace          = true
 nib-analysis.workspace     = true
+nib-config.workspace       = true
 salsa.workspace            = true
 serde.workspace            = true
 serde_json.workspace       = true

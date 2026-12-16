@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
-use nib_analysis::config::EvalSection;
+use nib_config::EvalSection;
 use nib_eval::{Origin, Resolution};
 
 use crate::{
