@@ -10,7 +10,7 @@ use crossbeam_channel::{Receiver, Sender};
 use gen_lsp_types::{self as lsp, Notification as _, Request as _};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use nib_analysis::{Database, PositionEncoding};
-use nib_config as config;
+use nib_config::{self as config, EditorSettings};
 use salsa::{CancellationToken, Database as _};
 
 use crate::{
@@ -42,6 +42,8 @@ use crate::{
 
 /// After this deadline, dispatch even if the index is incomplete.
 const INDEX_WAIT: Duration = Duration::from_secs(30);
+/// Registration id of the workspace file watchers.
+const WORKSPACE_WATCH_ID: &str = "nib-watch-workspace";
 
 fn affects_inputs(path: &Path) -> bool {
   path
@@ -84,7 +86,10 @@ pub fn run(connection: Connection, options: ServerOptions) -> Result<(), ServerE
     options.user_config.clone(),
     options.only.clone(),
   );
-  Server::new(connection, client, registry, configs, options).run()
+  let mut server = Server::new(connection, client, registry, configs, options);
+  // Changes after startup arrive with `workspace/didChangeConfiguration`.
+  let _ = server.apply_settings(params.initialization_options.unwrap_or_default());
+  server.run()
 }
 
 fn negotiate(capabilities: &lsp::ClientCapabilities) -> Client {
@@ -240,34 +245,38 @@ enum Flow {
 }
 
 struct Server {
-  connection:  Connection,
-  client:      Client,
-  registry:    Registry,
-  db:          Database,
-  documents:   Arc<HashMap<lsp::Uri, Document>>,
-  configs:     Configs,
-  revision:    u64,
-  pending:     HashMap<RequestId, Running>,
+  connection:       Connection,
+  client:           Client,
+  registry:         Registry,
+  db:               Database,
+  documents:        Arc<HashMap<lsp::Uri, Document>>,
+  configs:          Configs,
+  revision:         u64,
+  pending:          HashMap<RequestId, Running>,
   /// Commands started from user prompts use their request ID as a progress
   /// token and have no client waiting for a reply.
-  started:     HashMap<RequestId, Running>,
+  started:          HashMap<RequestId, Running>,
   /// The number of the last command in `started`.
-  runs:        u64,
+  runs:             u64,
   /// Questions asked, by request id, with the commands their answers run.
-  questions:   HashMap<RequestId, Vec<lsp::Command>>,
+  questions:        HashMap<RequestId, Vec<lsp::Command>>,
   /// Requests waiting for the workspace index, in arrival order.
-  deferred:    Vec<Deferred>,
-  sender:      Sender<Event>,
-  receiver:    Receiver<Event>,
-  shutdown:    bool,
-  outgoing:    Arc<AtomicI32>,
-  builtins:    Builtins,
-  inputs:      Inputs,
-  index:       IndexState,
-  evaluations: Evaluations,
-  clock:       Option<SystemTime>,
+  deferred:         Vec<Deferred>,
+  sender:           Sender<Event>,
+  receiver:         Receiver<Event>,
+  shutdown:         bool,
+  outgoing:         Arc<AtomicI32>,
+  builtins:         Builtins,
+  inputs:           Inputs,
+  index:            IndexState,
+  evaluations:      Evaluations,
+  clock:            Option<SystemTime>,
   /// Warnings shown already, each once.
-  warned:      HashSet<String>,
+  warned:           HashSet<String>,
+  /// Registration id of the outside configuration file watchers, if active.
+  config_watch_id:  Option<String>,
+  /// Monotonic counter for outside configuration watcher registration ids.
+  watch_generation: u64,
 }
 
 struct Running {
@@ -335,14 +344,19 @@ impl Server {
       evaluations: Evaluations::new(options.evaluation),
       clock: options.clock,
       warned: HashSet::new(),
+      config_watch_id: None,
+      watch_generation: 0,
     }
   }
 
   fn run(mut self) -> Result<(), ServerError> {
     if self.client.watched_files {
-      self.register_watchers();
+      self.register_workspace_watchers();
+      self.refresh_config_watchers();
     }
     self.sync_jobs(true);
+    let broken = self.configs.check_workspace();
+    self.report(broken);
     self.walk();
     loop {
       let timer = self
@@ -789,6 +803,15 @@ impl Server {
     } else if method == lsp::DidChangeWatchedFilesNotification::METHOD.as_str() {
       extract::<lsp::DidChangeWatchedFilesNotification>(notification)
         .map(|params| self.watched(&params.changes))
+    } else if method == lsp::DidChangeConfigurationNotification::METHOD.as_str() {
+      extract::<lsp::DidChangeConfigurationNotification>(notification).map(|params| {
+        if let Some(watchers_changed) = self.apply_settings(params.settings) {
+          if watchers_changed {
+            self.refresh_config_watchers();
+          }
+          self.reload(false);
+        }
+      })
     } else if method == lsp::DidChangeWorkspaceFoldersNotification::METHOD.as_str() {
       extract::<lsp::DidChangeWorkspaceFoldersNotification>(notification)
         .map(|params| self.change_folders(&params.event))
@@ -935,7 +958,9 @@ impl Server {
         .iter()
         .filter_map(|folder| uri_to_path(&folder.uri)),
     );
-    self.configs.set_folders(folders);
+    if self.configs.set_folders(folders) {
+      self.refresh_config_watchers();
+    }
     self.reload(true);
     self.walk();
   }
@@ -1019,6 +1044,10 @@ impl Server {
     self.configs.reload();
     self.sync_jobs(rediscover);
     self.relint(true);
+    if self.documents.is_empty() {
+      let broken = self.configs.check_workspace();
+      self.report(broken);
+    }
   }
 
   /// Computes and publishes the diagnostics of `uri`'s current revision on
@@ -1168,17 +1197,34 @@ impl Server {
     }
   }
 
-  /// Whether `uri` is a `nib.toml` or a user-wide configuration file.
+  /// Whether `uri` is a `nib.toml`, a user-wide configuration file or
+  /// the file named in the editor settings.
   fn is_config(&self, uri: &lsp::Uri) -> bool {
     uri_to_path(uri).is_some_and(|path| {
       path
         .file_name()
         .is_some_and(|name| name == config::FILE_NAME)
-        || self.configs.user_files().contains(&path)
+        || self.configs.outside_files().contains(&path)
     })
   }
 
-  fn register_watchers(&self) {
+  /// Applies editor settings. On invalid settings, reports them and keeps
+  /// the previous ones. Returns `Some(watchers_changed)` when applied.
+  fn apply_settings(&mut self, settings: serde_json::Value) -> Option<bool> {
+    let settings = match EditorSettings::from_value(settings) {
+      Ok(settings) => settings,
+      Err(error) => {
+        self.notify::<lsp::ShowMessageNotification>(lsp::ShowMessageParams {
+          kind:    lsp::MessageType::Error,
+          message: format!("nib: invalid editor settings: {error}"),
+        });
+        return None;
+      },
+    };
+    Some(self.configs.set_editor(settings))
+  }
+
+  fn register_workspace_watchers(&self) {
     let patterns = nib_eval::fingerprint::INPUT_EXTENSIONS
       .iter()
       .map(|extension| format!("**/*.{extension}"))
@@ -1187,7 +1233,7 @@ impl Server {
           .filter(|name| !nib_eval::fingerprint::is_input(Path::new(name)))
           .map(|name| format!("**/{name}")),
       );
-    let mut watchers = patterns
+    let watchers = patterns
       .map(|pattern| {
         lsp::FileSystemWatcher {
           glob_pattern: lsp::GlobPattern::Pattern(pattern),
@@ -1195,26 +1241,58 @@ impl Server {
         }
       })
       .collect::<Vec<_>>();
-    // The user-wide files lie outside the workspace.
-    watchers.extend(self.configs.user_files().iter().filter_map(|file| {
-      let base = path_to_uri(file.parent()?);
-      let name = file.file_name()?.to_str()?.to_owned();
-      Some(lsp::FileSystemWatcher {
-        glob_pattern: lsp::GlobPattern::RelativePattern(lsp::RelativePattern::new(
-          base.into(),
-          name,
-        )),
-        kind:         None,
+    self.register_watcher_set(WORKSPACE_WATCH_ID.to_owned(), watchers);
+  }
+
+  fn refresh_config_watchers(&mut self) {
+    if !self.client.watched_files {
+      return;
+    }
+    if let Some(id) = self.config_watch_id.take() {
+      self.request_client::<lsp::UnregistrationRequest>(lsp::UnregistrationParams {
+        unregisterations: vec![lsp::Unregistration {
+          id,
+          method: lsp::DidChangeWatchedFilesNotification::METHOD
+            .as_str()
+            .to_owned(),
+        }],
+      });
+    }
+    let watchers = self
+      .configs
+      .outside_files()
+      .iter()
+      .filter(|file| file.is_absolute())
+      .filter_map(|file| {
+        let base = path_to_uri(file.parent()?);
+        let name = file.file_name()?.to_str()?.to_owned();
+        Some(lsp::FileSystemWatcher {
+          glob_pattern: lsp::GlobPattern::RelativePattern(lsp::RelativePattern::new(
+            base.into(),
+            name,
+          )),
+          kind:         None,
+        })
       })
-    }));
+      .collect::<Vec<_>>();
+    if watchers.is_empty() {
+      return;
+    }
+    self.watch_generation += 1;
+    let id = format!("nib-watch-config-{}", self.watch_generation);
+    self.register_watcher_set(id.clone(), watchers);
+    self.config_watch_id = Some(id);
+  }
+
+  fn register_watcher_set(&self, id: String, watchers: Vec<lsp::FileSystemWatcher>) {
     let options = lsp::DidChangeWatchedFilesRegistrationOptions { watchers };
     let Ok(options) = serde_json::to_value(options) else {
       return;
     };
     self.request_client::<lsp::RegistrationRequest>(lsp::RegistrationParams {
       registrations: vec![lsp::Registration {
-        id:               "nib-watch-config".to_owned(),
-        method:           lsp::DidChangeWatchedFilesNotification::METHOD
+        id,
+        method: lsp::DidChangeWatchedFilesNotification::METHOD
           .as_str()
           .to_owned(),
         register_options: Some(options),
@@ -1223,10 +1301,10 @@ impl Server {
   }
 
   fn report(&self, broken: Option<Broken>) {
-    if let Some(Broken { path, message }) = broken {
+    if let Some(Broken { message, .. }) = broken {
       self.notify::<lsp::ShowMessageNotification>(lsp::ShowMessageParams {
         kind:    lsp::MessageType::Error,
-        message: format!("nib: {}: {message}. Using defaults", path.display()),
+        message: format!("nib: {message}. Using defaults"),
       });
     }
   }
