@@ -3,7 +3,7 @@ name                   = "nib-config"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
-description            = "Layered nib.toml configuration"
+description            = "Layered nib.toml and editor configuration"
 repository.workspace   = true
 license.workspace      = true
 publish                = false
@@ -12,10 +12,11 @@ publish                = false
 schemars = [ "dep:schemars" ]
 
 [dependencies]
-flub.workspace  = true
-schemars        = { workspace = true, optional = true }
-serde.workspace = true
-toml.workspace  = true
+flub.workspace       = true
+schemars             = { workspace = true, optional = true }
+serde.workspace      = true
+serde_json.workspace = true
+toml.workspace       = true
 
 [lints]
 workspace = true

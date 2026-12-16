@@ -153,18 +153,12 @@ fn lint_config(
   let user = config::user_files();
   let (root, mut config) = if let Some(path) = &args.config {
     // `--config` replaces only the project layer.
-    let text = fs::read_to_string(path).map_err(|cause| {
-      config::ConfigError::Read {
-        path: path.clone(),
-        cause,
-      }
-    })?;
     let root = cwd
       .join(path)
       .parent()
       .map_or_else(|| cwd.to_owned(), Path::to_owned);
     let mut layers = config::Layers::user(&user)?;
-    layers.add(&text, path)?;
+    layers.add_required_file(path)?;
     (root, layers.finish()?)
   } else {
     let (root, config) = Config::discover(cwd, &user)?;
