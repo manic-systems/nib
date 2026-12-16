@@ -3,13 +3,15 @@
 //! Project settings override user settings. Tables merge by key, while
 //! arrays and scalar values replace earlier values. Serde rejects unknown
 //! keys and `nib-lint` validates rule selectors.
+//!
+//! The `schemars` feature derives the JSON schema of `nib.toml`.
 
 use std::{
   ffi::OsString,
   path::{Path, PathBuf},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub const FILE_NAME: &str = "nib.toml";
 
@@ -55,74 +57,107 @@ fn user_files_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
 
 /// Settings read from `nib.toml`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+#[cfg_attr(
+  feature = "schemars",
+  schemars(
+    title = "nib.toml",
+    extend("$id" = "https://raw.githubusercontent.com/manic-systems/nib/main/nib.schema.json")
+  )
+)]
 pub struct Config {
+  /// Rule selection and fixes.
   pub lint:   LintSection,
+  /// The formatter for Nix files.
   pub format: FormatSection,
+  /// Nix evaluation.
   pub eval:   EvalSection,
   /// Inlay hints in the editor.
   pub hints:  HintsSection,
 }
 
+/// Rule selection for `nib check` and the editor.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct LintSection {
-  /// Adds rules, categories or `"all"` to the defaults.
+  /// Rules, categories or `"all"` to enable in addition to the defaults.
   pub select:       Vec<String>,
-  /// Takes precedence over `select`.
+  /// Rules, categories or `"all"` to disable. Takes precedence over
+  /// `select`.
   pub ignore:       Vec<String>,
+  /// Allow fixes that may change evaluation results.
   pub unsafe_fixes: bool,
-  /// Per-path adjustments, applied in order after the top-level lists.
+  /// Per-path adjustments, applied in order after `select` and `ignore`.
   pub overrides:    Vec<LintOverride>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+/// Rule selection for files matching `paths`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct LintOverride {
   /// Globs relative to the project root, even in user configuration.
   pub paths:  Vec<String>,
+  /// Rules, categories or `"all"` to enable for matching files.
   pub select: Vec<String>,
+  /// Rules, categories or `"all"` to disable for matching files.
   pub ignore: Vec<String>,
 }
 
+/// The formatter used by the editor.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct FormatSection {
-  /// If unset, look for `nixfmt` and then `alejandra` on `PATH`.
+  /// A known formatter or an argument list. If unset, look for `nixfmt`
+  /// and then `alejandra` on `PATH`.
   pub command: Option<FormatCommand>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+/// A known formatter's name, or a command as an argument list.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum FormatCommand {
   Known(KnownFormatter),
-  /// The command must read stdin and write the formatted source to stdout.
-  Argv(Vec<String>),
+  /// A command that reads stdin and writes the formatted source to stdout.
+  Argv(#[cfg_attr(feature = "schemars", schemars(length(min = 1)))] Vec<String>),
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+/// A formatter nib knows how to run.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum KnownFormatter {
   Nixfmt,
   Alejandra,
 }
 
+/// Nix evaluation for completion, hover and diagnostics.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct EvalSection {
-  /// Enables evaluation-backed features unless `NIB_EVAL=0`.
-  /// With evaluation disabled, builtin and global names come from static data.
+  /// Enable evaluation-backed features unless `NIB_EVAL=0`. Without
+  /// evaluation, builtin and global names come from static data.
   pub enable:                 bool,
   /// Path or executable name used for evaluation and builtin discovery.
   pub binary:                 String,
+  /// Time limit per evaluation. Defaults to 30 seconds, or 120 for heavy
+  /// queries.
   pub timeout_seconds:        Option<u64>,
+  /// Memory limit per evaluation in MiB. Defaults to 2048.
+  #[cfg_attr(feature = "schemars", schemars(extend("default" = 2048)))]
   pub max_memory_mb:          Option<u64>,
-  /// Whether evaluation may build derivations to import their outputs.
+  /// Allow evaluation to build derivations to import their outputs.
   pub import_from_derivation: bool,
-  /// The configuration to evaluate, such as a flake output attribute.
+  /// The configuration to evaluate: a flake output, or a file or Nix
+  /// expression outside a flake. Chosen automatically in flakes.
   pub configuration:          Option<String>,
-  /// By default, probe Nix for `|>` and `<|` support and accept both if
-  /// the probe is inconclusive.
+  /// Accept the experimental `|>` and `<|` operators. If unset, ask the
+  /// binary, and accept both if the answer is inconclusive.
   pub pipe_operators:         Option<bool>,
 }
 
@@ -142,6 +177,7 @@ impl Default for EvalSection {
 
 /// Inlay hints shown in the editor.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct HintsSection {
   /// Show each package's evaluated version after its name.

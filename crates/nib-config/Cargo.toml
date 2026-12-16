@@ -8,8 +8,12 @@ repository.workspace   = true
 license.workspace      = true
 publish                = false
 
+[features]
+schemars = [ "dep:schemars" ]
+
 [dependencies]
 flub.workspace  = true
+schemars        = { workspace = true, optional = true }
 serde.workspace = true
 toml.workspace  = true
 
