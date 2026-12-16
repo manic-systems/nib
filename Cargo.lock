@@ -540,6 +540,7 @@ dependencies = [
  "nib-lint",
  "nib-test",
  "pound",
+ "schemars",
  "serde_json",
  "walkdir 3.1.1",
 ]

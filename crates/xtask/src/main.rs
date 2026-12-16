@@ -4,6 +4,7 @@ mod functions;
 mod metadata;
 mod programs;
 mod record;
+mod schema;
 
 use std::{
   fs,
@@ -45,6 +46,16 @@ enum Task {
     /// Override the unpacked NixOS release containing programs.sqlite.
     #[pound(long)]
     release:     Option<PathBuf>,
+  },
+
+  /// Regenerate nib.schema.json from the configuration types.
+  Schema {
+    /// Fail if a generated file is out of date instead of writing it.
+    #[pound(long)]
+    check: bool,
+    /// Repository root holding the generated files.
+    #[pound(long)]
+    root:  Option<PathBuf>,
   },
 
   /// Record a Nix or Lix binary's responses in the named fixture set.
@@ -126,6 +137,14 @@ fn main() -> Result {
       nib_test::copy_tree(&analysis, &output("nib-analysis/src/data")?)?;
       nib_test::copy_tree(&shell, &output("nib-lsp/src/data")?)?;
       Ok(())
+    },
+
+    Task::Schema { check, root } => {
+      let root = match root {
+        Some(root) => root,
+        None => crates().parent().ok_or("no repository root")?.to_owned(),
+      };
+      schema::run(&root, check)
     },
 
     Task::Record { bin, case } => record::run(&bin, &case, &output("nib-eval/tests/fixtures")?),
