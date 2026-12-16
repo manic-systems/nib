@@ -266,3 +266,49 @@ pub fn parse_globals_probe(text: &str) -> Result<Vec<String>, serde_json::Error>
   bound.dedup();
   Ok(bound)
 }
+
+#[cfg(test)]
+mod tests {
+  use std::time::Duration;
+
+  use super::*;
+  use crate::process::error_message;
+
+  #[test]
+  fn pipe_probe_outcomes() {
+    let failed = |stderr: &str| {
+      Err(EvalError::Failed {
+        command: "nix-instantiate".to_owned(),
+        status:  "exit status: 1".to_owned(),
+        stderr:  error_message(stderr),
+      })
+    };
+    assert_eq!(parse_pipe_probe(&Ok("1\n".to_owned())), Some(true));
+    assert_eq!(
+      parse_pipe_probe(&failed(
+        "error: experimental Nix feature 'pipe-operators' is disabled\n"
+      )),
+      Some(false)
+    );
+    assert_eq!(
+      parse_pipe_probe(&failed(
+        r"warning: unknown experimental feature 'pipe-operators'
+error: Pipe operator is disabled
+"
+      )),
+      Some(false)
+    );
+    assert_eq!(
+      parse_pipe_probe(&failed("error: syntax error, unexpected end of file\n")),
+      None
+    );
+    assert_eq!(
+      parse_pipe_probe(&Err(EvalError::Timeout {
+        command: "nix-instantiate".to_owned(),
+        limit:   Duration::from_secs(1),
+      })),
+      None
+    );
+    assert_eq!(parse_pipe_probe(&Ok("2\n".to_owned())), None);
+  }
+}
