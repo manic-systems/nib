@@ -1,9 +1,0 @@
-warning: unknown experimental feature 'ca-derivations'
-warning: unknown experimental feature 'dynamic-derivations'
-warning: unknown experimental feature 'pipe-operators'
-error: syntax error, expecting expression
-       at /fixture/syntax.nix:2:7:
-            1| {
-            2|   a = ;
-             |       ^
-            3| }

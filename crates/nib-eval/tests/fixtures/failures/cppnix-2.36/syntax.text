@@ -1,6 +1,0 @@
-error: syntax error, unexpected ';'
-       at /fixture/syntax.nix:2:7:
-            1| {
-            2|   a = ;
-             |       ^
-            3| }

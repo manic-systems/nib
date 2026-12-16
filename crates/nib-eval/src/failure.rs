@@ -277,4 +277,112 @@ mod tests {
       })
     );
   }
+
+  #[test]
+  fn parses_json_records() {
+    let warning = serde_json::json!({
+      "action": "msg",
+      "level": 1,
+      "msg": "warning: ignore me",
+    });
+    let error = serde_json::json!({
+      "action": "msg",
+      "level": 0,
+      "file": null,
+      "line": null,
+      "column": null,
+      "raw_msg": "attribute '\u{1b}[35;1mmissing\u{1b}[0m' missing",
+      "trace": [
+        { "file": "«string»", "line": 1, "column": 1, "raw_msg": "in query" },
+        { "file": "/a.nix:2:10", "line": 2, "column": 10, "raw_msg": "while calling 'f'" },
+        { "file": null, "line": null, "column": null, "raw_msg": "while doing the thing" },
+        { "file": "/a.nix:6:3", "line": 6, "column": 3, "raw_msg": "while evaluating 'x'" },
+      ],
+    });
+    let stderr = format!("@nix {warning}\n@nix {error}\n");
+    let parsed = parse_records(&stderr);
+    assert_eq!(
+      parsed,
+      Some(EvalFailure {
+        message:  "attribute 'missing' missing".to_owned(),
+        position: Some(Position {
+          file:   PathBuf::from("/a.nix"),
+          line:   2,
+          column: 10,
+        }),
+        trace:    vec![
+          Frame {
+            message:  "while calling 'f'".to_owned(),
+            position: Some(Position {
+              file:   PathBuf::from("/a.nix"),
+              line:   2,
+              column: 10,
+            }),
+          },
+          Frame {
+            message:  "while doing the thing".to_owned(),
+            position: None,
+          },
+          Frame {
+            message:  "while evaluating 'x'".to_owned(),
+            position: Some(Position {
+              file:   PathBuf::from("/a.nix"),
+              line:   6,
+              column: 3,
+            }),
+          },
+        ],
+      })
+    );
+  }
+
+  #[test]
+  fn parses_plain_text_traces_and_multiline_messages() {
+    let stderr = "\
+warning: something
+error:
+       … while evaluating attribute 'value'
+         at /a.nix:2:3:
+            1| {
+            2|   value = throw ''
+             |   ^
+
+       … while calling the 'throw' builtin
+         at /a.nix:2:11:
+            2|   value = throw ''
+             |           ^
+
+       error: first line
+       second line
+";
+    assert_eq!(
+      parse_text(stderr),
+      Some(EvalFailure {
+        message:  "first line\nsecond line".to_owned(),
+        position: Some(Position {
+          file:   PathBuf::from("/a.nix"),
+          line:   2,
+          column: 11,
+        }),
+        trace:    vec![
+          Frame {
+            message:  "while calling the 'throw' builtin".to_owned(),
+            position: Some(Position {
+              file:   PathBuf::from("/a.nix"),
+              line:   2,
+              column: 11,
+            }),
+          },
+          Frame {
+            message:  "while evaluating attribute 'value'".to_owned(),
+            position: Some(Position {
+              file:   PathBuf::from("/a.nix"),
+              line:   2,
+              column: 3,
+            }),
+          },
+        ],
+      })
+    );
+  }
 }

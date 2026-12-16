@@ -1,4 +1,0 @@
-warning: unknown experimental feature 'ca-derivations'
-warning: unknown experimental feature 'dynamic-derivations'
-warning: unknown experimental feature 'pipe-operators'
-@nix {"action":"msg","column":7,"file":"/fixture/syntax.nix:2:7","level":0,"line":2,"msg":"\u001b[31;1merror:\u001b[0m syntax error, \u001b[35;1mexpecting expression\u001b[0m\n       \u001b[34;1mat \u001b[35;1m/fixture/syntax.nix:2:7\u001b[0m:\n            1| {\n            2|   a = ;\n             |       \u001b[31;1m^\u001b[0m\n            3| }","raw_msg":"syntax error, \u001b[35;1mexpecting expression\u001b[0m"}
