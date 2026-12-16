@@ -42,7 +42,32 @@
         }
       );
 
-      checks = self.packages;
+      checks = forEachSystem (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          evalCheck =
+            nixPkg:
+            self.packages.${system}.default.overrideAttrs (prev: {
+              pname = "nib-eval-check-${nixPkg.pname}";
+              nativeCheckInputs = (prev.nativeCheckInputs or [ ]) ++ [ nixPkg ];
+              dontBuild = true;
+              cargoTestFlags = [
+                "-p"
+                "nib-eval"
+                "--test"
+                "nix"
+              ];
+              checkFlags = [ "--include-ignored" ];
+              installPhase = "touch $out";
+            });
+        in
+        self.packages.${system}
+        // {
+          eval-nix = evalCheck pkgs.nixVersions.latest;
+          eval-lix = evalCheck pkgs.lix;
+        }
+      );
 
       devShells = forEachSystem (system: {
         default = nixpkgs.legacyPackages.${system}.callPackage ./nix/shell.nix { };
