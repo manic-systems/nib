@@ -79,7 +79,10 @@
           };
           schemaSrc = nixpkgs.lib.fileset.toSource {
             root = ./.;
-            fileset = ./nib.schema.json;
+            fileset = nixpkgs.lib.fileset.unions [
+              ./nib.schema.json
+              ./editors/vscode/package.json
+            ];
           };
         in
         self.packages.${system}

@@ -48,7 +48,8 @@ enum Task {
     release:     Option<PathBuf>,
   },
 
-  /// Regenerate nib.schema.json from the configuration types.
+  /// Regenerate nib.schema.json and the VS Code settings from the
+  /// configuration types.
   Schema {
     /// Fail if a generated file is out of date instead of writing it.
     #[pound(long)]
