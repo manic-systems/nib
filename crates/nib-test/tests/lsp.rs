@@ -964,8 +964,7 @@ fn evaluation_reaches_the_editor() {
     return;
   }
   let scratch = Scratch::new();
-  let fixture =
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../nib-eval/tests/fixtures/eval/standalone");
+  let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../nib-eval/tests/fixtures/eval");
   assert!(scratch.copy_from(&fixture).is_ok());
   let mut client = TestClient::start(&ClientOptions {
     folders: vec![scratch.path().to_owned()],

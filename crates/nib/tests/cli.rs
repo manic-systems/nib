@@ -256,8 +256,7 @@ fn eval_checks_names() {
     return;
   }
   let scratch = Scratch::new();
-  let fixture =
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../nib-eval/tests/fixtures/eval/standalone");
+  let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../nib-eval/tests/fixtures/eval");
   assert!(scratch.copy_from(&fixture).is_ok());
   let run = |eval: bool| {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nib"));
