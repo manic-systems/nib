@@ -1,0 +1,277 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "lint": {
+      "$ref": "#/$defs/LintSection",
+      "description": "Rule selection and fixes."
+    },
+    "format": {
+      "$ref": "#/$defs/FormatSection",
+      "description": "The formatter for Nix files."
+    },
+    "eval": {
+      "$ref": "#/$defs/EvalSection",
+      "description": "Nix evaluation."
+    },
+    "hints": {
+      "$ref": "#/$defs/HintsSection",
+      "description": "Inlay hints in the editor."
+    }
+  },
+  "title": "nib.toml",
+  "description": "Settings read from `nib.toml`.",
+  "$id": "https://raw.githubusercontent.com/manic-systems/nib/main/nib.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "LintSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "select": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintSelector"
+          },
+          "description": "Rules, categories or `\"all\"` to enable in addition to the defaults.",
+          "default": []
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintSelector"
+          },
+          "description": "Rules, categories or `\"all\"` to disable. Takes precedence over `select`.",
+          "default": []
+        },
+        "unsafe-fixes": {
+          "type": "boolean",
+          "description": "Allow fixes that may change evaluation results.",
+          "default": false
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintOverride"
+          },
+          "description": "Per-path adjustments, applied in order after `select` and `ignore`.",
+          "default": []
+        }
+      },
+      "description": "Rule selection for `nib check` and the editor."
+    },
+    "LintOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Globs relative to the project root, even in user configuration.",
+          "default": []
+        },
+        "select": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintSelector"
+          },
+          "description": "Rules, categories or `\"all\"` to enable for matching files.",
+          "default": []
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintSelector"
+          },
+          "description": "Rules, categories or `\"all\"` to disable for matching files.",
+          "default": []
+        }
+      },
+      "description": "Rule selection for files matching `paths`."
+    },
+    "FormatSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "A known formatter or an argument list. If unset, look for `nixfmt` and then `alejandra` on `PATH`.",
+          "$ref": "#/$defs/FormatCommand"
+        }
+      },
+      "description": "The formatter used by the editor."
+    },
+    "FormatCommand": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KnownFormatter"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "A command that reads stdin and writes the formatted source to stdout."
+        }
+      ],
+      "description": "A known formatter's name, or a command as an argument list."
+    },
+    "KnownFormatter": {
+      "type": "string",
+      "enum": [
+        "nixfmt",
+        "alejandra"
+      ],
+      "description": "A formatter nib knows how to run."
+    },
+    "EvalSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enable": {
+          "type": "boolean",
+          "description": "Enable evaluation-backed features unless `NIB_EVAL=0`. Without evaluation, builtin and global names come from static data.",
+          "default": true
+        },
+        "binary": {
+          "type": "string",
+          "description": "Path or executable name used for evaluation and builtin discovery.",
+          "default": "nix"
+        },
+        "timeout-seconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Time limit per evaluation. Defaults to 30 seconds, or 120 for heavy queries."
+        },
+        "max-memory-mb": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Memory limit per evaluation in MiB. Defaults to 2048.",
+          "default": 2048
+        },
+        "import-from-derivation": {
+          "type": "boolean",
+          "description": "Allow evaluation to build derivations to import their outputs.",
+          "default": false
+        },
+        "configuration": {
+          "type": "string",
+          "description": "The configuration to evaluate: a flake output, or a file or Nix expression outside a flake. Chosen automatically in flakes."
+        },
+        "pipe-operators": {
+          "type": "boolean",
+          "description": "Accept the experimental `|>` and `<|` operators. If unset, ask the binary, and accept both if the answer is inconclusive."
+        }
+      },
+      "description": "Nix evaluation for completion, hover and diagnostics."
+    },
+    "HintsSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "package-versions": {
+          "type": "boolean",
+          "description": "Show each package's evaluated version after its name.",
+          "default": true
+        }
+      },
+      "description": "Inlay hints shown in the editor."
+    },
+    "LintSelector": {
+      "description": "A rule name, category or `\"all\"`.",
+      "type": "string",
+      "enum": [
+        "all",
+        "syntax",
+        "correctness",
+        "dead-code",
+        "style",
+        "deprecated",
+        "syntax-error",
+        "duplicate-attribute",
+        "conflicting-attribute",
+        "duplicate-parameter",
+        "dynamic-attribute-in-let",
+        "dynamic-attribute-in-inherit",
+        "number-out-of-range",
+        "path-trailing-slash",
+        "pipe-operator-disabled",
+        "call-arguments",
+        "unreachable-setup-hook",
+        "misplaced-setup-hook",
+        "ineffective-builder-argument",
+        "overwritten-builder-argument",
+        "phase-hook-order",
+        "late-phase-switch",
+        "gated-check-inputs",
+        "invalid-wrapper-arguments",
+        "substitute-missing-file",
+        "source-mismatch",
+        "shellcheck",
+        "undefined-variable",
+        "self-reference",
+        "list-application",
+        "shadowed-builtin",
+        "shadowed-binding",
+        "ambiguous-with",
+        "unknown-builtin",
+        "unknown-option",
+        "unknown-package",
+        "evaluation-error",
+        "evaluation-warning",
+        "impure-in-flake",
+        "impure-default-argument",
+        "flake-invisible-path",
+        "module-imports-recursion",
+        "mkderivation-typo",
+        "unpinned-fetch",
+        "whole-tree-source",
+        "merge-rec-attrset",
+        "duplicate-flake-input",
+        "unused-binding",
+        "unused-named-parameter",
+        "unused-parameter",
+        "unused-alias",
+        "unused-with",
+        "unused-rec",
+        "unused-flake-input",
+        "unimported-file",
+        "manual-cmake-flag",
+        "fetcher-tag",
+        "prefer-final-attrs",
+        "missing-phase-hook",
+        "redundant-builder-default",
+        "empty-let",
+        "empty-inherit",
+        "manual-inherit",
+        "manual-inherit-from",
+        "manual-optionals",
+        "manual-optional-attrs",
+        "manual-enable-option",
+        "collapsible-let",
+        "useless-parens",
+        "bool-simplification",
+        "useless-has-attr",
+        "empty-list-concat",
+        "repeated-keys",
+        "bool-comparison",
+        "eta-reduction",
+        "empty-pattern",
+        "redundant-pattern-bind",
+        "unqualified-lib-function",
+        "deprecated-substitute",
+        "deprecated-url-literal",
+        "deprecated-to-path",
+        "deprecated-flake-output",
+        "legacy-let",
+        "or-as-identifier",
+        "legacy-hash",
+        "package-alias"
+      ]
+    }
+  }
+}

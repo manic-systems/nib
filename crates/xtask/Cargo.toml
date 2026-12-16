@@ -11,11 +11,12 @@ publish                = false
 [dependencies]
 fst.workspace          = true
 nib-analysis.workspace = true
-nib-config.workspace   = true
+nib-config             = { workspace = true, features = [ "schemars" ] }
 nib-eval.workspace     = true
 nib-lint.workspace     = true
 nib-test.workspace     = true
 pound.workspace        = true
+schemars.workspace     = true
 serde_json.workspace   = true
 walkdir.workspace      = true
 
