@@ -1,5 +1,0 @@
-{
-  "exit_code": 1,
-  "stdout": "",
-  "stderr": "warning: unknown experimental feature 'ca-derivations'\nwarning: unknown experimental feature 'dynamic-derivations'\nwarning: unknown experimental feature 'pipe-operators'\nerror: Pipe operator is disabled\n       at «string»:1:3:\n            1| 1 |> (x: x)\n             |   ^\n"
-}
