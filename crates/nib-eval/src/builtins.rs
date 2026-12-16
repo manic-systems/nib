@@ -269,10 +269,39 @@ pub fn parse_globals_probe(text: &str) -> Result<Vec<String>, serde_json::Error>
 
 #[cfg(test)]
 mod tests {
-  use std::time::Duration;
+  use std::{fs, path::Path, time::Duration};
 
   use super::*;
   use crate::process::error_message;
+
+  #[test]
+  fn recorded_builtins_parse() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for case in ["cppnix-2.36", "lix-2.95"] {
+      let dir = root.join(case);
+      let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap_or_default();
+      let documented = parse_dump(&read("dump-language.json"));
+      assert!(documented.is_ok(), "{case}: {documented:?}");
+      let documented = documented.unwrap_or_default();
+      let names = parse_attr_names(&read("attr-names.json"));
+      assert!(names.is_ok(), "{case}: {names:?}");
+      let names = names.unwrap_or_default();
+      let merged = merge(documented, names.clone());
+      assert!(merged.len() >= names.len(), "{case}");
+      assert!(
+        merged
+          .iter()
+          .any(|b| b.name == "map" && b.arity == Some(2) && b.doc.is_some()),
+        "{case}"
+      );
+      let globals = parse_globals_probe(&read("globals-probe.json"));
+      assert!(globals.is_ok(), "{case}: {globals:?}");
+      let globals = globals.unwrap_or_default();
+      for expected in ["map", "__add", "builtins", "import", "derivation"] {
+        assert!(globals.iter().any(|g| g == expected), "{case}: {expected}");
+      }
+    }
+  }
 
   #[test]
   fn pipe_probe_outcomes() {

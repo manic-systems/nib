@@ -1,6 +1,6 @@
 //! Input snapshots use an absent store so local downloads cannot affect them.
-//! `@ROOT@` in `nix-path.txt` expands to the case directory. Refresh local
-//! path locks with `cargo xtask record` and snapshots with `NIB_BLESS=1`.
+//! `@ROOT@` in `nix-path.txt` expands to the case directory. Update snapshots
+//! with `NIB_BLESS=1`.
 
 #![expect(
   clippy::tests_outside_test_module,
