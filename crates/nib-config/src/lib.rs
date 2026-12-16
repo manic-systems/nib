@@ -1,10 +1,13 @@
-//! Layered `nib.toml` configuration.
+//! Layered `nib.toml` and editor configuration.
 //!
-//! Project settings override user settings. Tables merge by key, while
-//! arrays and scalar values replace earlier values. Serde rejects unknown
-//! keys and `nib-lint` validates rule selectors.
+//! Project settings override user settings. Editor settings sit above or
+//! below both, see [`EditorSettings`]. Tables merge by key, while arrays
+//! and scalar values replace earlier values. Serde rejects unknown keys and
+//! `nib-lint` validates rule selectors.
 //!
-//! The `schemars` feature derives the JSON schema of `nib.toml`.
+//! The `schemars` feature derives the JSON schemas of both.
+
+mod editor;
 
 use std::{
   ffi::OsString,
@@ -12,6 +15,13 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+
+pub use crate::editor::{
+  ConfigurationPreference,
+  EDITOR_ORIGIN,
+  EditorConfiguration,
+  EditorSettings,
+};
 
 pub const FILE_NAME: &str = "nib.toml";
 
@@ -55,7 +65,7 @@ fn user_files_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
   files
 }
 
-/// Settings from `nib.toml`.
+/// Settings from `nib.toml` or the editor.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
@@ -176,13 +186,29 @@ pub enum ConfigError {
     #[source]
     cause: toml::de::Error,
   },
+  #[error("invalid configuration in {path}")]
+  Invalid {
+    path:  PathBuf,
+    #[source]
+    cause: serde_json::Error,
+  },
 }
 
-/// Configuration files merged so far, later ones overriding earlier ones
+impl ConfigError {
+  /// The file or origin the error applies to.
+  #[must_use]
+  pub fn path(&self) -> &Path {
+    match self {
+      Self::Read { path, .. } | Self::Parse { path, .. } | Self::Invalid { path, .. } => path,
+    }
+  }
+}
+
+/// Configuration layers merged so far, later ones overriding earlier ones
 /// key by key.
 #[derive(Clone, Debug, Default)]
 pub struct Layers {
-  table: toml::Table,
+  table: serde_json::Map<String, serde_json::Value>,
   last:  Option<PathBuf>,
 }
 
@@ -214,12 +240,40 @@ impl Layers {
         cause,
       }
     };
-    // Each file is checked on its own, so an error names the file at fault.
+    // Each layer is checked on its own, so an error names the one at fault.
+    // Parsing the text directly keeps line numbers in the error.
     toml::from_str::<Config>(text).map_err(parse_error)?;
     let table = toml::from_str::<toml::Table>(text).map_err(parse_error)?;
-    merge(&mut self.table, table);
-    self.last = Some(path.to_owned());
+    self.push(toml_table_to_json(table), path);
     Ok(())
+  }
+
+  /// Validates and merges an inline JSON configuration, using `origin` in
+  /// errors. On failure the existing layers stay unchanged.
+  pub(crate) fn add_json(
+    &mut self,
+    map: serde_json::Map<String, serde_json::Value>,
+    origin: &Path,
+  ) -> Result<(), ConfigError> {
+    serde_json::from_value::<Config>(serde_json::Value::Object(map.clone())).map_err(|cause| {
+      ConfigError::Invalid {
+        path: origin.to_owned(),
+        cause,
+      }
+    })?;
+    self.push(map, origin);
+    Ok(())
+  }
+
+  fn push(&mut self, table: serde_json::Map<String, serde_json::Value>, origin: &Path) {
+    merge(&mut self.table, table);
+    self.last = Some(origin.to_owned());
+  }
+
+  /// The last file or origin added to these layers, if any.
+  #[must_use]
+  pub fn last(&self) -> Option<&Path> {
+    self.last.as_deref()
   }
 
   /// Merges `path` if present. Returns `false` if the file is missing.
@@ -244,11 +298,11 @@ impl Layers {
   ///
   /// # Errors
   ///
-  /// Returns [`ConfigError::Parse`] with the last file's path if the
+  /// Returns [`ConfigError::Invalid`] with the last layer's origin if the
   /// merged table fails schema validation.
   pub fn finish(self) -> Result<Config, ConfigError> {
-    self.table.try_into().map_err(|cause| {
-      ConfigError::Parse {
+    serde_json::from_value(serde_json::Value::Object(self.table)).map_err(|cause| {
+      ConfigError::Invalid {
         path: self.last.unwrap_or_else(|| PathBuf::from(FILE_NAME)),
         cause,
       }
@@ -259,7 +313,7 @@ impl Layers {
 /// Generates a draft-07 schema with every subschema inlined, unwrapped
 /// doc-comment descriptions and flattened `anyOf` unions.
 #[cfg(feature = "schemars")]
-fn schema_for<T: schemars::JsonSchema>() -> schemars::Schema {
+pub(crate) fn schema_for<T: schemars::JsonSchema>() -> schemars::Schema {
   use schemars::transform::{RecursiveTransform, Transform};
   let mut schema = schemars::generate::SchemaSettings::draft07()
     .with(|settings| settings.inline_subschemas = true)
@@ -356,10 +410,34 @@ fn strip_nulls(schema: &mut schemars::Schema) {
   }
 }
 
-fn merge(base: &mut toml::Table, over: toml::Table) {
+fn toml_table_to_json(table: toml::Table) -> serde_json::Map<String, serde_json::Value> {
+  table
+    .into_iter()
+    .map(|(key, value)| (key, toml_value_to_json(value)))
+    .collect()
+}
+
+fn toml_value_to_json(value: toml::Value) -> serde_json::Value {
+  match value {
+    toml::Value::String(value) => serde_json::Value::String(value),
+    toml::Value::Integer(value) => serde_json::Value::from(value),
+    toml::Value::Float(value) => serde_json::Value::from(value),
+    toml::Value::Boolean(value) => serde_json::Value::Bool(value),
+    toml::Value::Datetime(value) => serde_json::Value::String(value.to_string()),
+    toml::Value::Array(values) => {
+      serde_json::Value::Array(values.into_iter().map(toml_value_to_json).collect())
+    },
+    toml::Value::Table(table) => serde_json::Value::Object(toml_table_to_json(table)),
+  }
+}
+
+fn merge(
+  base: &mut serde_json::Map<String, serde_json::Value>,
+  over: serde_json::Map<String, serde_json::Value>,
+) {
   for (key, value) in over {
     match (base.get_mut(&key), value) {
-      (Some(toml::Value::Table(base)), toml::Value::Table(over)) => {
+      (Some(serde_json::Value::Object(base)), serde_json::Value::Object(over)) => {
         merge(base, over);
       },
       (_, value) => {
@@ -370,7 +448,7 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
 }
 
 impl Config {
-  /// The JSON schema of `nib.toml`.
+  /// The JSON schema of `nib.toml` and of inline editor configuration.
   #[cfg(feature = "schemars")]
   #[must_use]
   pub fn schema() -> serde_json::Value {

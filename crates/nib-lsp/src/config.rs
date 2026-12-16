@@ -174,9 +174,5 @@ pub(crate) fn innermost<'a, T>(
 }
 
 fn config_path(error: &config::ConfigError) -> PathBuf {
-  match error {
-    config::ConfigError::Read { path, .. } | config::ConfigError::Parse { path, .. } => {
-      path.clone()
-    },
-  }
+  error.path().to_owned()
 }
