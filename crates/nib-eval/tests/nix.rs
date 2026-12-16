@@ -1,0 +1,447 @@
+//! Live Nix integration tests against whichever `nix` is on `PATH`.
+//!
+//! Run with `cargo test -p nib-eval --test nix -- --include-ignored`.
+//! Each test isolates Nix in an undiverted scratch store, so it runs without
+//! a daemon or kernel namespaces (including inside a Nix build sandbox).
+
+#![cfg(unix)]
+#![expect(
+  clippy::tests_outside_test_module,
+  reason = "integration tests are their own crate"
+)]
+
+use std::{error::Error, fs, path::Path};
+
+use nib_analysis::config::EvalSection;
+use nib_eval::{
+  Cache,
+  Context,
+  EvalError,
+  HashOutcome,
+  InputSource,
+  Kind,
+  Limits,
+  NixCli,
+  NixUse,
+  Origin,
+  Run,
+  Source,
+  discover_inputs_in,
+  inputs::FixedPin,
+  query::{
+    diagnostics::{Toplevel, diagnostics},
+    graph::{ModuleGraph, module_graph},
+    options::{Status, TypeShape, option_detail, option_tree},
+    packages::{package_detail, package_names},
+  },
+  resolve_builtins,
+  target::{Configuration, Target, configurations},
+  workspace::Workspace,
+};
+use nib_test::Scratch;
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// Wraps `nix`, `nix-instantiate` and `nix-build` on `PATH` so they use an
+/// undiverted scratch store under `scratch`, needing no daemon or namespaces.
+fn sandboxed_nix(scratch: &Scratch) -> Result<(String, NixCli), Box<dyn Error>> {
+  let real = NixCli::new("nix", Limits::default())?;
+  let real_bin = real.canonical();
+  let real_dir = real_bin.parent().unwrap_or_else(|| Path::new(""));
+  let store = scratch.path().join("nix-store");
+  let root = store.display();
+  let script = format!(
+    r#"#!/bin/sh
+export NIX_CONF_DIR='{root}'
+export NIX_REMOTE='local?store={root}/store&state={root}/state&log={root}/log'
+export NIX_CONFIG='sandbox = false
+experimental-features = nix-command flakes'
+cmd='{dir}/'"${{0##*/}}"
+[ -x "$cmd" ] || cmd='{bin}'
+exec "$cmd" "$@"
+"#,
+    dir = real_dir.display(),
+    bin = real_bin.display(),
+  );
+  let shim = scratch.programs("bin", &["nix", "nix-instantiate", "nix-build"], &script);
+  let binary = shim.display().to_string();
+  let backend = NixCli::new(&binary, Limits::default())?;
+  Ok((binary, backend))
+}
+
+fn target_named(
+  backend: &NixCli,
+  workspace: &Workspace,
+  name: &str,
+) -> Result<Target, Box<dyn Error>> {
+  let found = configurations(backend, workspace, Some(name), None, None, &Run::default())?;
+  let configuration = found
+    .chosen()
+    .cloned()
+    .ok_or_else(|| format!("missing configuration {name}"))?;
+  Ok(Target::new(workspace, configuration))
+}
+
+#[test]
+#[ignore = "requires Nix"]
+fn builtins_and_probes() -> TestResult {
+  let scratch = Scratch::new();
+  let (binary, backend) = sandboxed_nix(&scratch)?;
+
+  assert!(matches!(
+    backend.implementation()?.kind,
+    Kind::CppNix | Kind::Lix
+  ));
+  let builtins = backend.builtins()?;
+  assert_eq!(builtins.source, Source::DumpAndAttrNames);
+  let names = builtins.names();
+  for name in ["map", "foldl'", "derivation", "true", "builtins"] {
+    assert!(names.iter().any(|known| known == name), "{name}");
+  }
+  for global in [
+    "map",
+    "__add",
+    "__curPos",
+    "true",
+    "builtins",
+    "import",
+    "derivation",
+  ] {
+    assert!(
+      builtins.globals.iter().any(|known| known == global),
+      "{global}"
+    );
+  }
+  for unbound in ["add", "__map"] {
+    assert!(
+      !builtins.globals.iter().any(|known| known == unbound),
+      "{unbound}"
+    );
+  }
+  let map = builtins.builtins.iter().find(|b| b.name == "map");
+  assert_eq!(map.and_then(|b| b.arity), Some(2));
+  assert!(map.is_some_and(|b| b.doc.is_some()));
+
+  // Cache miss then hit.
+  let cache = Cache::new(scratch.path().join("cache"));
+  let section = EvalSection {
+    binary,
+    ..EvalSection::default()
+  };
+  let first = resolve_builtins(&section, Some(&cache));
+  assert_eq!(first.warning, None);
+  assert!(matches!(first.origin, Origin::Detected {
+    cached: false,
+    ..
+  }));
+  let second = resolve_builtins(&section, Some(&cache));
+  assert!(matches!(second.origin, Origin::Detected {
+    cached: true,
+    ..
+  }));
+  assert_eq!(first.builtins, second.builtins);
+
+  // Pipe operator probe and offline fixed-pin path calculation.
+  assert!(backend.pipe_operators().is_some());
+  let pin = FixedPin {
+    name:   "roamgate".to_owned(),
+    url:    "https://example.invalid/roamgate.tar.xz".to_owned(),
+    sha256: "sha256-foCdPISPHO5cVWgdcsMEXt39ZypIByXq2rzkNHrEoIU=".to_owned(),
+  };
+  let answer = backend.lookup(None, &[pin])?;
+  let fixed = answer
+    .fixed
+    .get("roamgate")
+    .map(String::as_str)
+    .unwrap_or_default();
+  assert!(
+    fixed.starts_with("/nix/store/") && fixed.ends_with("-roamgate/roamgate"),
+    "{fixed}"
+  );
+
+  // Path flake input discovery + cache hit.
+  let flake_dir = scratch.path().join("flake");
+  nib_test::copy_tree(
+    &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inputs/flake-path-cppnix"),
+    &flake_dir,
+  )?;
+  let _ = fs::remove_file(flake_dir.join("expected.snap"));
+  let env = |name: &str| {
+    (name != nib_eval::DISABLE_VARIABLE)
+      .then(|| std::env::var_os(name))
+      .flatten()
+  };
+  let discovery = discover_inputs_in(&flake_dir, &section, Some(&cache), &env);
+  assert_eq!(discovery.nix, NixUse::Asked, "{discovery:?}");
+  assert!(discovery.warnings.is_empty(), "{:?}", discovery.warnings);
+  assert_eq!(discovery.source, InputSource::Flake);
+  let root = flake_dir.canonicalize()?;
+  assert_eq!(discovery.inputs.get("self"), Some(&root));
+  assert_eq!(discovery.inputs.get("sub"), Some(&root.join("sub")));
+  assert_eq!(discovery.inputs.get("data"), Some(&root.join("data")));
+  assert_eq!(
+    discovery
+      .nested
+      .get(&root.join("sub"))
+      .and_then(|m| m.get("data")),
+    Some(&root.join("data"))
+  );
+  assert_eq!(
+    discovery.find_file("sub/flake.nix"),
+    Some(root.join("sub/flake.nix"))
+  );
+  let again = discover_inputs_in(&flake_dir, &section, Some(&cache), &env);
+  assert_eq!(again.nix, NixUse::Cached);
+  assert_eq!(again.lookup_path, discovery.lookup_path);
+  Ok(())
+}
+
+#[test]
+#[ignore = "requires Nix"]
+fn queries_eval_fixture() -> TestResult {
+  let scratch = Scratch::new();
+  let (_, backend) = sandboxed_nix(&scratch)?;
+  let dir = scratch.path().join("workspace");
+  nib_test::copy_tree(
+    &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/eval"),
+    &dir,
+  )?;
+  let dir = dir.canonicalize()?;
+  let (_, flake) = nib_eval::inputs::flake::read(&dir, "/nix/store", &mut Vec::new());
+  let workspace = Workspace::open(&dir, &EvalSection::default(), &[], flake.as_ref());
+  let run = Run::default();
+
+  // Configurations.
+  let found = configurations(&backend, &workspace, None, Some("machine"), None, &run)?;
+  let ids = found.all.iter().map(Configuration::id).collect::<Vec<_>>();
+  assert_eq!(ids, [
+    "nixosConfigurations.machine",
+    "nixosConfigurations.unbuildable",
+    "homeConfigurations.user@machine",
+  ]);
+  assert_eq!(
+    found.chosen().map(Configuration::id).as_deref(),
+    Some("nixosConfigurations.machine")
+  );
+  let machine = target_named(&backend, &workspace, "machine")?;
+  let unbuildable = target_named(&backend, &workspace, "unbuildable")?;
+  let home = target_named(&backend, &workspace, "user@machine")?;
+
+  // Option tree.
+  let tree = option_tree(&backend, &workspace, &machine, &[], &run)?;
+  assert_eq!(tree.excluded, ["services.web.fragile"]);
+  assert!(
+    tree
+      .find(&["services", "web", "fragile"])
+      .is_some_and(|o| o.incomplete)
+  );
+  let port = tree
+    .find(&["services", "web", "port"])
+    .ok_or("missing port")?;
+  assert_eq!(port.shape, TypeShape::Int);
+  assert_eq!(port.default.as_deref(), Some("80"));
+  assert_eq!(port.example.as_deref(), Some("8080"));
+  assert_eq!(port.description.as_deref(), Some("The port."));
+  assert_eq!(
+    port.declarations.first().map(|d| d.file.clone()),
+    Some(dir.join("system.nix"))
+  );
+  assert_eq!(
+    tree.find(&["services", "web", "mode"]).map(|o| &o.shape),
+    Some(&TypeShape::Enum {
+      values: vec!["quiet".into(), "loud".into()],
+    })
+  );
+  assert!(
+    tree
+      .find(&["services", "web", "secret"])
+      .is_some_and(|o| o.default.is_none())
+  );
+  assert_eq!(
+    tree.find(&["services", "web", "users"]).map(|o| &o.shape),
+    Some(&TypeShape::AttrsOf {
+      element: Box::new(TypeShape::Submodule { freeform: None }),
+    })
+  );
+  assert_eq!(
+    tree
+      .find(&["services", "web", "users", "alice", "groups"])
+      .map(|o| o.path.join("."))
+      .as_deref(),
+    Some("services.web.users.<name>.groups")
+  );
+  assert!(
+    tree
+      .find(&["services", "web", "users", "<name>", "_module", "args"])
+      .is_none()
+  );
+  assert_eq!(
+    tree
+      .find(&["services", "web", "oldPort"])
+      .map(|o| &o.status),
+    Some(&Status::Renamed {
+      to: "services.web.port".to_owned(),
+    })
+  );
+  assert_eq!(
+    tree.find(&["services", "web", "gone"]).map(|o| &o.status),
+    Some(&Status::Removed {
+      message: "Set services.web.port instead.".to_owned(),
+    })
+  );
+
+  // Option detail.
+  let path = |text: &str| text.split('.').map(str::to_owned).collect::<Vec<_>>();
+  let detail = option_detail(
+    &backend,
+    &workspace,
+    &machine,
+    &path("services.web.port"),
+    &run,
+  )?;
+  assert_eq!(detail.value, Ok(Some("80".to_owned())));
+  assert!(
+    detail
+      .definitions
+      .iter()
+      .flatten()
+      .any(|d| d.file == dir.join("configuration.nix"))
+  );
+  let shell = option_detail(
+    &backend,
+    &workspace,
+    &machine,
+    &path("services.web.users.alice.shell"),
+    &run,
+  )?;
+  assert_eq!(shell.value, Ok(Some("\"sh\"".to_owned())));
+  let failing = option_detail(
+    &backend,
+    &workspace,
+    &unbuildable,
+    &path("services.web.port"),
+    &run,
+  )?;
+  assert!(matches!(&failing.value, Err(f) if f.message.contains("missing")));
+  assert!(failing.definitions.is_err());
+
+  // Packages & aliases.
+  let names = package_names(&backend, &workspace, &machine, &run)?;
+  let alias_of = |wanted: &str| {
+    names
+      .names
+      .iter()
+      .find(|n| n.name == wanted)
+      .map(|n| n.alias)
+  };
+  assert_eq!(alias_of("hello"), Some(Some(false)));
+  assert_eq!(alias_of("overriddenAlias"), Some(Some(false)));
+  assert_eq!(alias_of("oldHello"), Some(Some(true)));
+  let hello = package_detail(&backend, &workspace, &machine, &path("hello"), &run)?;
+  let info = hello.value.as_ref().ok().ok_or("missing hello info")?;
+  assert_eq!(info.version.as_deref(), Some("1.0"));
+  assert_eq!(
+    info.position.as_ref().map(|p| p.file.clone()),
+    Some(dir.join("system.nix"))
+  );
+  let removed = package_detail(&backend, &workspace, &machine, &path("removedPkg"), &run)?;
+  assert!(matches!(&removed.value, Err(f) if f.message == "removedPkg has been removed"));
+
+  // Module graph.
+  let graph = module_graph(&backend, &workspace, &machine, &run)?;
+  assert!(matches!(graph, ModuleGraph::Available { .. }));
+  assert_eq!(graph.membership(&dir.join("configuration.nix")), Some(true));
+  assert_eq!(graph.membership(&dir.join("broken.nix")), Some(false));
+
+  // Diagnostics.
+  let checks = diagnostics(&backend, &workspace, &machine, &run)?;
+  assert_eq!(
+    checks
+      .assertions
+      .iter()
+      .map(|c| c.message.as_str())
+      .collect::<Vec<_>>(),
+    ["services.web.port must be below 100"]
+  );
+  assert_eq!(
+    checks.assertions.first().and_then(|c| c.file.clone()),
+    Some(dir.join("system.nix"))
+  );
+  assert!(
+    checks
+      .warnings
+      .iter()
+      .any(|c| c.message == "the stand-in module system warns")
+  );
+  assert_eq!(checks.toplevel, Toplevel::Skipped);
+
+  let broken_checks = diagnostics(&backend, &workspace, &unbuildable, &run)?;
+  assert!(matches!(
+    &broken_checks.toplevel,
+    Toplevel::Failed { failure }
+      if failure.message.contains("'missing'")
+        && failure
+          .position
+          .iter()
+          .chain(failure.trace.iter().filter_map(|f| f.position.as_ref()))
+          .any(|p| p.file == dir.join("broken.nix"))
+  ));
+
+  let home_checks = diagnostics(&backend, &workspace, &home, &run)?;
+  assert!(matches!(
+    &home_checks.toplevel,
+    Toplevel::Evaluated { drv_path } if drv_path.ends_with("-toplevel.drv")
+  ));
+  Ok(())
+}
+
+#[test]
+#[ignore = "requires Nix"]
+fn evaluation_errors_are_structured() -> TestResult {
+  let scratch = Scratch::new();
+  let (_, backend) = sandboxed_nix(&scratch)?;
+
+  let result = backend.eval(
+    "let f = x: x.missing; in { a = f { }; }",
+    &Context::default(),
+    &Run::default(),
+  );
+  assert!(matches!(
+    result,
+    Err(EvalError::Evaluation(ref failure))
+      if failure.message == "attribute 'missing' missing" && failure.position.is_none()
+  ));
+  assert_eq!(
+    backend.eval("{ a = [ 1 \"x\" ]; }", &Context::default(), &Run::default())?,
+    serde_json::json!({ "a": [1, "x"] })
+  );
+  Ok(())
+}
+
+#[test]
+#[ignore = "requires Nix"]
+fn fills_in_a_fixed_output_hash() -> TestResult {
+  let scratch = Scratch::new();
+  let (_, backend) = sandboxed_nix(&scratch)?;
+  let file = scratch.write("source.txt", "nib\n");
+  let expression = format!(
+    r#"derivation {{
+  name = "source";
+  system = "builtin";
+  builder = "builtin:fetchurl";
+  url = "file://${{{}}}";
+  outputHashMode = "flat";
+  outputHashAlgo = "sha256";
+  outputHash = "";
+}}"#,
+    file.display()
+  );
+  let outcome = backend.fixed_output_hash(&expression, &Context::default(), &Run::default())?;
+  // `printf 'nib\n' | sha256sum`, in SRI form.
+  assert!(matches!(
+    outcome,
+    HashOutcome::Mismatch { ref got, .. }
+      if got == "sha256-6Pm9uuLZeesK1ukQQYdU+HkU1EGKnBTbHcqsuDe4wLY="
+  ));
+  Ok(())
+}
