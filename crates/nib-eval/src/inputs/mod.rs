@@ -18,7 +18,8 @@ use std::{
 };
 
 pub use nib_analysis::LookupEntry;
-use nib_analysis::{Inputs, TackProject, config::EvalSection, flake::lock, resolve::normalise};
+use nib_analysis::{Inputs, TackProject, flake::lock, resolve::normalise};
+use nib_config::EvalSection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

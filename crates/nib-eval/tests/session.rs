@@ -14,7 +14,8 @@ use std::{
   time::{Duration, Instant},
 };
 
-use nib_analysis::{config::EvalSection, types::Reflection as _};
+use nib_analysis::types::Reflection as _;
+use nib_config::EvalSection;
 use nib_eval::{
   Cache,
   Cancel,

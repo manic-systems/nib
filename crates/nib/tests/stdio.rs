@@ -31,7 +31,7 @@ fn edit_fix_and_reopen() -> Result<(), String> {
         .arg("lsp")
         .current_dir(root.path())
         .env(nib_eval::DISABLE_VARIABLE, "0")
-        .env(nib_analysis::config::USER_VARIABLE, ""),
+        .env(nib_config::USER_VARIABLE, ""),
     )?;
     client.wait_for_index()?;
     let uri = client.open(&path)?;

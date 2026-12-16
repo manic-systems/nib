@@ -6,10 +6,18 @@ use std::{
   sync::{Arc, Mutex, mpsc},
 };
 
-use nib_analysis::{
-  config::EvalSection,
-  types::{Field, Lazy, ModuleArguments, Name, Problem, Reflection, Root, Severity, Type},
+use nib_analysis::types::{
+  Field,
+  Lazy,
+  ModuleArguments,
+  Name,
+  Problem,
+  Reflection,
+  Root,
+  Severity,
+  Type,
 };
+use nib_config::EvalSection;
 
 use crate::{
   Cache,

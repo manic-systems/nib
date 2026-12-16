@@ -3,7 +3,8 @@
 //! A mismatched hash makes Nix report the actual hash after `got:`.
 //! [`parse_mismatch`] accepts both structured records and plain text.
 
-use nib_analysis::{config::EvalSection, hash::parse_sri};
+use nib_analysis::hash::parse_sri;
+use nib_config::EvalSection;
 use serde::{Deserialize, Serialize};
 
 use crate::{

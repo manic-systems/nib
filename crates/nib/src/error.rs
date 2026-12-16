@@ -2,7 +2,7 @@
 
 use std::io;
 
-use nib_analysis::config::ConfigError;
+use nib_config::ConfigError;
 use nib_lint::LintConfigError;
 
 #[derive(Debug, flub::Error)]

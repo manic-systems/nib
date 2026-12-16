@@ -12,6 +12,7 @@ publish                = false
 flub.workspace         = true
 jiff.workspace         = true
 nib-analysis.workspace = true
+nib-config.workspace   = true
 serde.workspace        = true
 serde_json.workspace   = true
 tempfile.workspace     = true

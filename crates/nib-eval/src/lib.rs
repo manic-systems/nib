@@ -52,7 +52,7 @@ pub use inputs::{
   discover_inputs_in,
   fetch_input,
 };
-use nib_analysis::config::EvalSection;
+use nib_config::EvalSection;
 pub use process::{Cancel, Limits, Run};
 
 /// Set this variable to `0` to make [`enabled`] return `false`.
