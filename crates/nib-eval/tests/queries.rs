@@ -391,12 +391,25 @@ fn fills_in_a_fixed_output_hash() {
       file.display()
     );
     let store = scratch.path().join("store");
-    let outcome = backend.fixed_output_hash(
-      &expression,
-      &Context::default(),
-      Some(&store),
-      &Run::default(),
+    let root = store.display();
+    let real_dir = backend
+      .canonical()
+      .parent()
+      .unwrap_or_else(|| Path::new(""))
+      .display();
+    let script = format!(
+      r#"#!/bin/sh
+export NIX_CONF_DIR='{root}'
+export NIX_REMOTE='local?store={root}/store&state={root}/state&log={root}/log'
+export NIX_CONFIG='sandbox = false'
+exec '{real_dir}/'"${{0##*/}}" "$@"
+"#
     );
+    let shim = scratch.programs("bin", &["nix", "nix-build"], &script);
+    let isolated = NixCli::new(&shim.display().to_string(), Limits::default());
+    assert!(isolated.is_ok(), "{name}: {isolated:?}");
+    let isolated = isolated.unwrap_or_else(|_| unreachable!());
+    let outcome = isolated.fixed_output_hash(&expression, &Context::default(), &Run::default());
     // `printf 'nib\n' | sha256sum`, in SRI form.
     assert_eq!(
       outcome.as_ref().ok().and_then(|outcome| {

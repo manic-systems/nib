@@ -3,8 +3,6 @@
 //! A mismatched hash makes Nix report the actual hash after `got:`.
 //! [`parse_mismatch`] accepts both structured records and plain text.
 
-use std::path::Path;
-
 use nib_analysis::{config::EvalSection, hash::parse_sri};
 use serde::{Deserialize, Serialize};
 
@@ -50,23 +48,14 @@ pub fn fill(
   cancel: &Cancel,
 ) -> Result<HashOutcome, EvalError> {
   let run = Run::fetch(section, cancel)?;
-  NixCli::new(&section.binary, run.limits)?.fixed_output_hash(expression, context, None, &run)
+  NixCli::new(&section.binary, run.limits)?.fixed_output_hash(expression, context, &run)
 }
 
 /// Builds `nix-build` arguments with no output link, remote builders or
-/// imports from derivations. Uses `store` when supplied.
+/// imports from derivations.
 #[must_use]
-pub fn arguments(
-  kind: Kind,
-  expression: &str,
-  context: &Context,
-  store: Option<&Path>,
-) -> Vec<String> {
+pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String> {
   let mut args = vec!["--no-out-link".to_owned()];
-  if let Some(store) = store {
-    args.push("--store".to_owned());
-    args.push(store.display().to_string());
-  }
   // A fetch gains nothing from a remote builder, and reaching one may ask
   // for credentials.
   args.extend(
