@@ -34,6 +34,51 @@ Use `NIB_USER_CONFIG=/path/to/file` to replace both XDG locations, or
 replaces the project file and `--only` skips all files, including their
 `[eval]` settings.
 
+In the editor, [editor settings](#editor-settings) apply on top of these
+files by default.
+
+## Schema
+
+[`nib.schema.json`](/nib.schema.json) describes `nib.toml`. To get
+completion and validation in a TOML language server such as Taplo or
+Tombi, start the file with
+
+```toml
+#:schema https://raw.githubusercontent.com/manic-systems/nib/main/nib.schema.json
+```
+
+## Editor settings
+
+The language server reads editor settings sent as `initializationOptions`
+or with `workspace/didChangeConfiguration`, either wrapped under `nib` or
+at the top level.
+
+| Key                       | Default         | Effect                                                     |
+| ------------------------- | --------------- | ---------------------------------------------------------- |
+| `configuration`           | None            | A `nib.toml`-style file, or inline settings with its keys. |
+| `configurationPreference` | `"editorFirst"` | How `configuration` combines with `nib.toml` files.        |
+
+`configurationPreference` takes one of
+
+- `"editorFirst"`: `configuration` overrides the files.
+- `"filesystemFirst"`: the files override `configuration`.
+- `"editorOnly"`: ignore the files and use only `configuration`.
+
+A path in `configuration` may start with `~/` to expand `$HOME`; relative
+paths resolve against the workspace folder. Inline settings use the keys
+of `nib.toml`, so this matches the `[lint]` table shown earlier.
+
+```json
+{
+  "nib": {
+    "configuration": { "lint": { "ignore": ["unused-with"] } },
+    "configurationPreference": "filesystemFirst"
+  }
+}
+```
+
+See [Editors](editors.md) for where each editor keeps these settings.
+
 ## Linting
 
 Set these keys under `[lint]`.

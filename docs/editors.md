@@ -26,6 +26,21 @@ in `settings.json`.
 If Zed cannot find `nib`, set `lsp.nib.binary.path` to the absolute
 path of `result/bin/nib`. Restart the language server after rebuilding.
 
+To pass [editor settings](configuration.md#editor-settings), set
+`lsp.nib.settings` or `lsp.nib.initialization_options` in `settings.json`:
+
+```json
+{
+  "lsp": {
+    "nib": {
+      "settings": {
+        "configuration": { "lint": { "ignore": ["unused-with"] } }
+      }
+    }
+  }
+}
+```
+
 To use the Nix extension alone, point its `nil` entry at nib.
 Zed will list the server as `nil`.
 
@@ -61,6 +76,10 @@ language-servers = ["nib"]
 auto-format = true
 ```
 
+To pass [editor settings](configuration.md#editor-settings), add a
+`config` table under `[language-server.nib]`, such as
+`config.configuration.lint.ignore = ["unused-with"]`.
+
 If your Helix version supports `code-actions-on-save`, set it to
 `["source.fixAll.nib"]` under `[[language]]`.
 
@@ -73,6 +92,12 @@ vim.lsp.config('nib', {
   cmd = { 'nib', 'lsp' },
   filetypes = { 'nix' },
   root_markers = { 'nib.toml', 'flake.nix', '.git' },
+  -- Optional, see the editor settings in configuration.md.
+  settings = {
+    nib = {
+      configuration = { lint = { ignore = { 'unused-with' } } },
+    },
+  },
 })
 vim.lsp.enable('nib')
 ```
