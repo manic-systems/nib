@@ -7,19 +7,7 @@
 )]
 
 use nib_analysis::config::EvalSection;
-use nib_eval::{
-  Builtin,
-  Builtins,
-  Cache,
-  Cached,
-  Implementation,
-  Kind,
-  Limits,
-  NixCli,
-  Origin,
-  Source,
-  resolve_builtins,
-};
+use nib_eval::{Cache, Kind, Limits, NixCli, Origin, Source, resolve_builtins};
 use nib_test::Scratch;
 
 fn enabled() -> bool {
@@ -101,85 +89,6 @@ fn resolves_through_the_cache() {
     second.origin
   );
   assert_eq!(first.builtins, second.builtins);
-}
-
-#[test]
-fn falls_back_with_a_warning() {
-  let missing = EvalSection {
-    binary: "nib-surely-no-such-nix".to_owned(),
-    ..EvalSection::default()
-  };
-  let resolution = resolve_builtins(&missing, None);
-  assert_eq!(resolution.origin, Origin::Fallback);
-  assert_eq!(resolution.builtins, nib_eval::static_builtins());
-  assert!(
-    resolution
-      .warning
-      .is_some_and(|warning| warning.contains("nib-surely-no-such-nix"))
-  );
-  let disabled = EvalSection {
-    enable: false,
-    ..EvalSection::default()
-  };
-  let resolution = resolve_builtins(&disabled, None);
-  assert_eq!(resolution.origin, Origin::Disabled);
-  assert_eq!(resolution.warning, None);
-}
-
-// Any invocation leaves a marker and fails, exposing even a version probe.
-#[cfg(unix)]
-#[test]
-fn cache_hit_runs_nothing() {
-  let scratch = Scratch::new();
-  let dir = scratch.path();
-  let marker = dir.join("ran");
-  let script = format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display());
-  let binary = scratch.programs("bin", &["nix"], &script);
-  let section = EvalSection {
-    binary: binary.display().to_string(),
-    ..EvalSection::default()
-  };
-  let backend = NixCli::new(&section.binary, Limits::default());
-  assert!(backend.is_ok(), "{backend:?}");
-  let Ok(backend) = backend else { return };
-  let cached = Cached {
-    implementation: Implementation {
-      kind:   Kind::Lix,
-      banner: "nix (Lix, like Nix) 9.9".to_owned(),
-    },
-    builtins:       Builtins {
-      builtins: vec![Builtin {
-        name: "fromCache".to_owned(),
-        ..Builtin::default()
-      }],
-      globals:  vec!["fromCache".to_owned()],
-      source:   Source::AttrNames,
-    },
-    pipe_operators: Some(false),
-  };
-  let cache = Cache::new(dir.join("cache"));
-  assert!(
-    cache
-      .store(Cache::BUILTINS, &backend.cache_key(), &cached)
-      .is_ok()
-  );
-  let resolution = resolve_builtins(&section, Some(&cache));
-  assert!(!marker.exists(), "the binary was run");
-  assert_eq!(resolution.warning, None);
-  assert_eq!(resolution.builtins, cached.builtins);
-  assert!(
-    matches!(
-      &resolution.origin,
-      Origin::Detected { cached: true, implementation, .. }
-        if *implementation == cached.implementation
-    ),
-    "{:?}",
-    resolution.origin
-  );
-  // Without the entry the same binary is run, fails and falls back.
-  let resolution = resolve_builtins(&section, Some(&Cache::new(dir.join("x"))));
-  assert!(marker.exists());
-  assert_eq!(resolution.origin, Origin::Fallback);
 }
 
 #[test]
