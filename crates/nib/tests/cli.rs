@@ -79,7 +79,7 @@ fn nib(dir: &Path, args: &[String]) -> Result<Output, String> {
   Command::new(env!("CARGO_BIN_EXE_nib"))
     .current_dir(dir)
     .env(nib_eval::DISABLE_VARIABLE, "0")
-    .env(nib_analysis::config::USER_VARIABLE, "")
+    .env(nib_config::USER_VARIABLE, "")
     .args(args)
     .output()
     .map_err(|error| format!("running nib: {error}"))

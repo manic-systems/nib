@@ -5,7 +5,7 @@ use std::{io, thread};
 
 use crossbeam_channel::Sender;
 use gen_lsp_types as lsp;
-use nib_analysis::config::EvalSection;
+use nib_config::EvalSection;
 
 use crate::server;
 

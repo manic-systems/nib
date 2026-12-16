@@ -9,7 +9,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use nib_analysis::config::EvalSection;
+use nib_config::EvalSection;
 use serde_json::{Map, Value, json};
 
 use crate::{

@@ -5,7 +5,6 @@
 
 pub mod arguments;
 pub mod callee;
-pub mod config;
 mod db;
 pub mod flake;
 pub mod hash;

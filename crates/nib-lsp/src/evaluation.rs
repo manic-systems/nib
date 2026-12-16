@@ -10,10 +10,8 @@ use std::{
 };
 
 use crossbeam_channel::Sender;
-use nib_analysis::{
-  config::EvalSection,
-  types::{Evaluation, ModuleArguments, Name, Problem, Root, Type},
-};
+use nib_analysis::types::{Evaluation, ModuleArguments, Name, Problem, Root, Type};
+use nib_config::EvalSection;
 use nib_eval::{
   Cancel,
   query::{

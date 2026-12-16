@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use nib_analysis::config::Config;
+use nib_config::Config;
 
 use crate::{Category, Rule, rules::RULES};
 

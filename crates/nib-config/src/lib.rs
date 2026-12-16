@@ -53,12 +53,14 @@ fn user_files_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
   files
 }
 
+/// Settings read from `nib.toml`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Config {
   pub lint:   LintSection,
   pub format: FormatSection,
   pub eval:   EvalSection,
+  /// Inlay hints in the editor.
   pub hints:  HintsSection,
 }
 
@@ -138,9 +140,11 @@ impl Default for EvalSection {
   }
 }
 
+/// Inlay hints shown in the editor.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct HintsSection {
+  /// Show each package's evaluated version after its name.
   pub package_versions: bool,
 }
 

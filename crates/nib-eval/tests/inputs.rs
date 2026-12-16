@@ -15,7 +15,8 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use nib_analysis::{config::EvalSection, flake::lock};
+use nib_analysis::flake::lock;
+use nib_config::EvalSection;
 use nib_eval::{
   Cache,
   Discovery,

@@ -13,6 +13,7 @@ license      = "EUPL-1.2"
 
 [workspace.dependencies]
 nib-analysis = { path = "crates/nib-analysis", version = "0.1.0" }
+nib-config   = { path = "crates/nib-config", version = "0.1.0" }
 nib-eval     = { path = "crates/nib-eval", version = "0.1.0" }
 nib-lint     = { path = "crates/nib-lint", version = "0.1.0" }
 nib-lsp      = { path = "crates/nib-lsp", version = "0.1.0" }

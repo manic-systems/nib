@@ -12,7 +12,7 @@
 
 use std::{error::Error, fs, path::Path};
 
-use nib_analysis::config::EvalSection;
+use nib_config::EvalSection;
 use nib_eval::{
   Cache,
   Context,

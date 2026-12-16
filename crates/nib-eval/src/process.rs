@@ -13,7 +13,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use nib_analysis::config::EvalSection;
+use nib_config::EvalSection;
 
 use crate::EvalError;
 

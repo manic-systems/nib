@@ -14,6 +14,7 @@ flub.workspace         = true
 hmac-sha256.workspace  = true
 jiff.workspace         = true
 nib-analysis.workspace = true
+nib-config.workspace   = true
 rmp-serde.workspace    = true
 serde.workspace        = true
 serde_json.workspace   = true

@@ -10,7 +10,6 @@ publish                = false
 
 [dependencies]
 data-encoding.workspace = true
-flub.workspace          = true
 hallmark.workspace      = true
 ignore.workspace        = true
 nixon.workspace         = true
@@ -18,7 +17,6 @@ salsa.workspace         = true
 self_cell.workspace     = true
 serde.workspace         = true
 serde_json.workspace    = true
-toml.workspace          = true
 
 [lints]
 workspace = true

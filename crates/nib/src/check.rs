@@ -10,12 +10,12 @@ use std::{
 use nib_analysis::{
   Database,
   Inputs,
-  config::{self, Config, EvalSection},
   line_index,
   resolve::normalise,
   types::Evaluation,
   workspace,
 };
+use nib_config::{self as config, Config, EvalSection};
 use nib_eval::Builtins;
 use nib_lint::{FixMode, FixpointStatus, LintConfig, Style, fix_to_fixpoint, prepare_lints};
 

@@ -7,7 +7,7 @@ use std::{
 };
 
 use gen_lsp_types as lsp;
-use nib_analysis::config::{FormatCommand, KnownFormatter};
+use nib_config::{FormatCommand, KnownFormatter};
 
 use crate::{Client, Error, Handler, Snapshot};
 
