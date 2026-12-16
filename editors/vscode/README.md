@@ -20,6 +20,11 @@ automatically. For syntax highlighting, you can also install
 If VS Code can't find `nib` on `PATH`, set `nib.server.path` to the
 absolute path of the executable in your user settings.
 
+`nib.configuration` holds a `nib.toml`-style file path or inline
+settings, and `nib.configurationPreference` decides whether they
+override `nib.toml` files. See
+[Editor settings](https://github.com/manic-systems/nib/blob/main/docs/configuration.md#editor-settings).
+
 To fix and format on save, add this to `settings.json`.
 
 ```json

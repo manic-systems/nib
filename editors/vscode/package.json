@@ -31,9 +31,11 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "nib runs the program named by nib.server.path, so that setting is ignored in untrusted workspaces.",
+      "description": "nib runs the programs named by nib.server.path, by eval.binary and format.command in nib.configuration, and by nib.toml, so workspace settings and nib.toml files are ignored in untrusted workspaces.",
       "restrictedConfigurations": [
-        "nib.server.path"
+        "nib.server.path",
+        "nib.configuration",
+        "nib.configurationPreference"
       ]
     }
   },

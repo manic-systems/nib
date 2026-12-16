@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import {
+  DidChangeConfigurationNotification,
   LanguageClient,
   type LanguageClientOptions,
   type ServerOptions,
@@ -15,6 +16,20 @@ function serverPath(): string {
   return configured === "" ? "nib" : configured;
 }
 
+// The editor settings the server reads, as described by `nib.configuration`
+// and `nib.configurationPreference` in package.json. In untrusted workspaces,
+// ignore workspace `nib.toml` files (which can set `eval.binary` and
+// `format.command`) until trust is granted.
+function settings(): object {
+  const config = vscode.workspace.getConfiguration("nib");
+  return {
+    configuration: config.get("configuration") ?? null,
+    configurationPreference: vscode.workspace.isTrusted
+      ? config.get("configurationPreference", "editorFirst")
+      : "editorOnly",
+  };
+}
+
 async function start(): Promise<void> {
   const command = serverPath();
   const serverOptions: ServerOptions = { command, args: ["lsp"] };
@@ -23,6 +38,7 @@ async function start(): Promise<void> {
       { scheme: "file", language: "nix" },
       { scheme: "untitled", language: "nix" },
     ],
+    initializationOptions: settings(),
   };
   const next = new LanguageClient("nib", "nib", serverOptions, clientOptions);
   try {
@@ -58,7 +74,19 @@ export async function activate(
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("nib.server.path")) {
         void restart();
+      } else if (
+        event.affectsConfiguration("nib.configuration") ||
+        event.affectsConfiguration("nib.configurationPreference")
+      ) {
+        void client?.sendNotification(DidChangeConfigurationNotification.type, {
+          settings: settings(),
+        });
       }
+    }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      void client?.sendNotification(DidChangeConfigurationNotification.type, {
+        settings: settings(),
+      });
     }),
   );
   await start();
