@@ -327,7 +327,7 @@ fn stale_diagnostics_are_not_reported() {
   let stale = cached(&session, &target);
   assert!(stale.diagnostics.as_ref().is_some_and(|d| !d.fresh));
   evaluation.update(stale, &root, &entry);
-  assert!(evaluation.problems(&file).is_empty());
+  assert_eq!(evaluation.problems(&file), Vec::new());
 
   // A failed refresh keeps the previous cached answer as stale and must not
   // resurface it.
@@ -346,7 +346,7 @@ fn stale_diagnostics_are_not_reported() {
     "{failed:?}"
   );
   evaluation.update(cached(&session, &target), &root, &entry);
-  assert!(evaluation.problems(&file).is_empty());
+  assert_eq!(evaluation.problems(&file), Vec::new());
 
   // Restarting after the fix on disk loads the stale disk entry and withholds it.
   drop(session);
@@ -354,5 +354,5 @@ fn stale_diagnostics_are_not_reported() {
   let from_disk = cached(&restarted, &target);
   assert!(from_disk.diagnostics.as_ref().is_some_and(|d| !d.fresh));
   let restarted_eval = Evaluation::new(from_disk, &root, &entry);
-  assert!(restarted_eval.problems(&file).is_empty());
+  assert_eq!(restarted_eval.problems(&file), Vec::new());
 }
