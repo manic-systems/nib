@@ -42,15 +42,21 @@ jobs:
       test: true
       test-command: |
         cargo test --locked --workspace
-        nixpkgs=$(nix eval --raw --inputs-from . nixpkgs#path --apply toString)
-        for backend in nixVersions.latest lix; do
-          scratch=$(mktemp -d)
-          nix shell --inputs-from . "nixpkgs#$backend" -c env \
-            NIB_TEST_EVAL=1 NIB_TEST_NIXPKGS="$nixpkgs" \
-            NIX_CONF_DIR="$scratch" NIX_REMOTE="$scratch/store" \
-            NIX_CONFIG="experimental-features = nix-command flakes" \
-            cargo test --locked --workspace
-        done
+        scratch=$(mktemp -d)
+        printf 'experimental-features = nix-command flakes\n' > "$scratch/nix.conf"
+        nix_bin="$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#nixVersions.latest^out')/bin"
+        PATH="$nix_bin:$PATH" cargo test --locked -p nib-eval --test nix -- --include-ignored
+        PATH="$nix_bin:$PATH" NIB_TEST_EVAL=1 XDG_CACHE_HOME="$scratch/nix-cache" \
+          NIX_CONF_DIR="$scratch" NIX_REMOTE="$scratch/nix-store" \
+          cargo test --locked --workspace
+        lix_bin="$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#lix^out')/bin"
+        PATH="$lix_bin:$PATH" cargo test --locked -p nib-eval --test nix -- --include-ignored
+        PATH="$lix_bin:$PATH" NIB_TEST_EVAL=1 XDG_CACHE_HOME="$scratch/lix-cache" \
+          NIX_CONF_DIR="$scratch" NIX_REMOTE="$scratch/lix-store" \
+          cargo test --locked -p nib --test cli eval_checks_names
+        PATH="$lix_bin:$PATH" NIB_TEST_EVAL=1 XDG_CACHE_HOME="$scratch/lix-cache" \
+          NIX_CONF_DIR="$scratch" NIX_REMOTE="$scratch/lix-store" \
+          cargo test --locked -p nib-test --test lsp evaluation_reaches_the_editor
 
   editors:
     name: Editors
