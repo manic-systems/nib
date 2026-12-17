@@ -2,6 +2,7 @@
   lib,
   rustPlatform,
   shellcheck-minimal,
+  withShellcheck ? true,
 }:
 rustPlatform.buildRustPackage {
   pname = "nib";
@@ -30,7 +31,9 @@ rustPlatform.buildRustPackage {
     "nib"
   ];
 
-  env.NIB_SHELLCHECK_FALLBACK = "${shellcheck-minimal}/bin/shellcheck";
+  env = lib.optionalAttrs withShellcheck {
+    NIB_SHELLCHECK_FALLBACK = "${shellcheck-minimal}/bin/shellcheck";
+  };
 
   meta = {
     description = "A linter and language server for Nix.";
