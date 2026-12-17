@@ -1,7 +1,7 @@
 //! Zed runs `nib lsp` by default. Binary and argument overrides are
 //! independent.
 
-use zed_extension_api::{self as zed, settings::LspSettings, LanguageServerId, Result};
+use zed_extension_api::{self as zed, serde_json, settings::LspSettings, LanguageServerId, Result};
 
 struct NibExtension;
 
@@ -32,6 +32,30 @@ impl zed::Extension for NibExtension {
       args,
       env: worktree.shell_env(),
     })
+  }
+
+  fn language_server_initialization_options(
+    &mut self,
+    language_server_id: &LanguageServerId,
+    worktree: &zed::Worktree,
+  ) -> Result<Option<serde_json::Value>> {
+    Ok(
+      LspSettings::for_worktree(language_server_id.as_ref(), worktree)
+        .ok()
+        .and_then(|settings| settings.initialization_options),
+    )
+  }
+
+  fn language_server_workspace_configuration(
+    &mut self,
+    language_server_id: &LanguageServerId,
+    worktree: &zed::Worktree,
+  ) -> Result<Option<serde_json::Value>> {
+    Ok(
+      LspSettings::for_worktree(language_server_id.as_ref(), worktree)
+        .ok()
+        .and_then(|settings| settings.settings),
+    )
   }
 }
 
