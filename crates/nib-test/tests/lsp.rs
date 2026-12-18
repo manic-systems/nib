@@ -6,7 +6,10 @@
 )]
 #![expect(clippy::panic, reason = "a test fails by panicking")]
 
-use std::{fs, path::Path};
+use std::{
+  fs,
+  path::{Path, PathBuf},
+};
 
 use gen_lsp_types as lsp;
 use lsp_server::ErrorCode;
@@ -346,6 +349,67 @@ fn registers_config_watcher() {
     .any(|request| request.method == "client/registerCapability");
   assert!(registered, "no watcher registration: {:?}", client.received);
   assert_eq!(client.shutdown(), Ok(()));
+}
+
+/// Returns the registered user-config watchers as (base, pattern).
+fn user_watchers(scratch: &Scratch, user_config: Vec<PathBuf>) -> Vec<(PathBuf, String)> {
+  let path = scratch.write("main.nix", "1\n");
+  let server = ServerOptions {
+    user_config,
+    ..ClientOptions::default().server
+  };
+
+  let mut client = client_with(scratch.path(), vec![], server);
+  let uri = client.open(&path).unwrap_or_else(|error| panic!("{error}"));
+  let _ = client.diagnostics(&uri, 1);
+
+  let registration = client
+    .received
+    .iter()
+    .find(|request| request.method == "client/registerCapability")
+    .unwrap_or_else(|| panic!("no watcher registration: {:?}", client.received))
+    .params
+    .clone();
+  assert_eq!(client.shutdown(), Ok(()));
+
+  let watchers = &registration["registrations"][0]["registerOptions"]["watchers"];
+  watchers
+    .as_array()
+    .unwrap_or_else(|| panic!("no watchers: {registration}"))
+    .iter()
+    .filter_map(|watcher| {
+      let glob = &watcher["globPattern"];
+      let base = glob["baseUri"]
+        .as_str()
+        .or_else(|| glob["baseUri"]["uri"].as_str())?;
+      let uri = lsp::Uri(base.to_owned());
+      let base = convert::uri_to_path(&uri).unwrap_or_else(|| panic!("{base}"));
+      Some((base, glob["pattern"].as_str()?.to_owned()))
+    })
+    .collect()
+}
+
+#[test]
+fn user_config_watcher_anchors_at_existing_dir() {
+  let scratch = Scratch::new();
+
+  let missing = scratch.path().join("missing/nib/nib.toml");
+  let watchers = user_watchers(&scratch, vec![missing]);
+  assert_eq!(watchers.len(), 1, "{watchers:?}");
+
+  // A missing parent directory anchors the watcher at the nearest existing
+  // ancestor.
+  let (base, pattern) = &watchers[0];
+  assert!(base.is_dir(), "watch base {} must exist", base.display());
+  assert_eq!(pattern, "missing/nib/nib.toml");
+
+  // An existing parent directory is the base, leaving only the file name.
+  let existing = scratch.path().join("present");
+  fs::create_dir_all(existing.join("nib")).unwrap_or_else(|error| panic!("{error}"));
+  let watchers = user_watchers(&scratch, vec![existing.join("nib/nib.toml")]);
+  let (base, pattern) = &watchers[0];
+  assert_eq!(base, &existing.join("nib"));
+  assert_eq!(pattern, "nib.toml");
 }
 
 #[test]
