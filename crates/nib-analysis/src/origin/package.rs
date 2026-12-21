@@ -63,7 +63,7 @@ pub(crate) fn target(db: &dyn Db, file: SourceFile, node: ElementId) -> Option<T
     return None;
   };
   // Only extend the contracts we can verify. In particular, don't infer
-  // hash semantics or request reflection for an arbitrary local function.
+  // hash semantics or request evaluation for an arbitrary local function.
   callee::builder(&target.path)?;
   Some(target)
 }

@@ -8,7 +8,7 @@ use std::{
 
 use nib_analysis::{
   config::EvalSection,
-  types::{Field, Lazy, ModuleArguments, Name, Problem, Reflection, Root, Severity, Type},
+  types::{Evaluation, Field, Lazy, ModuleArguments, Name, Problem, Root, Severity, Type},
 };
 
 use crate::{
@@ -265,17 +265,17 @@ fn unchanged<T: PartialEq>(old: Option<&Cached<T>>, new: Option<&Cached<T>>) -> 
   }
 }
 
-/// The reflection of one evaluated configuration.
+/// The evaluation of one configuration.
 #[derive(Clone, Default)]
-pub struct Evaluation {
+pub struct EvalSnapshot {
   answers:  Answers,
   options:  Arc<Index<Node>>,
   problems: Arc<HashMap<PathBuf, Vec<Problem>>>,
   packages: Arc<Index<Option<Arc<[String]>>>>,
 }
 
-impl Evaluation {
-  /// Builds a reflection from partial answers, using `entry` for unplaced
+impl EvalSnapshot {
+  /// Builds an evaluation from partial answers, using `entry` for unplaced
   /// reports.
   #[must_use]
   pub fn new(answers: Answers, root: &Path, entry: &Path) -> Self {
@@ -384,7 +384,7 @@ impl Evaluation {
   fn set_type(&self, path: &[String], node: &Node) -> Type {
     let fields = node.names().map(|name| {
       let child = node.children.get(name);
-      let mut field = Field::of(Lazy::Reflect(
+      let mut field = Field::of(Lazy::Eval(
         Root::Config,
         path.iter().chain([name]).cloned().collect(),
       ));
@@ -457,7 +457,7 @@ impl Evaluation {
       [] => {
         Some(Type::attrs(
           names.iter().map(|name| {
-            let lazy = Lazy::Reflect(Root::Packages, Arc::from([name.clone()]));
+            let lazy = Lazy::Eval(Root::Packages, Arc::from([name.clone()]));
             (name.clone(), Field::of(lazy))
           }),
           true,
@@ -477,8 +477,8 @@ impl Evaluation {
   }
 }
 
-impl Reflection for Evaluation {
-  fn reflect(&self, root: Root, path: &[String]) -> Option<Type> {
+impl Evaluation for EvalSnapshot {
+  fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
     let types = match root {
       Root::Config => &self.options.types,
       Root::Packages => &self.packages.types,
@@ -774,7 +774,7 @@ mod tests {
     };
 
     // Starting from a stale cache entry must not report problems.
-    let mut evaluation = Evaluation::new(stale.clone(), &root, &entry);
+    let mut evaluation = EvalSnapshot::new(stale.clone(), &root, &entry);
     assert_eq!(evaluation.problems(&module), Vec::new());
 
     // Becoming fresh with the same `Arc<Diagnostics>` populates problems.

@@ -1,9 +1,9 @@
 //! Evaluation results available to inference and rules.
 //!
-//! Install a [`Reflection`] with [`crate::Database::set_reflection`].
+//! Install an [`Evaluation`] with [`crate::Database::set_evaluation`].
 //! Answers remain cached until the provider changes. Inference consults
 //! it for unbound `pkgs` and module `config` parameters. An explicit
-//! argument takes precedence. [`super::Lazy::Reflect`] defers nested
+//! argument takes precedence. [`super::Lazy::Eval`] defers nested
 //! lookups until a field is read.
 
 use std::{fmt, path::Path, sync::Arc};
@@ -11,7 +11,7 @@ use std::{fmt, path::Path, sync::Arc};
 use super::model::Type;
 use crate::Db;
 
-/// Where a reflected path starts.
+/// Where an evaluated path starts.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Root {
   /// The package set, `pkgs`.
@@ -21,7 +21,7 @@ pub enum Root {
   Config,
 }
 
-/// What evaluation knows about the name at a path ([`Reflection::name`]).
+/// What evaluation knows about the name at a path ([`Evaluation::name`]).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Name {
   /// Absent from a current evaluation.
@@ -46,7 +46,7 @@ pub enum Name {
 }
 
 /// The names an evaluated configuration passes its modules besides the
-/// module system's own ([`Reflection::module_arguments`]).
+/// module system's own ([`Evaluation::module_arguments`]).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ModuleArguments {
   /// The names of `_module.args`.
@@ -83,10 +83,10 @@ pub fn source_hash(bytes: &[u8]) -> u64 {
 }
 
 /// Answers types, names and problems from evaluation.
-pub trait Reflection: Send + Sync {
+pub trait Evaluation: Send + Sync {
   /// Returns the type of the value at `path` below `root`, or `None` when
   /// it is not known. The empty path is the root itself.
-  fn reflect(&self, root: Root, path: &[String]) -> Option<Type>;
+  fn type_at(&self, root: Root, path: &[String]) -> Option<Type>;
 
   /// Looks up a name below `root`. Return `None` if unknown or absent
   /// from stale data. Only current data can establish [`Name::Missing`].
@@ -118,15 +118,15 @@ pub trait Reflection: Send + Sync {
   }
 }
 
-/// Compare installed reflections by identity.
+/// Compare installed evaluations by identity.
 #[derive(Clone, Default)]
-pub struct Provider(Option<Arc<dyn Reflection>>);
+pub struct Provider(Option<Arc<dyn Evaluation>>);
 
 impl Provider {
-  /// Wraps a reflection.
+  /// Wraps an evaluation.
   #[must_use]
-  pub fn new(reflection: Option<Arc<dyn Reflection>>) -> Self {
-    Self(reflection)
+  pub fn new(evaluation: Option<Arc<dyn Evaluation>>) -> Self {
+    Self(evaluation)
   }
 }
 
@@ -152,7 +152,7 @@ impl fmt::Debug for Provider {
   }
 }
 
-pub use input::Reflected;
+pub use input::EvalInput;
 
 #[expect(
   missing_docs,
@@ -163,64 +163,64 @@ mod input {
 
   /// The salsa input holding the [`Provider`].
   #[salsa::input(singleton)]
-  pub struct Reflected {
+  pub struct EvalInput {
     #[returns(ref)]
     pub provider: Provider,
   }
 }
 
-fn provider(db: &dyn Db) -> Option<Arc<dyn Reflection>> {
-  Reflected::try_get(db).and_then(|reflected| reflected.provider(db).0.clone())
+fn provider(db: &dyn Db) -> Option<Arc<dyn Evaluation>> {
+  EvalInput::try_get(db).and_then(|input| input.provider(db).0.clone())
 }
 
-/// Returns what the installed reflection says about `path` below `root`;
+/// Returns what the installed evaluation says about `path` below `root`;
 /// unknown without one.
 #[must_use]
-pub fn reflect(db: &dyn Db, root: Root, path: &[String]) -> Type {
+pub fn type_at(db: &dyn Db, root: Root, path: &[String]) -> Type {
   provider(db)
-    .and_then(|reflection| reflection.reflect(root, path))
+    .and_then(|evaluation| evaluation.type_at(root, path))
     .unwrap_or_default()
 }
 
-/// Returns what the installed reflection knows about the name at `path`
-/// below `root` ([`Reflection::name`]).
+/// Returns what the installed evaluation knows about the name at `path`
+/// below `root` ([`Evaluation::name`]).
 #[must_use]
 pub fn name(db: &dyn Db, root: Root, path: &[String]) -> Option<Name> {
   provider(db)?.name(root, path)
 }
 
-/// Returns the names below `path` ([`Reflection::names`]).
+/// Returns the names below `path` ([`Evaluation::names`]).
 #[must_use]
 pub fn names(db: &dyn Db, root: Root, path: &[String]) -> Option<Arc<[String]>> {
   provider(db)?.names(root, path)
 }
 
 /// Returns whether `file` is in the evaluated module graph
-/// ([`Reflection::in_module_graph`]).
+/// ([`Evaluation::in_module_graph`]).
 #[must_use]
 pub fn in_module_graph(db: &dyn Db, file: &Path) -> Option<bool> {
   provider(db)?.in_module_graph(file)
 }
 
 /// Returns the names the evaluated configuration holding `file` passes its
-/// modules ([`Reflection::module_arguments`]).
+/// modules ([`Evaluation::module_arguments`]).
 #[must_use]
 pub fn module_arguments(db: &dyn Db, file: &Path) -> Option<ModuleArguments> {
   provider(db)?.module_arguments(file)
 }
 
 /// Returns what the last evaluation reported in `file`
-/// ([`Reflection::problems`]).
+/// ([`Evaluation::problems`]).
 #[must_use]
 pub fn problems(db: &dyn Db, file: &Path) -> Vec<Problem> {
-  provider(db).map_or_else(Vec::new, |reflection| reflection.problems(file))
+  provider(db).map_or_else(Vec::new, |evaluation| evaluation.problems(file))
 }
 
 #[cfg(test)]
 mod tests {
   use std::sync::Arc;
 
-  use super::{Reflection, Root};
+  use super::{Evaluation, Root};
   use crate::{
     Database,
     types::{Lazy, Limits, Type, file_type, parse_type, show},
@@ -229,12 +229,12 @@ mod tests {
   // Read pkgs.hello lazily and expose services.web.enable as a Bool.
   struct Stub;
 
-  impl Reflection for Stub {
-    fn reflect(&self, root: Root, path: &[String]) -> Option<Type> {
+  impl Evaluation for Stub {
+    fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
       let path = path.iter().map(String::as_str).collect::<Vec<_>>();
       match (root, path.as_slice()) {
         (Root::Packages, []) => {
-          let hello = Lazy::Reflect(Root::Packages, Arc::new(["hello".into()]));
+          let hello = Lazy::Eval(Root::Packages, Arc::new(["hello".into()]));
           Some(Type::attrs(
             [("hello".to_owned(), crate::types::Field::of(hello))],
             true,
@@ -247,11 +247,11 @@ mod tests {
     }
   }
 
-  fn module_type(reflection: Option<Arc<dyn Reflection>>) -> String {
+  fn module_type(evaluation: Option<Arc<dyn Evaluation>>) -> String {
     let mut db = Database::new();
-    db.set_reflection(reflection);
+    db.set_evaluation(evaluation);
     let file = db.set_file(
-      "/reflect/module.nix",
+      "/eval/module.nix",
       "{ config, pkgs, ... }: [ pkgs.hello.name config.services.web.enable ]",
     );
     let ty = file_type(&db, file);
@@ -262,7 +262,7 @@ mod tests {
   }
 
   #[test]
-  fn reflection_types_packages_and_options() {
+  fn eval_types_packages_and_options() {
     assert_eq!(module_type(Some(Arc::new(Stub))), "[String | Bool]");
     assert_eq!(module_type(None), "[Any]");
   }

@@ -1,6 +1,6 @@
 //! Each folder has a session. Handlers read cached answers immediately
 //! and request missing details in the background. Each report updates
-//! the reflection and triggers another lint pass. During refresh, stale
+//! the evaluation and triggers another lint pass. During refresh, stale
 //! answers remain available but cannot establish that a name is missing.
 
 use std::{
@@ -12,7 +12,7 @@ use std::{
 use crossbeam_channel::Sender;
 use nib_analysis::{
   config::EvalSection,
-  types::{ModuleArguments, Name, Problem, Reflection, Root, Type},
+  types::{Evaluation, ModuleArguments, Name, Problem, Root, Type},
 };
 use nib_eval::{
   Cancel,
@@ -24,8 +24,8 @@ use nib_eval::{
     options::{OptionDetail, OptionInfo},
     packages::PackageDetail,
   },
-  reflect::{Answers, Evaluation, entry_file},
   session::{Cached, Event, Query, Session},
+  snapshot::{Answers, EvalSnapshot, entry_file},
   target::Target,
 };
 
@@ -42,7 +42,7 @@ pub enum EvaluationSource {
   /// Evaluate each folder's configuration, unless `[eval]` disables it.
   #[default]
   Evaluate,
-  /// Skip evaluation and install no reflection.
+  /// Skip evaluation and install no evaluation snapshot.
   Off,
   /// Install the same prepared answers for every folder at startup.
   Given(Arc<GivenEvaluation>),
@@ -51,7 +51,7 @@ pub enum EvaluationSource {
 /// Prepared answers for [`EvaluationSource::Given`].
 #[derive(Clone, Debug, Default)]
 pub struct GivenEvaluation {
-  /// Cached configuration results used to build the reflection.
+  /// Cached configuration results used to build the evaluation.
   pub answers:  Answers,
   /// Option details by dotted path.
   pub options:  std::collections::BTreeMap<String, OptionDetail>,
@@ -83,7 +83,7 @@ pub(crate) struct Evaluated {
   root:       PathBuf,
   entry:      PathBuf,
   source:     Source,
-  evaluation: Arc<Evaluation>,
+  evaluation: Arc<EvalSnapshot>,
 }
 
 impl Evaluated {
@@ -92,7 +92,7 @@ impl Evaluated {
     &self.entry
   }
 
-  /// Workspace symbols use the same answers as the reflection.
+  /// Workspace symbols use the same answers as the evaluation.
   pub(crate) fn answers(&self) -> &Answers {
     self.evaluation.answers()
   }
@@ -238,7 +238,7 @@ impl Folder {
     let Source::Session { session, target } = &view.source else {
       return;
     };
-    let mut answers = nib_eval::reflect::cached(session, target);
+    let mut answers = nib_eval::snapshot::cached(session, target);
     if self.graph_failed {
       answers.graph_failed();
     }
@@ -261,7 +261,7 @@ pub(crate) struct Evaluations {
   current:    Arc<[Evaluated]>,
   /// Reuse the database view of `current` to avoid invalidating unchanged
   /// inputs.
-  reflection: Option<Arc<dyn Reflection>>,
+  evaluation: Option<Arc<dyn Evaluation>>,
 }
 
 impl Evaluations {
@@ -272,7 +272,7 @@ impl Evaluations {
       generation: 0,
       folders: Vec::new(),
       current: Arc::default(),
-      reflection: None,
+      evaluation: None,
     }
   }
 
@@ -310,7 +310,7 @@ impl Evaluations {
       EvaluationSource::Given(given) => {
         if self.current.is_empty() {
           let root = folders.first().cloned().unwrap_or_default();
-          let evaluation = Arc::new(Evaluation::new(
+          let evaluation = Arc::new(EvalSnapshot::new(
             given.answers.clone(),
             &root,
             &root.join("flake.nix"),
@@ -442,7 +442,7 @@ impl Evaluations {
                   target.configuration.id(),
                   root.display()
                 ));
-                nib_eval::reflect::refresh(&opened.session, target, pending.unwrap_or(false));
+                nib_eval::snapshot::refresh(&opened.session, target, pending.unwrap_or(false));
               },
               Err(message) => {
                 update
@@ -503,8 +503,8 @@ impl Evaluations {
             root.display()
           ));
         }
-        // Details are read when asked for; the rest makes the reflection.
-        if nib_eval::reflect::feeds(event.kind) {
+        // Details are read when asked for; the rest makes the evaluation.
+        if nib_eval::snapshot::feeds(event.kind) {
           folder.refresh_view();
           self.rebuild();
           update.changed = true;
@@ -536,7 +536,7 @@ impl Evaluations {
       }
       session.invalidate();
       if let Some(Source::Session { target, .. }) = folder.view.as_ref().map(|view| &view.source) {
-        nib_eval::reflect::refresh(session, target, rebuild);
+        nib_eval::snapshot::refresh(session, target, rebuild);
         folder.refresh_view();
         update.changed = true;
       }
@@ -561,13 +561,13 @@ impl Evaluations {
   }
 
   #[must_use]
-  pub(crate) fn reflection(&self) -> Option<Arc<dyn Reflection>> {
-    self.reflection.clone()
+  pub(crate) fn evaluation(&self) -> Option<Arc<dyn Evaluation>> {
+    self.evaluation.clone()
   }
 
   fn set_current(&mut self, current: Arc<[Evaluated]>) {
-    self.reflection =
-      (!current.is_empty()).then(|| Arc::new(Folders(Arc::clone(&current))) as Arc<dyn Reflection>);
+    self.evaluation =
+      (!current.is_empty()).then(|| Arc::new(Folders(Arc::clone(&current))) as Arc<dyn Evaluation>);
     self.current = current;
   }
 
@@ -587,18 +587,18 @@ impl Evaluations {
 struct Folders(Arc<[Evaluated]>);
 
 impl Folders {
-  fn first(&self) -> Option<&Evaluation> {
+  fn first(&self) -> Option<&EvalSnapshot> {
     self.0.first().map(|view| &*view.evaluation)
   }
 
-  fn holding(&self, file: &Path) -> Option<&Evaluation> {
+  fn holding(&self, file: &Path) -> Option<&EvalSnapshot> {
     innermost(self.0.iter(), |view| &view.root, file).map(|view| &*view.evaluation)
   }
 }
 
-impl Reflection for Folders {
-  fn reflect(&self, root: Root, path: &[String]) -> Option<Type> {
-    self.first()?.reflect(root, path)
+impl Evaluation for Folders {
+  fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
+    self.first()?.type_at(root, path)
   }
 
   fn name(&self, root: Root, path: &[String]) -> Option<Name> {
@@ -640,13 +640,14 @@ fn open(
   events: &Sender<server::Event>,
   cancel: &Cancel,
 ) -> Result<Opened, String> {
-  let (session, receiver) = nib_eval::reflect::open(root, section, inputs, nib_eval::Cache::user())
-    .map_err(|error| nib_eval::error_chain(&error))?;
+  let (session, receiver) =
+    nib_eval::snapshot::open(root, section, inputs, nib_eval::Cache::user())
+      .map_err(|error| nib_eval::error_chain(&error))?;
   forward(root.to_owned(), generation, receiver, events.clone());
   let target = if root.as_os_str().is_empty() {
     Ok(None)
   } else {
-    nib_eval::reflect::target(&session, section, cancel)
+    nib_eval::snapshot::target(&session, section, cancel)
       .map_err(|error| nib_eval::error_chain(&error))
   };
   Ok(Opened {
@@ -716,7 +717,7 @@ mod tests {
     };
     let entry = root.join("flake.nix");
     Evaluated {
-      evaluation: Arc::new(Evaluation::new(answers, &root, &entry)),
+      evaluation: Arc::new(EvalSnapshot::new(answers, &root, &entry)),
       source: Source::Given(Arc::default()),
       root,
       entry,

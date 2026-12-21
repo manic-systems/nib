@@ -1,7 +1,7 @@
 use nib_analysis::{
   nixon::{TextRange, TextSize, TokenAtOffset},
   syntax::first_significant_token,
-  types::{Severity as Level, reflect, source_hash},
+  types::{Severity as Level, eval, source_hash},
 };
 
 use crate::Context;
@@ -26,7 +26,7 @@ define_rule! {
 }
 
 fn report(context: &mut Context<'_>, level: Level) {
-  let problems = reflect::problems(context.db(), context.path());
+  let problems = eval::problems(context.db(), context.path());
   let mut current = None;
   for mut problem in problems
     .into_iter()

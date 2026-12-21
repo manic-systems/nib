@@ -38,7 +38,7 @@ use nib_analysis::{
   LineIndex,
   SourceFile,
   config::{self, Config},
-  types::Reflection,
+  types::Evaluation,
 };
 use nib_eval::error_chain;
 use nib_lint::{
@@ -482,7 +482,7 @@ pub fn case_only(case: &Case) -> Option<Vec<String>> {
 
 struct Loaded {
   config:         LintConfig,
-  reflection:     Option<Arc<dyn Reflection>>,
+  evaluation:     Option<Arc<dyn Evaluation>>,
   pipe_operators: bool,
   sources:        Vec<(PathBuf, String)>,
 }
@@ -493,7 +493,7 @@ impl Loaded {
     let nib = Config::load(&case.dir).map_err(|error| Skip::Broken(error_chain(&error)))?;
     Ok(Self {
       config,
-      reflection: evaluated::reflection(&case.dir).map_err(Skip::Broken)?,
+      evaluation: evaluated::evaluation(&case.dir).map_err(Skip::Broken)?,
       pipe_operators: nib_eval::Resolution::fixed(&nib.eval).pipe_operators_enabled(),
       sources: read_sources(&case.dir).map_err(Skip::Broken)?,
     })
@@ -502,7 +502,7 @@ impl Loaded {
   fn database(&self) -> (Database, Vec<SourceFile>) {
     let mut db = Database::new();
     db.set_settings(nib_analysis::default_globals(), self.pipe_operators);
-    db.set_reflection(self.reflection.clone());
+    db.set_evaluation(self.evaluation.clone());
     let files = self
       .sources
       .iter()

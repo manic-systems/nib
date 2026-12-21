@@ -80,7 +80,7 @@ fn parameter(
   let db = context.db();
   let file = context.file();
   if let Some(package) = PackageFunction::resolve(db, file, call) {
-    // Only special cases with source-backed requirements. A reflected
+    // Only special cases with source-backed requirements. An evaluated
     // __functionArgs alone proves neither closedness nor requiredness.
     if package.contract() == Contract::Open {
       return None;

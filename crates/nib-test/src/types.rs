@@ -68,7 +68,7 @@ pub fn render(dir: &Path, eval: bool) -> Result<String, String> {
   let dir = normalise(dir);
   let mut db = Database::new();
   db.set_inputs(inputs(&dir)?);
-  db.set_reflection(crate::evaluated::reflection(&dir)?);
+  db.set_evaluation(crate::evaluated::evaluation(&dir)?);
   let files = nix_files(&dir).map_err(|error| format!("reading files: {error}"))?;
   let mut output = String::new();
   for path in &files {

@@ -9,7 +9,7 @@ use nixon::{
   ast::{Apply, AstNode, AttributeEntry, AttributeSet, Binding, Expression, Lambda},
 };
 
-use crate::{Db, SourceFile, parse, resolve::unparenthesise, syntax::body_chain, types::reflect};
+use crate::{Db, SourceFile, parse, resolve::unparenthesise, syntax::body_chain, types::eval};
 
 /// Yields recorded arguments for an empty module, or none for unknown contexts.
 pub fn default_arguments(context: &str) -> impl Iterator<Item = &'static str> {
@@ -110,7 +110,7 @@ pub fn definitions(db: &dyn Db, file: SourceFile) -> Arc<Definitions> {
 /// `imports`, `options` or `config`.
 #[must_use]
 pub fn is_module(db: &dyn Db, file: SourceFile) -> bool {
-  if let Some(member) = reflect::in_module_graph(db, file.path(db)) {
+  if let Some(member) = eval::in_module_graph(db, file.path(db)) {
     return member;
   }
   let parsed = parse(db, file);

@@ -17,7 +17,7 @@ use nib_analysis::{
   },
   parse,
   resolve::unparenthesise,
-  types::{Type, parameter_of, reflect, type_of},
+  types::{Type, eval, parameter_of, type_of},
 };
 
 use super::{Input, Item, given_names, parameter_item};
@@ -84,7 +84,7 @@ fn module_arguments(
   }
   match &module {
     Module::File => {
-      if let Some(evaluated) = reflect::module_arguments(input.db, input.file.path(input.db)) {
+      if let Some(evaluated) = eval::module_arguments(input.db, input.file.path(input.db)) {
         for name in evaluated.args.iter() {
           push(argument(name, "module argument, `_module.args`"));
         }

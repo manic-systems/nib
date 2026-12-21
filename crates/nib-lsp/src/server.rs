@@ -1132,7 +1132,7 @@ impl Server {
         .db
         .set_builtins(builtins.names(), builtins.impure_names());
       self.db.set_inputs(self.inputs.table());
-      self.db.set_reflection(self.evaluations.reflection());
+      self.db.set_evaluation(self.evaluations.evaluation());
       self.relint(false);
     }
     if update.hints && self.client.inlay_hint_refresh {
