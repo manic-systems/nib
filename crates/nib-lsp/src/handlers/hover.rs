@@ -36,7 +36,7 @@ use crate::{
     FieldInfo,
     cursor::{At, slice},
     describe,
-    evaluated::{self, field_subject},
+    evaluated,
   },
 };
 
@@ -547,8 +547,8 @@ fn field_text(input: &Input<'_>, name: &str, field: &Field) -> Text {
   if let Some(doc) = info.doc {
     text.markdown(doc);
   }
-  if let (Some(view), Some(subject)) = (input.evaluated, field_subject(field)) {
-    for line in evaluated::hover_lines(input.db, view, &subject) {
+  if let (Some(view), Some((root, path))) = (input.evaluated, field.eval_path(input.db)) {
+    for line in evaluated::hover_lines(input.db, view, root, &path) {
       text.markdown(line);
     }
   }

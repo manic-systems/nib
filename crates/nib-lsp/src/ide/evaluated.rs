@@ -1,7 +1,7 @@
 //! Resolve selections such as `config.services.web.enable` through evaluated
 //! types. Recognise bare option keys only in module definitions.
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, sync::Arc};
 
 use nib_analysis::{
   Database,
@@ -15,7 +15,7 @@ use nib_analysis::{
   },
   scope::{Reference, Resolution},
   syntax::{component_range, inherit_source},
-  types::{Field, Lazy, Name, Root, eval, type_of},
+  types::{Field, Name, Root, eval, type_of},
 };
 use nib_eval::query::{
   options::{OptionDetail, OptionInfo},
@@ -28,12 +28,6 @@ use crate::{
 };
 
 const MAX_DEFINITIONS: usize = 8;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Subject {
-  Option(Vec<String>),
-  Package(Vec<String>),
-}
 
 /// Returns the field `token`, an attribute name after `.` in a selection
 /// or `?`, selects, when the type of the value it is selected from has it.
@@ -49,21 +43,12 @@ pub(crate) fn selected_field(
 }
 
 #[must_use]
-pub(crate) fn field_subject(field: &Field) -> Option<Subject> {
-  match &field.value {
-    Lazy::Eval(Root::Config, path) => Some(Subject::Option(path.to_vec())),
-    Lazy::Eval(Root::Packages, path) => Some(Subject::Package(path.to_vec())),
-    _ => None,
-  }
-}
-
-#[must_use]
 pub(crate) fn packages_in(
   db: &Database,
   file: SourceFile,
   analysis: &Analysis,
   range: TextRange,
-) -> Vec<(TextRange, Vec<String>)> {
+) -> Vec<(TextRange, Arc<[String]>)> {
   let mut found = analysis
     .map
     .references_in(range)
@@ -85,19 +70,12 @@ pub(crate) fn packages_in(
   found
 }
 
-fn package_path(field: &Field) -> Option<Vec<String>> {
-  match &field.value {
-    Lazy::Eval(Root::Packages, path) => Some(path.to_vec()),
-    _ => None,
-  }
-}
-
 fn with_package(
   db: &Database,
   file: SourceFile,
   analysis: &Analysis,
   reference: &Reference,
-) -> Option<(TextRange, Vec<String>)> {
+) -> Option<(TextRange, Arc<[String]>)> {
   let Resolution::With(withs) = &reference.resolution else {
     return None;
   };
@@ -114,7 +92,7 @@ fn with_package(
   for with in withs {
     let namespace = with_namespace(db, file, &analysis.map, *with);
     if let Some(field) = namespace.field(&reference.name) {
-      return Some((reference.range, package_path(field)?));
+      return Some((reference.range, field.package_path(db)?));
     }
     if !namespace.lacks(&reference.name) {
       return None;
@@ -128,7 +106,7 @@ fn select_package(
   file: SourceFile,
   select: Select<'_, '_>,
   range: TextRange,
-) -> Option<(TextRange, Vec<String>)> {
+) -> Option<(TextRange, Arc<[String]>)> {
   let mut current = type_of(db, file, select.value()?.syntax().id());
   let mut components = select.path()?.components().peekable();
   while let Some(component) = components.next() {
@@ -137,7 +115,7 @@ fn select_package(
       let target = component.range();
       return range
         .contains_range(target)
-        .then(|| package_path(current.field(&name)?))
+        .then(|| current.field(&name)?.package_path(db))
         .flatten()
         .map(|path| (target, path));
     }
@@ -151,7 +129,7 @@ fn inherit_packages(
   file: SourceFile,
   inherit: Inherit<'_, '_>,
   range: TextRange,
-  out: &mut Vec<(TextRange, Vec<String>)>,
+  out: &mut Vec<(TextRange, Arc<[String]>)>,
 ) {
   let Some(source) = inherit_source(inherit) else {
     return;
@@ -163,7 +141,7 @@ fn inherit_packages(
       return None;
     }
     let name = component.static_name()?;
-    Some((target, package_path(namespace.field(&name)?)?))
+    Some((target, namespace.field(&name)?.package_path(db)?))
   }));
 }
 
@@ -196,17 +174,21 @@ pub(crate) fn subject_at(
   db: &Database,
   file: SourceFile,
   token: TokenNode<'_, '_>,
-) -> Option<Subject> {
+) -> Option<(Root, Arc<[String]>)> {
   selected_field(db, file, token)
-    .as_ref()
-    .and_then(field_subject)
-    .or_else(|| option_key(db, file, token).map(|(_, path)| Subject::Option(path)))
+    .and_then(|field| field.eval_path(db))
+    .or_else(|| option_key(db, file, token).map(|(_, path)| (Root::Config, Arc::from(path))))
 }
 
 #[must_use]
-pub(crate) fn hover_lines(db: &Database, view: &Evaluated, subject: &Subject) -> Vec<String> {
-  match subject {
-    Subject::Option(path) => {
+pub(crate) fn hover_lines(
+  db: &Database,
+  view: &Evaluated,
+  root: Root,
+  path: &[String],
+) -> Vec<String> {
+  match root {
+    Root::Config => {
       if view.option(path).is_none() {
         return Vec::new();
       }
@@ -214,7 +196,7 @@ pub(crate) fn hover_lines(db: &Database, view: &Evaluated, subject: &Subject) ->
         .option_detail(path)
         .map_or_else(pending, |detail| option_lines(&detail.value))
     },
-    Subject::Package(path) => {
+    Root::Packages => {
       let mut lines = Vec::new();
       if let Some(Name::Package {
         alias: true,

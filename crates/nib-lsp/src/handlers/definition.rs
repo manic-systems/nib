@@ -9,6 +9,7 @@ use nib_analysis::{
   parse,
   scope::{DefinitionId, Resolution, SiteKind},
   syntax::element_trimmed_range,
+  types::Root,
 };
 use nib_lint::hooks::{self, Kind};
 
@@ -22,7 +23,7 @@ use crate::{
   ide::{
     self,
     cursor::{Analysis, At, Target, target_at, with_header},
-    evaluated::{self, Subject},
+    evaluated,
     paths,
   },
 };
@@ -251,12 +252,12 @@ fn evaluated_links(
     return Vec::new();
   };
   let targets = match evaluated::subject_at(db, document.file, token) {
-    Some(Subject::Option(path)) => {
+    Some((Root::Config, path)) => {
       view
         .option(&path)
         .map_or_else(Vec::new, evaluated::declarations)
     },
-    Some(Subject::Package(path)) => {
+    Some((Root::Packages, path)) => {
       view
         .package_detail(&path)
         .and_then(|detail| {

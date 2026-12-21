@@ -8,6 +8,7 @@ use nib_analysis::{
   Db as _,
   SourceFile,
   nixon::{TextRange, TextSize},
+  types::Root,
 };
 use nib_eval::query::options::is_placeholder;
 
@@ -19,7 +20,7 @@ use crate::{
   ide::{
     cross,
     cursor::{Analysis, At, target_at, unbound_group, with_header},
-    evaluated::{self, Subject},
+    evaluated,
   },
 };
 
@@ -172,7 +173,7 @@ fn definitions(
   else {
     return Vec::new();
   };
-  let Some(Subject::Option(path)) = evaluated::subject_at(db, file, token) else {
+  let Some((Root::Config, path)) = evaluated::subject_at(db, file, token) else {
     return Vec::new();
   };
   let Some(detail) = snapshot

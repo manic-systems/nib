@@ -144,7 +144,7 @@ impl Evaluated {
   }
 
   #[must_use]
-  pub(crate) fn package_versions(&self, paths: &[Vec<String>]) -> Vec<Option<String>> {
+  pub(crate) fn package_versions(&self, paths: &[Arc<[String]>]) -> Vec<Option<String>> {
     match &self.source {
       Source::Session { session, target } => {
         let queries = paths
@@ -152,7 +152,7 @@ impl Evaluated {
           .map(|path| {
             PackageVersionQuery {
               target: target.as_ref().clone(),
-              path:   path.clone(),
+              path:   path.to_vec(),
             }
           })
           .collect::<Vec<_>>();
