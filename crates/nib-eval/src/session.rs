@@ -2,7 +2,8 @@
 //!
 //! [`Session::cached`] can return stale answers while [`Session::refresh`]
 //! updates them. Configuration queries share a fingerprint until
-//! [`Session::invalidate`]. Package signatures track their source separately.
+//! [`Session::invalidate`]. Package signatures depend only on the package set
+//! they come from, and those of store paths outlive every invalidation.
 
 use std::{
   any::Any,
@@ -15,17 +16,20 @@ use nib_analysis::arguments::{PackageFunction, Parameters};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
-  Answer,
   Cache,
   Cancel,
   EvalError,
   Limits,
   NixCli,
   Run,
-  cache::{MAX_AGE, MAX_BYTES},
+  cache::{Answer, Digest, hash_key},
   fingerprint::fingerprint,
   lock,
-  query::{PackageVersionQuery, packages},
+  query::{
+    PackageVersionQuery,
+    arguments::{PARAMETERS, function_args, in_store},
+    packages,
+  },
   workspace::Workspace,
 };
 
@@ -39,8 +43,14 @@ pub trait Query: Send + Sync + 'static {
   /// Whether the worker must serialise this query with other heavy queries.
   const HEAVY: bool;
 
+  /// Whether answers are written to the disk cache.
+  const PERSIST: bool = false;
+
   /// Identifies the configuration and arguments within this query kind.
   fn identity(&self) -> String;
+
+  /// Identifies the question for in-memory and on-disk caches.
+  fn key_digest(&self) -> Digest;
 
   /// # Errors
   ///
@@ -81,29 +91,89 @@ pub struct Session {
 type Task = Box<dyn FnOnce(&Shared, &Run) -> Option<String> + Send>;
 
 struct Stored<T> {
-  depends: String,
+  depends: Digest,
   value:   Arc<T>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum JobKey {
+  Query(Digest),
+  Versions,
+  Parameters(String),
+}
+
 struct Job {
-  key:     String,
-  depends: String,
+  key:     JobKey,
+  depends: Digest,
   kind:    &'static str,
   id:      String,
   task:    Task,
 }
 
-const PARAMETERS: &str = "parameters";
-
 const VERSIONS: usize = 64;
+
+// Enough for the inlay hints of a long package list. If the answers on screen
+// did not fit, each refresh would evict what the next one asks for.
+const MAX_REMEMBERED: usize = 4096;
+
+struct Remembered {
+  value:  Arc<dyn Any + Send + Sync>,
+  /// When it was last read or written, or `None` if it is never evicted.
+  recent: Option<u64>,
+}
+
+/// Answers by [`Query::key_digest`]. Persistent and heavy queries, of which
+/// there are a few per configuration, stay. The least recently used of the
+/// others makes room.
+#[derive(Default)]
+struct Memory {
+  answers: HashMap<Digest, Remembered>,
+  clock:   u64,
+}
+
+impl Memory {
+  fn get<Q: Query>(&mut self, key: &Digest) -> Option<Arc<Stored<Q::Output>>> {
+    let answer = self.answers.get_mut(key)?;
+    if let Some(recent) = &mut answer.recent {
+      self.clock += 1;
+      *recent = self.clock;
+    }
+    Arc::clone(&answer.value).downcast().ok()
+  }
+
+  fn insert<Q: Query>(&mut self, key: Digest, answer: Arc<Stored<Q::Output>>) {
+    self.clock += 1;
+    let recent = (!Q::PERSIST && !Q::HEAVY).then_some(self.clock);
+    self.answers.insert(key, Remembered {
+      value: answer,
+      recent,
+    });
+    if self.answers.len() > MAX_REMEMBERED {
+      let oldest = self
+        .answers
+        .iter()
+        .filter_map(|(key, answer)| Some((answer.recent?, *key)))
+        .min();
+      if let Some((_, key)) = oldest {
+        self.answers.remove(&key);
+      }
+    }
+  }
+}
+
+struct ParameterEntry {
+  value:     Option<Arc<Parameters>>,
+  pending:   bool,
+  immutable: bool,
+}
 
 #[derive(Default)]
 struct State {
   // Unlike configuration queries these don't depend on a chosen target.
-  parameters: HashMap<String, (Option<Arc<Parameters>>, bool)>,
+  parameters: HashMap<String, ParameterEntry>,
   pending:    VecDeque<Job>,
-  versions:   VecDeque<(PackageVersionQuery, String)>,
-  running:    Option<(String, String, Cancel)>,
+  versions:   VecDeque<(PackageVersionQuery, Digest)>,
+  running:    Option<(JobKey, Digest, Cancel)>,
   stop:       bool,
 }
 
@@ -113,9 +183,9 @@ struct Shared {
   cache:     Option<Cache>,
   light:     Limits,
   heavy:     Limits,
-  revision:  Mutex<Option<String>>,
+  revision:  Mutex<Option<Digest>>,
   publish:   Mutex<()>,
-  memory:    Mutex<HashMap<String, Arc<dyn Any + Send + Sync>>>,
+  memory:    Mutex<Memory>,
   state:     Mutex<State>,
   wake:      Condvar,
   events:    mpsc::Sender<Event>,
@@ -124,8 +194,9 @@ struct Shared {
 impl Session {
   /// Starts the workspace worker and returns its event receiver.
   ///
-  /// The worker cleans `cache` before its first job. Package signatures
-  /// and light on-demand queries use `light`. Other worker jobs use `heavy`.
+  /// Before its first job the worker cleans `cache`, unless that happened
+  /// within the last hour. Package signatures and light on-demand queries use
+  /// `light`. Other worker jobs use `heavy`.
   ///
   /// # Panics
   ///
@@ -147,7 +218,7 @@ impl Session {
       heavy,
       revision: Mutex::default(),
       publish: Mutex::default(),
-      memory: Mutex::new(HashMap::new()),
+      memory: Mutex::default(),
       state: Mutex::new(State::default()),
       wake: Condvar::new(),
       events,
@@ -178,9 +249,7 @@ impl Session {
     *lock(&self.shared.revision) = None;
     let mut state = lock(&self.shared.state);
     state.versions.clear();
-    if let Some((key, _, cancel)) = &state.running
-      && key == PackageVersionQuery::KIND
-    {
+    if let Some((JobKey::Versions, _, cancel)) = &state.running {
       cancel.cancel();
     }
   }
@@ -271,8 +340,8 @@ impl Session {
         .iter_mut()
         .find(|(queued, _)| *queued == query)
       {
-        Some((_, queued)) => queued.clone_from(&depends),
-        None => state.versions.push_back((query, depends.clone())),
+        Some((_, queued)) => *queued = depends,
+        None => state.versions.push_back((query, depends)),
       }
     }
     drop(state);
@@ -282,13 +351,13 @@ impl Session {
   fn enqueue<Q: Query>(
     &self,
     query: Q,
-    depends: String,
+    depends: Digest,
     reply: Option<mpsc::Sender<Result<Arc<Q::Output>, EvalError>>>,
   ) {
-    let key = self.shared.key::<Q>(&query);
+    let key = JobKey::Query(query.key_digest());
     let id = query.identity();
     let background = reply.is_none();
-    let queued = depends.clone();
+    let queued = depends;
     let task: Task = Box::new(move |shared: &Shared, run: &Run| {
       let result = shared.evaluate(&query, queued, run);
       match result {
@@ -352,36 +421,31 @@ impl Session {
     let key = format!("{PARAMETERS}\n{}\n{id}", function.root.display());
     let mut state = lock(&self.shared.state);
     if let Some(answer) = state.parameters.get(&key) {
-      return answer.clone();
+      return (answer.value.clone(), answer.pending);
     }
     if state.stop || state.pending.len() >= 16 {
       return (None, !state.stop);
     }
-    state.parameters.insert(key.clone(), (None, true));
+    state.parameters.insert(key.clone(), ParameterEntry {
+      value:     None,
+      pending:   true,
+      immutable: in_store(&function.root),
+    });
     let (root, path) = (function.root.clone(), function.path.clone());
     let job = Job {
-      key: key.clone(),
-      depends: String::new(),
+      key: JobKey::Parameters(key.clone()),
+      depends: Digest::default(),
       kind: PARAMETERS,
       id,
       task: Box::new(move |shared, run| {
-        let publish = |value: Option<Parameters>, pending| {
+        let value = function_args(&shared.backend, shared.cache.as_ref(), &root, &path, run);
+        if !run.cancel.is_cancelled() {
           let mut state = lock(&shared.state);
-          if !run.cancel.is_cancelled()
-            && let Some(answer) = state.parameters.get_mut(&key)
-          {
-            *answer = (value.map(Arc::new), pending);
+          if let Some(answer) = state.parameters.get_mut(&key) {
+            answer.value = value.map(Arc::new);
+            answer.pending = false;
           }
-        };
-        let answer = crate::query::arguments::function_args(
-          &shared.backend,
-          shared.cache.as_ref(),
-          &root,
-          &path,
-          run,
-          |warm| publish(Some(warm), true),
-        );
-        publish(answer, false);
+        }
         None
       }),
     };
@@ -391,18 +455,29 @@ impl Session {
     (None, true)
   }
 
-  /// Cancels pending signature lookups and clears their in-memory results.
+  /// Cancels signature lookups in mutable trees and clears their in-memory
+  /// results. Signatures of store paths stay, except failed ones, which the
+  /// next request retries.
   pub fn invalidate_parameters(&self) {
     let mut state = lock(&self.shared.state);
+    let State {
+      parameters,
+      pending,
+      running,
+      ..
+    } = &mut *state;
+    parameters.retain(|_, entry| entry.immutable && (entry.pending || entry.value.is_some()));
+    let dropped =
+      |job: &JobKey| matches!(job, JobKey::Parameters(key) if !parameters.contains_key(key));
     // A new request can reuse the key before the old process exits.
     // Cancel under the publication lock so its late result is discarded.
-    if let Some((key, _, cancel)) = &state.running
-      && state.parameters.contains_key(key)
+    if let Some((job, _, cancel)) = running
+      && dropped(job)
     {
       cancel.cancel();
     }
-    state.pending.retain(|job| job.kind != PARAMETERS);
-    state.parameters.clear();
+    pending.retain(|job| !dropped(&job.key));
+    drop(state);
   }
 
   /// Discards queued work and cancels the worker's current evaluation.
@@ -434,11 +509,11 @@ impl Shared {
   fn evaluate<Q: Query>(
     &self,
     query: &Q,
-    depends: String,
+    depends: Digest,
     run: &Run,
   ) -> Result<Arc<Q::Output>, EvalError> {
     let value = query.evaluate(&self.backend, &self.workspace, run)?;
-    let writer = self.publishing(Q::KIND, &depends, run)?;
+    let writer = self.publishing(Q::KIND, depends, run)?;
     let value = self.store(query, depends, value);
     drop(writer);
     Ok(value)
@@ -447,7 +522,7 @@ impl Shared {
   fn versions(
     &self,
     queries: Vec<PackageVersionQuery>,
-    depends: &str,
+    depends: Digest,
     run: &Run,
   ) -> Result<(), EvalError> {
     let queries = queries
@@ -469,7 +544,7 @@ impl Shared {
       packages::package_versions(&self.backend, &self.workspace, &first.target, &paths, run)?;
     let writer = self.publishing(PackageVersionQuery::KIND, depends, run)?;
     for (query, version) in queries.iter().zip(found) {
-      self.store(query, depends.to_owned(), version);
+      self.store(query, depends, version);
     }
     drop(writer);
     Ok(())
@@ -478,7 +553,7 @@ impl Shared {
   fn publishing(
     &self,
     kind: &str,
-    depends: &str,
+    depends: Digest,
     run: &Run,
   ) -> Result<MutexGuard<'_, ()>, EvalError> {
     // A late answer from a superseded evaluation must never overwrite
@@ -493,77 +568,66 @@ impl Shared {
     Ok(writer)
   }
 
-  fn depends(&self) -> String {
-    lock(&self.revision)
-      .get_or_insert_with(|| {
-        format!(
-          "{}\ninputs {}\nifd {}\nfiles {}",
-          self.backend.cache_key(),
-          self.workspace.inputs_key,
-          self.workspace.context.import_from_derivation,
-          fingerprint(std::slice::from_ref(&self.workspace.root))
-        )
-      })
-      .clone()
-  }
-
-  fn key<Q: Query>(&self, query: &Q) -> String {
-    format!(
-      "{}\n{}\n{}",
-      self.workspace.root.display(),
-      Q::KIND,
-      query.identity()
-    )
+  fn depends(&self) -> Digest {
+    *lock(&self.revision).get_or_insert_with(|| {
+      hash_key(&(
+        self.backend.cache_key(),
+        &self.workspace.inputs_key,
+        self.workspace.context.import_from_derivation,
+        fingerprint(std::slice::from_ref(&self.workspace.root)),
+      ))
+    })
   }
 
   fn load<Q: Query>(&self, query: &Q) -> Option<Arc<Stored<Q::Output>>> {
-    let key = self.key(query);
-    let remembered = lock(&self.memory)
-      .get(&key)
-      .and_then(|any| Arc::clone(any).downcast::<Stored<Q::Output>>().ok());
-    if remembered.is_some() {
+    let key = query.key_digest();
+    let remembered = lock(&self.memory).get::<Q>(&key);
+    if remembered.is_some() || !Q::PERSIST {
       return remembered;
     }
-    let answer = self
-      .cache
-      .as_ref()?
-      .load::<Answer<Q::Output>>(&answer_kind::<Q>(), &key)?;
+    let answer =
+      self
+        .cache
+        .as_ref()?
+        .load::<Answer<Q::Output>>(Some(&self.workspace.root), Q::KIND, &key)?;
     let stored = Arc::new(Stored {
       depends: answer.depends,
       value:   Arc::new(answer.value),
     });
     // An evaluation may have finished while reading the cache.
     let mut memory = lock(&self.memory);
-    Arc::clone(memory.entry(key).or_insert(stored))
-      .downcast()
-      .ok()
+    let newer = memory.get::<Q>(&key);
+    if newer.is_some() {
+      return newer;
+    }
+    memory.insert::<Q>(key, Arc::clone(&stored));
+    drop(memory);
+    Some(stored)
   }
 
-  fn store<Q: Query>(&self, query: &Q, depends: String, value: Q::Output) -> Arc<Q::Output> {
-    let key = self.key(query);
+  fn store<Q: Query>(&self, query: &Q, depends: Digest, value: Q::Output) -> Arc<Q::Output> {
+    let key = query.key_digest();
     let answer = Answer { depends, value };
-    if let Some(cache) = &self.cache {
+    if Q::PERSIST
+      && let Some(cache) = &self.cache
+    {
       // A cache that cannot be written only costs the next start a query.
-      let _ = cache.store(&answer_kind::<Q>(), &key, &answer);
+      let _ = cache.store(Some(&self.workspace.root), Q::KIND, &key, &answer);
+      cache.clean_if_due();
     }
     let value = Arc::new(answer.value);
-    let stored = Stored {
-      depends: answer.depends,
-      value:   Arc::clone(&value),
-    };
-    lock(&self.memory).insert(key, Arc::new(stored) as Arc<dyn Any + Send + Sync>);
+    let stored = Arc::new(Stored {
+      depends,
+      value: Arc::clone(&value),
+    });
+    lock(&self.memory).insert::<Q>(key, stored);
     value
   }
 }
 
-// Keep one file per query so stale answers survive dependency changes.
-fn answer_kind<Q: Query>() -> String {
-  format!("answer-{}", Q::KIND)
-}
-
 fn work(shared: &Shared) {
   if let Some(cache) = &shared.cache {
-    cache.clean(MAX_BYTES, MAX_AGE);
+    cache.clean_if_due();
   }
   loop {
     let job = {
@@ -575,7 +639,7 @@ fn work(shared: &Shared) {
         let next = state.pending.pop_front();
         if let Some(job) = next.or_else(|| versions_job(&mut state.versions)) {
           let cancel = Cancel::new();
-          state.running = Some((job.key.clone(), job.depends.clone(), cancel.clone()));
+          state.running = Some((job.key.clone(), job.depends, cancel.clone()));
           break (job, cancel);
         }
         state = shared
@@ -607,9 +671,9 @@ fn work(shared: &Shared) {
   }
 }
 
-fn versions_job(versions: &mut VecDeque<(PackageVersionQuery, String)>) -> Option<Job> {
+fn versions_job(versions: &mut VecDeque<(PackageVersionQuery, Digest)>) -> Option<Job> {
   let (first, depends) = versions.front()?;
-  let (target, depends) = (first.target.clone(), depends.clone());
+  let (target, depends) = (first.target.clone(), *depends);
   let mut batch = Vec::new();
   while batch.len() < VERSIONS
     && versions
@@ -623,14 +687,13 @@ fn versions_job(versions: &mut VecDeque<(PackageVersionQuery, String)>) -> Optio
     .map(Query::identity)
     .collect::<Vec<_>>()
     .join("\n");
-  let queued = depends.clone();
   Some(Job {
-    key: PackageVersionQuery::KIND.to_owned(),
+    key: JobKey::Versions,
     depends,
     kind: PackageVersionQuery::KIND,
     id,
     task: Box::new(move |shared, run| {
-      let answered = shared.versions(batch, &queued, run);
+      let answered = shared.versions(batch, depends, run);
       answered.err().map(|error| crate::error_chain(&error))
     }),
   })

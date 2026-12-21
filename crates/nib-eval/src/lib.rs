@@ -34,7 +34,8 @@ use std::{
 
 pub use backend::NixCli;
 pub use builtins::{Builtin, Builtins, Source};
-pub use cache::{Answer, Cache, Cached, MAX_AGE, MAX_BYTES};
+use cache::Cached;
+pub use cache::{Cache, Digest, hash_key};
 pub use error::EvalError;
 pub use eval::Context;
 pub use failure::{EvalFailure, Frame, Position};
@@ -57,6 +58,8 @@ pub use process::{Cancel, Limits, Run};
 
 /// Set this variable to `0` to make [`enabled`] return `false`.
 pub const DISABLE_VARIABLE: &str = "NIB_EVAL";
+
+const BUILTINS: &str = "builtins";
 
 /// Whether `section` enables evaluation and `NIB_EVAL` permits it.
 #[must_use]
@@ -177,7 +180,8 @@ fn query(
   cache: Option<&Cache>,
 ) -> Result<(Builtins, Origin, Option<bool>), EvalError> {
   let backend = NixCli::new(&section.binary, Limits::from_config(section))?;
-  let (cached, hit) = Cache::or_compute(cache, Cache::BUILTINS, &backend.cache_key(), || {
+  let key = hash_key(&backend.cache_key());
+  let (cached, hit) = Cache::or_compute(cache, None, BUILTINS, &key, || {
     Ok::<_, EvalError>(Cached {
       builtins:       backend.builtins()?,
       implementation: backend.implementation()?.clone(),
@@ -277,11 +281,8 @@ exit 1
       pipe_operators: Some(false),
     };
     let cache = Cache::new(dir.join("cache"));
-    assert!(
-      cache
-        .store(Cache::BUILTINS, &backend.cache_key(), &cached)
-        .is_ok()
-    );
+    let key = hash_key(&backend.cache_key());
+    assert!(cache.store(None, BUILTINS, &key, &cached).is_ok());
     let resolution = resolve_builtins(&section, Some(&cache));
     assert!(!marker.exists(), "the binary was run");
     assert_eq!(resolution.warning, None);

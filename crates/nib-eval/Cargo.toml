@@ -9,9 +9,12 @@ license.workspace      = true
 publish                = false
 
 [dependencies]
+flate2.workspace       = true
 flub.workspace         = true
+hmac-sha256.workspace  = true
 jiff.workspace         = true
 nib-analysis.workspace = true
+rmp-serde.workspace    = true
 serde.workspace        = true
 serde_json.workspace   = true
 tempfile.workspace     = true

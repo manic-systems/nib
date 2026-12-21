@@ -115,8 +115,7 @@ impl fmt::Display for Hash {
 
 /// Encodes `bytes` as lowercase hexadecimal.
 #[must_use]
-#[cfg(test)]
-pub(crate) fn encode_base16(bytes: &[u8]) -> String {
+pub fn encode_base16(bytes: &[u8]) -> String {
   HEXLOWER_PERMISSIVE.encode(bytes)
 }
 

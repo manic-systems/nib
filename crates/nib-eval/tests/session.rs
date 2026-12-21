@@ -18,12 +18,14 @@ use nib_analysis::{config::EvalSection, types::Evaluation as _};
 use nib_eval::{
   Cache,
   Cancel,
+  Digest,
   EvalError,
   Implementation,
   Kind,
   Limits,
   NixCli,
   Run,
+  hash_key,
   query::DiagnosticsQuery,
   session::{Event, Query, Session},
   snapshot::{EvalSnapshot, cached, entry_file},
@@ -42,12 +44,13 @@ impl Fake {
     let d = scratch.path().display();
     let script = format!(
       r#"#!/bin/sh
+delay="$(cat {d}/delay)"
 echo "start $$" >> {d}/log
 for pid in $(cat {d}/live 2>/dev/null); do
   kill -0 "$pid" 2>/dev/null && echo overlap >> {d}/log
 done
 echo $$ >> {d}/live
-sleep "$(cat {d}/delay)" </dev/null >/dev/null 2>&1 &
+sleep "$delay" </dev/null >/dev/null 2>&1 &
 wait $!
 echo "end $$" >> {d}/log
 [ -f {d}/stderr ] && cat {d}/stderr >&2
@@ -120,10 +123,15 @@ impl Query for Light {
   type Output = u64;
 
   const HEAVY: bool = false;
+  const PERSIST: bool = true;
   const KIND: &'static str = "light";
 
   fn identity(&self) -> String {
     String::new()
+  }
+
+  fn key_digest(&self) -> Digest {
+    hash_key(&Self::KIND)
   }
 
   fn evaluate(&self, backend: &NixCli, workspace: &Workspace, run: &Run) -> Result<u64, EvalError> {
@@ -142,6 +150,10 @@ impl Query for Heavy {
 
   fn identity(&self) -> String {
     self.0.to_string()
+  }
+
+  fn key_digest(&self) -> Digest {
+    hash_key(&(Self::KIND, self.0))
   }
 
   fn evaluate(&self, backend: &NixCli, workspace: &Workspace, run: &Run) -> Result<u64, EvalError> {
@@ -308,15 +320,25 @@ fn stale_diagnostics_are_not_reported() {
     evaluation.problems(&file)
   );
 
-  // Restarting without changing disk files still serves the cached error.
+  // Diagnostics persist, so a restarted session with unchanged
+  // files loads fresh diagnostics from disk.
   {
     let (restarted, _events) = fake.session();
-    let fresh_eval = EvalSnapshot::new(cached(&restarted, &target), &root, &entry);
+    let restarted_cached = cached(&restarted, &target);
+    assert!(
+      restarted_cached
+        .diagnostics
+        .as_ref()
+        .is_some_and(|d| d.fresh)
+    );
+    let fresh_eval = EvalSnapshot::new(restarted_cached, &root, &entry);
     assert!(
       fresh_eval
         .problems(&file)
         .iter()
-        .any(|problem| problem.message.contains("age"))
+        .any(|problem| problem.message.contains("age")),
+      "{:?}",
+      fresh_eval.problems(&file)
     );
   }
 
@@ -348,7 +370,8 @@ fn stale_diagnostics_are_not_reported() {
   evaluation.update(cached(&session, &target), &root, &entry);
   assert_eq!(evaluation.problems(&file), Vec::new());
 
-  // Restarting after the fix on disk loads the stale disk entry and withholds it.
+  // A restarted session loads the stale diagnostics from disk and withholds
+  // them after the external edit.
   drop(session);
   let (restarted, _events) = fake.session();
   let from_disk = cached(&restarted, &target);
