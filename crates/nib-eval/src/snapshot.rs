@@ -618,12 +618,6 @@ pub fn option_doc(info: &OptionInfo) -> String {
   if let Some(description) = &info.description {
     parts.push(description.trim().to_owned());
   }
-  if let Some(default) = &info.default {
-    parts.push(format!("default: `{default}`"));
-  }
-  if let Some(example) = &info.example {
-    parts.push(format!("example: `{example}`"));
-  }
   for declaration in &info.declarations {
     let file = declaration.file.display();
     parts.push(declaration.line.map_or_else(

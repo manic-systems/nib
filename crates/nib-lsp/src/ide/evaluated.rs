@@ -226,10 +226,16 @@ fn pending() -> Vec<String> {
 
 fn option_lines(detail: &OptionDetail) -> Vec<String> {
   let mut lines = Vec::new();
+  if let Some(default) = &detail.default {
+    lines.push(format!("default: `{default}`"));
+  }
+  if let Some(example) = &detail.example {
+    lines.push(format!("example: `{example}`"));
+  }
   match &detail.value {
-    Ok(Some(value)) => lines.push(format!("value: `{value}`")),
-    Ok(None) => lines.push("value: not defined".to_owned()),
-    Err(failure) => lines.push(format!("value unavailable: {failure}")),
+    Some(Ok(value)) => lines.push(format!("value: `{value}`")),
+    Some(Err(failure)) => lines.push(format!("value unavailable: {failure}")),
+    None => {},
   }
   if let Ok(definitions) = &detail.definitions
     && !definitions.is_empty()

@@ -8,11 +8,10 @@
 # `visible = "shallow"` and aliases, whose type is that of the option they
 # point to, are not descended into.
 #
-# Defaults are rendered only for visible, non-internal options, as the
-# NixOS manual does, so that nixpkgs' own checks vouch for them. An option
-# whose default or sub-options fail in a way `tryEval` cannot catch is named
-# by the error context around it; the caller lists the tree again with it in
-# `excluded` (see `describe`).
+# Defaults and examples are fetched on demand by `option.nix` for one option
+# at a time. An option whose sub-options fail in a way `tryEval` cannot catch
+# is named by the error context around it; the caller lists the tree again
+# with it in `excluded` (see `describe`).
 {
   target,
   render,
@@ -60,15 +59,6 @@ let
       else
         render value
     );
-  # A default or example: literal text as written, a value rendered.
-  display =
-    value:
-    if
-      isAttrs value && (value._type or null == "literalExpression" || value._type or null == "literalMD")
-    then
-      text value
-    else
-      attempt (render value);
   shape =
     depth: type:
     if depth > 4 then
@@ -97,7 +87,6 @@ let
     level: option:
     let
       visible = attempt (option.visible or true);
-      internal = attempt (option.internal or false) == true;
       subOptions =
         if visible == "shallow" || isAlias option then
           { }
@@ -110,14 +99,6 @@ let
         type = attempt (option.type.description or option.type.name or null);
         shape = shape 0 option.type;
         description = if option ? description then text option.description else null;
-        default =
-          if option ? defaultText then
-            text option.defaultText
-          else if option ? default && visible == true && !internal then
-            display option.default
-          else
-            null;
-        example = if option ? example then display option.example else null;
         incomplete = false;
         inherit truncated;
         declarations = strict (option.declarationPositions or [ ]);
@@ -159,8 +140,6 @@ let
             type = null;
             shape = null;
             description = null;
-            default = null;
-            example = null;
             truncated = false;
             incomplete = true;
             declarations = [ ];

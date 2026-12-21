@@ -100,6 +100,7 @@ in
         type = simpleType "str" "string";
         description = "Fails to render.";
         default = ({ }).missing;
+        example = "sturdy";
       };
       secret = option [ "services" "web" "secret" ] {
         type = simpleType "str" "string";

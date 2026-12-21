@@ -3,7 +3,7 @@
 //! Submodule paths use templates such as `users.users.<name>.shell`.
 //! At [`MAX_LEVEL`] the tree marks further descent as truncated.
 
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -192,15 +192,11 @@ pub struct OptionInfo {
   pub shape:        TypeShape,
   /// The description, in Markdown.
   pub description:  Option<String>,
-  /// The default, as text.
-  pub default:      Option<String>,
-  /// The example, as text.
-  pub example:      Option<String>,
   /// Where it is declared.
   pub declarations: Vec<Declaration>,
   /// Whether its sub-options were cut off at [`MAX_LEVEL`].
   pub truncated:    bool,
-  /// Whether it is described without default, example and sub-options,
+  /// Whether it is described without type, description and sub-options,
   /// because evaluating them failed.
   pub incomplete:   bool,
   /// Whether it was renamed or removed.
@@ -220,7 +216,7 @@ impl OptionInfo {
 pub struct OptionTree {
   /// The options, sorted by path.
   pub options:  Vec<OptionInfo>,
-  /// The options described without default, example and sub-options,
+  /// The options described without type, description and sub-options,
   /// because evaluating those failed ([`option_tree`]).
   pub excluded: Vec<String>,
 }
@@ -248,8 +244,6 @@ struct RawOption {
   type_name:    Option<String>,
   shape:        Option<RawType>,
   description:  Option<String>,
-  default:      Option<String>,
-  example:      Option<String>,
   truncated:    bool,
   incomplete:   bool,
   declarations: Option<Vec<Declaration>>,
@@ -336,8 +330,6 @@ fn build_tree(raw: RawTree, excluded: Vec<String>) -> OptionTree {
         ),
         type_name: option.type_name,
         description: option.description,
-        default: option.default.map(cap),
-        example: option.example.map(cap),
         declarations: option.declarations.unwrap_or_default(),
         truncated: option.truncated,
         incomplete: option.incomplete,
@@ -383,8 +375,13 @@ pub struct Definition {
 /// One option in detail.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct OptionDetail {
-  /// The final value, rendered, or why it could not be evaluated.
-  pub value:       Result<Option<String>, crate::EvalFailure>,
+  /// The default, as text.
+  pub default:     Option<String>,
+  /// The example, as text.
+  pub example:     Option<String>,
+  /// The final value, rendered, or why it could not be evaluated. `None`
+  /// without an instance path or when the configuration has nothing there.
+  pub value:       Option<Result<String, crate::EvalFailure>>,
   /// Every definition, for options outside submodules, or why they could
   /// not be evaluated.
   pub definitions: Result<Vec<Definition>, crate::EvalFailure>,
@@ -392,54 +389,78 @@ pub struct OptionDetail {
 
 #[derive(Deserialize)]
 struct RawDetail {
+  default:     Option<String>,
+  example:     Option<String>,
   value:       Option<String>,
   definitions: Option<Vec<Definition>>,
 }
 
-/// Looks up an option, its value and its definitions.
+/// Looks up an option, its default and example, and, for an instance path,
+/// its value and definitions.
 ///
-/// Retries evaluation errors without the value, then without definitions.
-/// Omitted results carry the first error.
+/// When a field fails to evaluate, retries without that field, so each one
+/// fails on its own. A failed value or definitions carry their own error; a
+/// failed default or example is left out.
 ///
 /// # Errors
 ///
-/// Fails if all attempts fail, the process fails or the result cannot be
-/// decoded.
+/// Fails if finding the option fails, the process fails or the result cannot
+/// be decoded.
 pub fn option_detail(
   backend: &NixCli,
   workspace: &Workspace,
   target: &Target,
-  path: &[String],
+  template_path: &[String],
+  instance_path: Option<&[String]>,
   run_with: &Run,
 ) -> Result<OptionDetail, EvalError> {
-  let mut failure: Option<crate::EvalFailure> = None;
-  for (value, definitions) in [(true, true), (false, true), (false, false)] {
-    let args = json!({ "path": path, "value": value, "definitions": definitions });
-    let raw = match run::<RawDetail>(backend, workspace, target, OPTION_NIX, &args, run_with) {
-      Ok(raw) => raw,
-      Err(EvalError::Evaluation(error)) => {
-        failure.get_or_insert(error);
-        continue;
-      },
+  let concrete = instance_path.is_some();
+  let mut failed = HashMap::<&str, crate::EvalFailure>::new();
+  // Every retry adds another field to `failed`, so there are at most four.
+  loop {
+    let healthy = |field: &str| !failed.contains_key(field);
+    let args = json!({
+      "templatePath": template_path,
+      "instancePath": instance_path,
+      "default": healthy("default"),
+      "example": healthy("example"),
+      "value": concrete && healthy("value"),
+      "definitions": concrete && healthy("definitions"),
+    });
+    let failure = match run::<RawDetail>(backend, workspace, target, OPTION_NIX, &args, run_with) {
+      Ok(raw) => return Ok(build_detail(raw, failed)),
+      Err(EvalError::Evaluation(failure)) => failure,
       Err(error) => return Err(error),
     };
-    let failed = || {
-      failure
-        .clone()
-        .unwrap_or_else(|| crate::EvalFailure::message("not evaluated"))
+    let culprit = ["default", "example", "value", "definitions"]
+      .into_iter()
+      .find(|field| {
+        healthy(field)
+          && failure
+            .trace
+            .iter()
+            .any(|frame| frame.message.strip_prefix("nib-field: ") == Some(field))
+      });
+    let Some(culprit) = culprit else {
+      return Err(EvalError::Evaluation(failure));
     };
-    return Ok(OptionDetail {
-      value:       if value {
-        Ok(raw.value.map(cap))
-      } else {
-        Err(failed())
-      },
-      definitions: if definitions {
+    failed.insert(culprit, failure);
+  }
+}
+
+fn build_detail(raw: RawDetail, mut failed: HashMap<&str, crate::EvalFailure>) -> OptionDetail {
+  let definitions = raw.definitions.unwrap_or_default().into_iter();
+  OptionDetail {
+    default:     raw.default.map(cap),
+    example:     raw.example.map(cap),
+    value:       failed
+      .remove("value")
+      .map(Err)
+      .or_else(|| raw.value.map(|value| Ok(cap(value)))),
+    definitions: failed.remove("definitions").map_or_else(
+      || {
         Ok(
-          raw
-            .definitions
-            .unwrap_or_default()
-            .into_iter()
+          definitions
             .map(|definition| {
               Definition {
                 value: cap(definition.value),
@@ -448,14 +469,10 @@ pub fn option_detail(
             })
             .collect(),
         )
-      } else {
-        Err(failed())
       },
-    });
+      Err,
+    ),
   }
-  Err(EvalError::Evaluation(failure.unwrap_or_else(|| {
-    crate::EvalFailure::message("the option does not evaluate")
-  })))
 }
 
 #[cfg(test)]
