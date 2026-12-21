@@ -19,7 +19,7 @@ use nib_analysis::{
   resolve::resolve_literal,
   scope::{Definition, Resolution, SiteKind},
   syntax::trimmed_range,
-  types::{Field, Root, definition_type, reflect, type_of},
+  types::{Field, Root, definition_type, eval, type_of},
 };
 use nib_eval::{Builtin, Builtins};
 use nib_lint::hooks::{self, Kind};
@@ -558,7 +558,7 @@ fn field_text(input: &Input<'_>, name: &str, field: &Field) -> Text {
 fn option_key(input: &Input<'_>, token: TokenNode<'_, '_>) -> Option<Found> {
   let (_, path) = evaluated::option_key(input.db, input.file, token)?;
   let (name, parent) = path.split_last()?;
-  let field = reflect::reflect(input.db, Root::Config, parent)
+  let field = eval::type_at(input.db, Root::Config, parent)
     .field(name)
     .cloned()?;
   Some(Found {

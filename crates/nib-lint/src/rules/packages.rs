@@ -4,7 +4,7 @@ use nib_analysis::{
   module::is_module,
   resolve::unparenthesise,
   scope::{DefinitionKind, Resolution},
-  types::{Name, Root, reflect},
+  types::{Name, Root, eval},
 };
 
 use super::{prelude::*, similar::closest};
@@ -32,7 +32,7 @@ fn unknown_package<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
   let Some(package) = selected_package(context, node) else {
     return;
   };
-  if reflect::name(
+  if eval::name(
     context.db(),
     Root::Packages,
     std::slice::from_ref(&package.name),
@@ -41,7 +41,7 @@ fn unknown_package<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
     return;
   }
   let mut message = format!("unknown package `pkgs.{}`", package.name);
-  let suggestion = reflect::names(context.db(), Root::Packages, &[])
+  let suggestion = eval::names(context.db(), Root::Packages, &[])
     .and_then(|names| closest(&package.name, names.iter().map(String::as_str)).map(str::to_owned));
   if let Some(suggestion) = suggestion {
     let _ = write!(message, ". Did you mean `pkgs.{suggestion}`?");
@@ -56,7 +56,7 @@ fn package_alias<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
   let Some(Name::Package {
     alias: true,
     alias_of,
-  }) = reflect::name(
+  }) = eval::name(
     context.db(),
     Root::Packages,
     std::slice::from_ref(&package.name),

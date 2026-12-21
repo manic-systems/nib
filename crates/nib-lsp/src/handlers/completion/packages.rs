@@ -26,7 +26,7 @@ use nib_analysis::{
   scope::Resolution,
   syntax,
   type_of,
-  types::{Root, reflect},
+  types::{Root, eval},
   uses::{CallKind, call_sites},
 };
 
@@ -184,7 +184,7 @@ pub(super) fn complete(
     add(name, Scope::Explicit);
   }
   if scope.top || scope.python {
-    let evaluated = reflect::names(db, Root::Packages, &[]);
+    let evaluated = eval::names(db, Root::Packages, &[]);
     if let Some(root) = &root {
       let mut registry = |path: &str, source| {
         for symbol in &*index::file_symbols(db, db.load(&root.join(path))) {

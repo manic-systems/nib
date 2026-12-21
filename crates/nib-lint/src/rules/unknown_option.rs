@@ -2,7 +2,7 @@ use std::{fmt::Write as _, sync::Arc};
 
 use nib_analysis::{
   module::{OptionKey, definitions, is_module},
-  types::{Name, Root, reflect},
+  types::{Name, Root, eval},
 };
 
 use super::{prelude::*, similar::closest};
@@ -20,7 +20,7 @@ fn check(context: &mut Context<'_>) {
   let db = context.db();
   let file = context.file();
   // Cheap first: without options nothing is known.
-  if reflect::name(db, Root::Config, &[]).is_none() || !is_module(db, file) {
+  if eval::name(db, Root::Config, &[]).is_none() || !is_module(db, file) {
     return;
   }
   let found = definitions(db, file);
@@ -29,7 +29,7 @@ fn check(context: &mut Context<'_>) {
     if reported.iter().any(|path| key.path.starts_with(path)) {
       continue;
     }
-    let message = match reflect::name(db, Root::Config, &key.path) {
+    let message = match eval::name(db, Root::Config, &key.path) {
       Some(Name::Missing) => missing(context, key),
       Some(Name::Option {
         renamed_to: Some(to),
@@ -66,7 +66,7 @@ fn check(context: &mut Context<'_>) {
 fn missing(context: &Context<'_>, key: &OptionKey) -> Option<String> {
   let (name, parent) = key.path.split_last()?;
   let mut message = format!("unknown option `{}`", key.path.join("."));
-  let suggestion = reflect::names(context.db(), Root::Config, parent)
+  let suggestion = eval::names(context.db(), Root::Config, parent)
     .and_then(|names| closest(name, names.iter().map(String::as_str)).map(str::to_owned));
   if let Some(suggestion) = suggestion {
     let _ = write!(message, ". Did you mean `{suggestion}`?");

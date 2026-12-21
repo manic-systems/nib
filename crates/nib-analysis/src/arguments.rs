@@ -1,6 +1,6 @@
 //! Nixpkgs function parameters from source and evaluation.
 //!
-//! Reflection supplies public names and optionality. Source adds binding
+//! Evaluation supplies public names and optionality. Source adds binding
 //! sites and defaults. `functionArgs` loses the ellipsis, so only explicit
 //! contracts can rule out extra arguments.
 
@@ -239,11 +239,11 @@ impl PackageFunction {
     source_row(db, file, "doCheck doInstallCheck")
   }
 
-  /// Name of a reflected derivation wrapper, excluding fetchers.
+  /// Name of an evaluated derivation wrapper, excluding fetchers.
   #[must_use]
-  pub fn builder_name(&self, reflected: &Parameters) -> Option<&str> {
+  pub fn builder_name(&self, evaluated: &Parameters) -> Option<&str> {
     let name = self.path.last()?;
-    (reflected.extension && !name.starts_with("fetch")).then_some(name)
+    (evaluated.extension && !name.starts_with("fetch")).then_some(name)
   }
 
   /// Returns additional argument constraints, defaulting to [`Contract::Open`].
@@ -262,9 +262,9 @@ impl PackageFunction {
   }
 
   /// Builds the argument set from source and known helper contracts.
-  /// Reflected names and optionality override the source pattern.
+  /// Evaluated names and optionality override the source pattern.
   #[must_use]
-  pub fn parameter(&self, db: &dyn Db, reflected: Option<&Parameters>) -> Type {
+  pub fn parameter(&self, db: &dyn Db, evaluated: Option<&Parameters>) -> Type {
     let mut fields = BTreeMap::new();
     let mut closed = false;
     let hash = self.helper.is_some_and(|h| h.hash);
@@ -279,7 +279,7 @@ impl PackageFunction {
         }
       }
     }
-    if let Some(answer) = reflected {
+    if let Some(answer) = evaluated {
       // Wrappers can also remove arguments. Never resurrect them from an
       // older checkout or the parent builder's parameter pattern.
       fields.retain(|key, _| answer.fields.contains_key(key));

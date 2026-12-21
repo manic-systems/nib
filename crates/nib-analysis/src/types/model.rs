@@ -7,8 +7,8 @@ use nixon::{ElementId, TextRange};
 use super::{
   Root,
   bounds::{MAX_ENV_DEPTH, MAX_MATCH_FIELDS, MAX_UNION},
+  eval::type_at,
   infer::{infer, select_or},
-  reflect::reflect,
 };
 use crate::{Db, SourceFile};
 
@@ -243,9 +243,9 @@ pub enum Lazy {
   Opened(Arc<Self>),
   /// A value known already.
   Type(Type),
-  /// What evaluation reflects at `path` below `root`
-  /// (see [`super::reflect`]).
-  Reflect(Root, Arc<[String]>),
+  /// What evaluation knows at `path` below `root`
+  /// (see [`super::eval`]).
+  Eval(Root, Arc<[String]>),
   /// A fixed point of nixpkgs' library (see [`super::fixpoint`]).
   Fixpoint(Arc<Fixpoint>),
 }
@@ -253,7 +253,7 @@ pub enum Lazy {
 impl Lazy {
   pub const UNKNOWN: Self = Self::Type(Type::Unknown);
 
-  /// Resolves the deferred type, including any reflected lookup.
+  /// Resolves the deferred type, including any evaluation lookup.
   #[must_use]
   pub fn force(&self, db: &dyn Db) -> Type {
     match self {
@@ -280,7 +280,7 @@ impl Lazy {
         }
       },
       Self::Type(ty) => ty.clone(),
-      Self::Reflect(root, path) => reflect(db, *root, path),
+      Self::Eval(root, path) => type_at(db, *root, path),
       Self::Fixpoint(fixpoint) => super::fixpoint::force(db, fixpoint),
     }
   }
@@ -305,7 +305,7 @@ impl Lazy {
             .iter()
             .any(|overlay| overlay.mentions(lambda))
       },
-      Self::Type(_) | Self::Reflect(..) | Self::String(_) | Self::Strings(_) => false,
+      Self::Type(_) | Self::Eval(..) | Self::String(_) | Self::Strings(_) => false,
     }
   }
 
@@ -326,7 +326,7 @@ impl Lazy {
           .map(Self::depth)
           .fold(fixpoint.function.depth(), u8::max)
       },
-      Self::Type(_) | Self::Reflect(..) | Self::String(_) | Self::Strings(_) => 0,
+      Self::Type(_) | Self::Eval(..) | Self::String(_) | Self::Strings(_) => 0,
     }
   }
 }

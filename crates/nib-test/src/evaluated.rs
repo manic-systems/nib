@@ -1,5 +1,5 @@
 //! `eval.toml` supplies evaluation results without running Nix. Lint and
-//! type fixtures use them for reflection. The language server also reads
+//! type fixtures use them for evaluation. The language server also reads
 //! option and package details. Paths are relative to the case directory.
 //!
 //! ```toml
@@ -37,7 +37,7 @@
 
 use std::{fs, path::Path, sync::Arc};
 
-use nib_analysis::{resolve::normalise, types::Reflection};
+use nib_analysis::{resolve::normalise, types::Evaluation};
 use nib_eval::{
   EvalFailure,
   Position,
@@ -48,8 +48,8 @@ use nib_eval::{
     options::{Declaration, Definition, OptionDetail, OptionInfo, OptionTree, Status, TypeShape},
     packages::{PackageDetail, PackageInfo, PackageName, PackageNames},
   },
-  reflect::{Answers, Evaluation},
   session::Cached,
+  snapshot::{Answers, EvalSnapshot},
 };
 use nib_lsp::GivenEvaluation;
 use serde::Deserialize;
@@ -145,14 +145,14 @@ pub fn load(dir: &Path) -> Result<Option<Arc<GivenEvaluation>>, String> {
 }
 
 /// Exposes the case's evaluation results to analysis, if present.
-pub fn reflection(dir: &Path) -> Result<Option<Arc<dyn Reflection>>, String> {
+pub fn evaluation(dir: &Path) -> Result<Option<Arc<dyn Evaluation>>, String> {
   let dir = normalise(dir);
   Ok(load(&dir)?.map(|given| {
-    Arc::new(Evaluation::new(
+    Arc::new(EvalSnapshot::new(
       given.answers.clone(),
       &dir,
       &dir.join("flake.nix"),
-    )) as Arc<dyn Reflection>
+    )) as Arc<dyn Evaluation>
   }))
 }
 

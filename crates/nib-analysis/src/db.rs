@@ -264,7 +264,7 @@ impl Database {
       Vec::new(),
       Inputs::default(),
     );
-    crate::types::reflect::Reflected::new(&database, crate::types::reflect::Provider::default());
+    crate::types::eval::EvalInput::new(&database, crate::types::eval::Provider::default());
     database
   }
 
@@ -413,13 +413,13 @@ impl Database {
     self.shards.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  /// Installs or removes the source of types reflected from evaluation
-  /// (see [`crate::types::reflect`]).
-  pub fn set_reflection(&mut self, reflection: Option<Arc<dyn crate::types::Reflection>>) {
-    let provider = crate::types::reflect::Provider::new(reflection);
-    let reflected = crate::types::reflect::Reflected::get(self);
-    if *reflected.provider(self) != provider {
-      reflected.set_provider(self).to(provider);
+  /// Installs or removes the source of types from evaluation
+  /// (see [`crate::types::eval`]).
+  pub fn set_evaluation(&mut self, evaluation: Option<Arc<dyn crate::types::Evaluation>>) {
+    let provider = crate::types::eval::Provider::new(evaluation);
+    let input = crate::types::eval::EvalInput::get(self);
+    if *input.provider(self) != provider {
+      input.set_provider(self).to(provider);
     }
   }
 

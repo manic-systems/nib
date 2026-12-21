@@ -43,7 +43,7 @@ use nib_analysis::{
   resolve::resolve_literal,
   scope::{DefinitionKind, ScopeId, ScopeKind},
   syntax::{inherit_source, previous_significant},
-  types::{Field, Root, Type, reflect, type_of},
+  types::{Field, Root, Type, eval, type_of},
 };
 use nib_eval::{Builtin, Builtins};
 use nib_lint::hooks::{self, Kind};
@@ -843,7 +843,7 @@ fn option_items(
       full.push(name.into_owned());
     }
   }
-  let namespace = reflect::reflect(input.db, Root::Config, &full);
+  let namespace = eval::type_at(input.db, Root::Config, &full);
   let (mut items, incomplete) = member_items(input, &namespace, prefix);
   for item in &mut items {
     item.kind = lsp::CompletionItemKind::Property;

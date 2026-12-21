@@ -1,4 +1,4 @@
-//! Resolve selections such as `config.services.web.enable` through reflected
+//! Resolve selections such as `config.services.web.enable` through evaluated
 //! types. Recognise bare option keys only in module definitions.
 
 use std::fmt::Write as _;
@@ -15,7 +15,7 @@ use nib_analysis::{
   },
   scope::{Reference, Resolution},
   syntax::{component_range, inherit_source},
-  types::{Field, Lazy, Name, Root, reflect, type_of},
+  types::{Field, Lazy, Name, Root, eval, type_of},
 };
 use nib_eval::query::{
   options::{OptionDetail, OptionInfo},
@@ -51,8 +51,8 @@ pub(crate) fn selected_field(
 #[must_use]
 pub(crate) fn field_subject(field: &Field) -> Option<Subject> {
   match &field.value {
-    Lazy::Reflect(Root::Config, path) => Some(Subject::Option(path.to_vec())),
-    Lazy::Reflect(Root::Packages, path) => Some(Subject::Package(path.to_vec())),
+    Lazy::Eval(Root::Config, path) => Some(Subject::Option(path.to_vec())),
+    Lazy::Eval(Root::Packages, path) => Some(Subject::Package(path.to_vec())),
     _ => None,
   }
 }
@@ -87,7 +87,7 @@ pub(crate) fn packages_in(
 
 fn package_path(field: &Field) -> Option<Vec<String>> {
   match &field.value {
-    Lazy::Reflect(Root::Packages, path) => Some(path.to_vec()),
+    Lazy::Eval(Root::Packages, path) => Some(path.to_vec()),
     _ => None,
   }
 }
@@ -185,7 +185,7 @@ pub(crate) fn option_key(
   }
   let path = key.path.to_vec();
   matches!(
-    reflect::name(db, Root::Config, &path),
+    eval::name(db, Root::Config, &path),
     Some(Name::Option { .. } | Name::Namespace)
   )
   .then_some((key.range, path))
@@ -219,7 +219,7 @@ pub(crate) fn hover_lines(db: &Database, view: &Evaluated, subject: &Subject) ->
       if let Some(Name::Package {
         alias: true,
         alias_of,
-      }) = reflect::name(db, Root::Packages, path)
+      }) = eval::name(db, Root::Packages, path)
       {
         lines.push(alias_of.map_or_else(
           || "**alias**".to_owned(),

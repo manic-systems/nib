@@ -11,14 +11,15 @@ pub mod apply;
 pub mod bounds;
 pub mod builtins;
 pub mod doc;
+pub mod eval;
 pub mod fixpoint;
 mod generated;
 pub mod infer;
 pub mod model;
-pub mod reflect;
 pub mod text;
 
 pub use apply::{apply, parameter_of, result_of};
+pub use eval::{Evaluation, ModuleArguments, Name, Problem, Root, Severity, source_hash};
 pub use infer::{builtins_type, definition_type, file_type, infer, parameter_type, root_expr};
 pub use model::{
   Attrs,
@@ -36,7 +37,6 @@ pub use model::{
   Type,
 };
 use nixon::{Element, ElementId, TextRange, ast::AstNode as _};
-pub use reflect::{ModuleArguments, Name, Problem, Reflection, Root, Severity, source_hash};
 pub use text::{Limits, parse_signature, parse_type, show};
 
 use crate::{

@@ -1,4 +1,4 @@
-# Reflect the public arguments of an empty module in each context. Never
+# Evaluate the public arguments of an empty module in each context. Never
 # force their values. Per-system modules shadow the outer names with throws.
 { nixpkgs, flakeParts }:
 let

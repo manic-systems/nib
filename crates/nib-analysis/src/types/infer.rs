@@ -894,11 +894,11 @@ fn parameter_bound(db: &dyn Db, lambda: Expr, id: DefinitionId) -> Type {
     return pattern_type(db, lambda).unwrap_or_default();
   }
   if definition.kind == DefinitionKind::NamedParameter
-    && let Some(root) = reflected_root(db, lambda, &definition.name)
+    && let Some(root) = eval_root(db, lambda, &definition.name)
   {
-    let reflected = Lazy::Reflect(root, Arc::new([])).force(db);
-    if !reflected.is_unknown() {
-      return reflected;
+    let evaluated = Lazy::Eval(root, Arc::new([])).force(db);
+    if !evaluated.is_unknown() {
+      return evaluated;
     }
   }
   let uses = parameter_uses(db, lambda.file)
@@ -1020,7 +1020,7 @@ fn flake_outputs(db: &dyn Db, flake: SourceFile) -> Option<Lazy> {
 
 // Only a module's top-level config parameter denotes the configuration.
 // pkgs can occur anywhere. Infer lib separately from Nixpkgs source.
-fn reflected_root(db: &dyn Db, lambda: Expr, name: &str) -> Option<Root> {
+fn eval_root(db: &dyn Db, lambda: Expr, name: &str) -> Option<Root> {
   match name {
     "pkgs" => Some(Root::Packages),
     "config"

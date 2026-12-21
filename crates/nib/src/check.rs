@@ -13,7 +13,7 @@ use nib_analysis::{
   config::{self, Config, EvalSection},
   line_index,
   resolve::normalise,
-  types::Reflection,
+  types::Evaluation,
   workspace,
 };
 use nib_eval::Builtins;
@@ -44,7 +44,7 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
     builtins:       &resolution.builtins,
     names:          discovery.analysis_inputs(&root),
     pipe_operators: resolution.pipe_operators_enabled(),
-    reflection:     if args.eval {
+    evaluation:     if args.eval {
       evaluate(&root, &eval, &discovery)
     } else {
       None
@@ -180,7 +180,7 @@ struct Setup<'a> {
   builtins:       &'a Builtins,
   names:          Inputs,
   pipe_operators: bool,
-  reflection:     Option<Arc<dyn Reflection>>,
+  evaluation:     Option<Arc<dyn Evaluation>>,
 }
 
 fn discover_inputs(root: &Path, eval: &EvalSection) -> nib_eval::Discovery {
@@ -195,15 +195,15 @@ fn evaluate(
   root: &Path,
   eval: &EvalSection,
   discovery: &nib_eval::Discovery,
-) -> Option<Arc<dyn Reflection>> {
+) -> Option<Arc<dyn Evaluation>> {
   if !nib_eval::enabled(eval) {
     eprintln!("nib: warning: `--eval` disabled by `[eval] enable = false` or `NIB_EVAL=0`");
     return None;
   }
   let cancel = nib_eval::Cancel::new();
-  let opened = nib_eval::reflect::open(root, eval, Some(discovery), nib_eval::Cache::user())
+  let opened = nib_eval::snapshot::open(root, eval, Some(discovery), nib_eval::Cache::user())
     .and_then(|(session, _events)| {
-      let target = nib_eval::reflect::target(&session, eval, &cancel)?;
+      let target = nib_eval::snapshot::target(&session, eval, &cancel)?;
       Ok((session, target))
     });
   let (session, target) = match opened {
@@ -225,12 +225,12 @@ fn evaluate(
     },
   };
   eprintln!("nib: evaluating {}", target.configuration.id());
-  let (answers, errors) = nib_eval::reflect::run(&session, &target, &cancel);
+  let (answers, errors) = nib_eval::snapshot::run(&session, &target, &cancel);
   for error in errors {
     eprintln!("nib: warning: evaluating {error}");
   }
-  let entry = nib_eval::reflect::entry_file(session.workspace(), &target);
-  Some(Arc::new(nib_eval::reflect::Evaluation::new(
+  let entry = nib_eval::snapshot::entry_file(session.workspace(), &target);
+  Some(Arc::new(nib_eval::snapshot::EvalSnapshot::new(
     answers,
     &session.workspace().root,
     &entry,
@@ -303,7 +303,7 @@ fn database(inputs: &[Input], setup: &Setup<'_>) -> (Database, Vec<nib_analysis:
   db.set_settings(setup.builtins.globals.clone(), setup.pipe_operators);
   db.set_builtins(setup.builtins.names(), setup.builtins.impure_names());
   db.set_inputs(setup.names.clone());
-  db.set_reflection(setup.reflection.clone());
+  db.set_evaluation(setup.evaluation.clone());
   // Use the same paths as import resolution, keeping the original paths for I/O.
   let files: Vec<_> = inputs
     .iter()

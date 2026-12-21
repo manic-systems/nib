@@ -14,7 +14,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use nib_analysis::{config::EvalSection, types::Reflection as _};
+use nib_analysis::{config::EvalSection, types::Evaluation as _};
 use nib_eval::{
   Cache,
   Cancel,
@@ -25,8 +25,8 @@ use nib_eval::{
   NixCli,
   Run,
   query::DiagnosticsQuery,
-  reflect::{Evaluation, cached, entry_file},
   session::{Event, Query, Session},
+  snapshot::{EvalSnapshot, cached, entry_file},
   target::{Configuration, System, Target},
   workspace::Workspace,
 };
@@ -298,7 +298,7 @@ fn stale_diagnostics_are_not_reported() {
     event.map(|event| (event.kind, event.error)),
     Some((DiagnosticsQuery::KIND, None))
   );
-  let mut evaluation = Evaluation::new(cached(&session, &target), &root, &entry);
+  let mut evaluation = EvalSnapshot::new(cached(&session, &target), &root, &entry);
   assert!(
     evaluation
       .problems(&file)
@@ -311,7 +311,7 @@ fn stale_diagnostics_are_not_reported() {
   // Restarting without changing disk files still serves the cached error.
   {
     let (restarted, _events) = fake.session();
-    let fresh_eval = Evaluation::new(cached(&restarted, &target), &root, &entry);
+    let fresh_eval = EvalSnapshot::new(cached(&restarted, &target), &root, &entry);
     assert!(
       fresh_eval
         .problems(&file)
@@ -353,6 +353,6 @@ fn stale_diagnostics_are_not_reported() {
   let (restarted, _events) = fake.session();
   let from_disk = cached(&restarted, &target);
   assert!(from_disk.diagnostics.as_ref().is_some_and(|d| !d.fresh));
-  let restarted_eval = Evaluation::new(from_disk, &root, &entry);
+  let restarted_eval = EvalSnapshot::new(from_disk, &root, &entry);
   assert_eq!(restarted_eval.problems(&file), Vec::new());
 }
