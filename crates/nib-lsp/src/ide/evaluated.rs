@@ -11,9 +11,10 @@ use nib_analysis::{
     Element,
     TextRange,
     TokenNode,
-    ast::{AstNode as _, AttributePath, Select},
+    ast::{AstNode as _, AttributePath, Inherit, Select},
   },
-  scope::Resolution,
+  scope::{Reference, Resolution},
+  syntax::{component_range, inherit_source},
   types::{Field, Lazy, Name, Root, reflect, type_of},
 };
 use nib_eval::query::{
@@ -63,66 +64,107 @@ pub(crate) fn packages_in(
   analysis: &Analysis,
   range: TextRange,
 ) -> Vec<(TextRange, Vec<String>)> {
-  let package = |field: Option<&Field>| {
-    match field.and_then(field_subject) {
-      Some(Subject::Package(path)) => Some(path),
-      _ => None,
-    }
-  };
-  let selected = |id| {
-    analysis.node(id).is_some_and(|node| {
-      let value = node.parent().and_then(Select::cast).and_then(Select::value);
-      value.is_some_and(|value| value.syntax().id() == node.id())
-    })
-  };
-  let mut found = Vec::new();
-  for reference in analysis.map.references_in(range) {
-    let Resolution::With(withs) = &reference.resolution else {
-      continue;
-    };
-    if selected(reference.element) {
-      continue;
-    }
-    for with in withs {
-      let namespace = with_namespace(db, file, &analysis.map, *with);
-      if let Some(field) = namespace.field(&reference.name) {
-        found.extend(package(Some(field)).map(|path| (reference.range, path)));
-        break;
-      }
-      if !namespace.lacks(&reference.name) {
-        break;
-      }
-    }
-  }
-  let selections = analysis
+  let mut found = analysis
+    .map
+    .references_in(range)
+    .filter_map(|reference| with_package(db, file, analysis, reference))
+    .collect::<Vec<_>>();
+  for node in analysis
     .parsed
     .root()
     .descendants()
     .filter_map(Element::as_node)
     .filter(|node| node.range().intersect(range).is_some())
-    .filter_map(Select::cast);
-  for select in selections {
-    let (Some(value), Some(path)) = (select.value(), select.path()) else {
-      continue;
-    };
-    let mut current = type_of(db, file, value.syntax().id());
-    let mut components = path.components().peekable();
-    while let Some(component) = components.next() {
-      let Some(name) = component.static_name() else {
-        break;
-      };
-      if components.peek().is_none() {
-        if range.contains_range(component.range())
-          && let Some(path) = package(current.field(&name))
-        {
-          found.push((component.range(), path));
-        }
-        break;
-      }
-      current = current.attribute(db, &name);
+  {
+    if let Some(select) = Select::cast(node) {
+      found.extend(select_package(db, file, select, range));
+    } else if let Some(inherit) = Inherit::cast(node) {
+      inherit_packages(db, file, inherit, range, &mut found);
     }
   }
   found
+}
+
+fn package_path(field: &Field) -> Option<Vec<String>> {
+  match &field.value {
+    Lazy::Reflect(Root::Packages, path) => Some(path.to_vec()),
+    _ => None,
+  }
+}
+
+fn with_package(
+  db: &Database,
+  file: SourceFile,
+  analysis: &Analysis,
+  reference: &Reference,
+) -> Option<(TextRange, Vec<String>)> {
+  let Resolution::With(withs) = &reference.resolution else {
+    return None;
+  };
+  let is_select_base = analysis.node(reference.element).is_some_and(|node| {
+    node
+      .parent()
+      .and_then(Select::cast)
+      .and_then(Select::value)
+      .is_some_and(|value| value.syntax().id() == node.id())
+  });
+  if is_select_base {
+    return None;
+  }
+  for with in withs {
+    let namespace = with_namespace(db, file, &analysis.map, *with);
+    if let Some(field) = namespace.field(&reference.name) {
+      return Some((reference.range, package_path(field)?));
+    }
+    if !namespace.lacks(&reference.name) {
+      return None;
+    }
+  }
+  None
+}
+
+fn select_package(
+  db: &Database,
+  file: SourceFile,
+  select: Select<'_, '_>,
+  range: TextRange,
+) -> Option<(TextRange, Vec<String>)> {
+  let mut current = type_of(db, file, select.value()?.syntax().id());
+  let mut components = select.path()?.components().peekable();
+  while let Some(component) = components.next() {
+    let name = component.static_name()?;
+    if components.peek().is_none() {
+      let target = component.range();
+      return range
+        .contains_range(target)
+        .then(|| package_path(current.field(&name)?))
+        .flatten()
+        .map(|path| (target, path));
+    }
+    current = current.attribute(db, &name);
+  }
+  None
+}
+
+fn inherit_packages(
+  db: &Database,
+  file: SourceFile,
+  inherit: Inherit<'_, '_>,
+  range: TextRange,
+  out: &mut Vec<(TextRange, Vec<String>)>,
+) {
+  let Some(source) = inherit_source(inherit) else {
+    return;
+  };
+  let namespace = type_of(db, file, source.id());
+  out.extend(inherit.attributes().filter_map(|component| {
+    let target = component_range(component);
+    if !range.contains_range(target) {
+      return None;
+    }
+    let name = component.static_name()?;
+    Some((target, package_path(namespace.field(&name)?)?))
+  }));
 }
 
 /// Returns the option a key of a module's definitions names, with the
