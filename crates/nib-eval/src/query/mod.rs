@@ -165,12 +165,6 @@ target_query! {
     excluded: Vec<String>,
   }
 
-  /// One option in detail ([`options::option_detail`]).
-  OptionDetailQuery = options::option_detail, "option-detail", heavy = false,
-  options::OptionDetail {
-    path: Vec<String>,
-  }
-
   /// The names of a package set ([`packages::package_names`]).
   PackageNamesQuery = packages::package_names, "package-names", heavy = false,
   packages::PackageNames {}
@@ -198,5 +192,41 @@ target_query! {
   PackageVersionQuery = packages::package_version, "package-version", heavy = false,
   Option<String> {
     path: Vec<String>,
+  }
+}
+
+/// One option in detail ([`options::option_detail`]).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OptionDetailQuery {
+  pub target:        Target,
+  pub template_path: Vec<String>,
+  pub instance_path: Option<Vec<String>>,
+}
+
+impl Query for OptionDetailQuery {
+  type Output = options::OptionDetail;
+
+  const HEAVY: bool = false;
+  const KIND: &'static str = "option-detail";
+
+  fn identity(&self) -> String {
+    let path = self.instance_path.as_deref().unwrap_or(&self.template_path);
+    format!("{} {}", self.target.configuration.id(), path.join("."))
+  }
+
+  fn evaluate(
+    &self,
+    backend: &NixCli,
+    workspace: &Workspace,
+    run: &Run,
+  ) -> Result<Self::Output, EvalError> {
+    options::option_detail(
+      backend,
+      workspace,
+      &self.target,
+      &self.template_path,
+      self.instance_path.as_deref(),
+      run,
+    )
   }
 }

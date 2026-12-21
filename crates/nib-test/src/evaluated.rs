@@ -13,11 +13,11 @@
 //! type = "boolean"
 //! shape = { kind = "bool" }       # a nib_eval TypeShape
 //! description = "Whether to serve."
-//! default = "false"
-//! example = "true"
 //! declared = "modules/web.nix:3"
 //! renamed = "services.web.on"     # or removed = "message"
-//! value = "true"                  # the option's detail
+//! default = "false"               # the option's detail
+//! example = "true"
+//! value = "true"
 //! definitions = [{ file = "configuration.nix", value = "true" }]
 //!
 //! [[packages]]
@@ -184,8 +184,6 @@ impl OptionEntry {
       type_name: self.type_name.clone(),
       shape: self.shape.clone().unwrap_or(TypeShape::Anything),
       description: self.description.clone(),
-      default: self.default.clone(),
-      example: self.example.clone(),
       declarations: self
         .declared
         .iter()
@@ -211,9 +209,15 @@ impl OptionEntry {
         value: definition.value.clone(),
       }
     });
-    (self.value.is_some() || !self.definitions.is_empty()).then(|| {
+    (self.default.is_some()
+      || self.example.is_some()
+      || self.value.is_some()
+      || !self.definitions.is_empty())
+    .then(|| {
       OptionDetail {
-        value:       Ok(self.value.clone()),
+        default:     self.default.clone(),
+        example:     self.example.clone(),
+        value:       self.value.clone().map(Ok),
         definitions: Ok(definitions.collect()),
       }
     })

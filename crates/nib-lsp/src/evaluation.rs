@@ -106,15 +106,33 @@ impl Evaluated {
   /// one in the background when it is missing or stale.
   #[must_use]
   pub(crate) fn option_detail(&self, path: &[String]) -> Option<Cached<OptionDetail>> {
+    let template_path = self
+      .evaluation
+      .option(path)
+      .map_or_else(|| path.to_vec(), |info| info.path.clone());
+    // Unlike in `is_placeholder`, `*` counts as a name here: configurations
+    // do have attributes literally called `"*"`.
+    let instance_path = (!path
+      .iter()
+      .any(|segment| segment.starts_with('<') && segment.ends_with('>')))
+    .then(|| path.to_vec());
+    let key = path.join(".");
+    let template_key = template_path.join(".");
     self.detail(
       true,
       |target| {
         OptionDetailQuery {
           target,
-          path: path.to_vec(),
+          template_path,
+          instance_path,
         }
       },
-      |given| given.options.get(&path.join(".")),
+      |given| {
+        given
+          .options
+          .get(&key)
+          .or_else(|| given.options.get(&template_key))
+      },
     )
   }
 

@@ -229,18 +229,16 @@ fn queries_eval_fixture() -> TestResult {
 
   // Option tree.
   let tree = option_tree(&backend, &workspace, &machine, &[], &run)?;
-  assert_eq!(tree.excluded, ["services.web.fragile"]);
+  assert!(tree.excluded.is_empty(), "{:?}", tree.excluded);
   assert!(
     tree
       .find(&["services", "web", "fragile"])
-      .is_some_and(|o| o.incomplete)
+      .is_some_and(|o| !o.incomplete)
   );
   let port = tree
     .find(&["services", "web", "port"])
     .ok_or("missing port")?;
   assert_eq!(port.shape, TypeShape::Int);
-  assert_eq!(port.default.as_deref(), Some("80"));
-  assert_eq!(port.example.as_deref(), Some("8080"));
   assert_eq!(port.description.as_deref(), Some("The port."));
   assert_eq!(
     port.declarations.first().map(|d| d.file.clone()),
@@ -252,11 +250,7 @@ fn queries_eval_fixture() -> TestResult {
       values: vec!["quiet".into(), "loud".into()],
     })
   );
-  assert!(
-    tree
-      .find(&["services", "web", "secret"])
-      .is_some_and(|o| o.default.is_none())
-  );
+  assert!(tree.find(&["services", "web", "secret"]).is_some());
   assert_eq!(
     tree.find(&["services", "web", "users"]).map(|o| &o.shape),
     Some(&TypeShape::AttrsOf {
@@ -292,14 +286,18 @@ fn queries_eval_fixture() -> TestResult {
 
   // Option detail.
   let path = |text: &str| text.split('.').map(str::to_owned).collect::<Vec<_>>();
+  let port_path = path("services.web.port");
   let detail = option_detail(
     &backend,
     &workspace,
     &machine,
-    &path("services.web.port"),
+    &port_path,
+    Some(&port_path),
     &run,
   )?;
-  assert_eq!(detail.value, Ok(Some("80".to_owned())));
+  assert_eq!(detail.default.as_deref(), Some("80"));
+  assert_eq!(detail.example.as_deref(), Some("8080"));
+  assert_eq!(detail.value, Some(Ok("80".to_owned())));
   assert!(
     detail
       .definitions
@@ -307,22 +305,50 @@ fn queries_eval_fixture() -> TestResult {
       .flatten()
       .any(|d| d.file == dir.join("configuration.nix"))
   );
+  let secret = option_detail(
+    &backend,
+    &workspace,
+    &machine,
+    &path("services.web.secret"),
+    None,
+    &run,
+  )?;
+  assert!(secret.default.is_none());
+  let shell_template = path("services.web.users.<name>.shell");
+  let shell_instance = path("services.web.users.alice.shell");
   let shell = option_detail(
     &backend,
     &workspace,
     &machine,
-    &path("services.web.users.alice.shell"),
+    &shell_template,
+    Some(&shell_instance),
     &run,
   )?;
-  assert_eq!(shell.value, Ok(Some("\"sh\"".to_owned())));
+  assert_eq!(shell.value, Some(Ok("\"sh\"".to_owned())));
+  let fragile_path = path("services.web.fragile");
+  let fragile = option_detail(
+    &backend,
+    &workspace,
+    &machine,
+    &fragile_path,
+    Some(&fragile_path),
+    &run,
+  )?;
+  assert!(fragile.default.is_none());
+  assert_eq!(fragile.example.as_deref(), Some("\"sturdy\""));
+  assert_eq!(fragile.value, None);
+  assert_eq!(fragile.definitions, Ok(Vec::new()));
   let failing = option_detail(
     &backend,
     &workspace,
     &unbuildable,
-    &path("services.web.port"),
+    &port_path,
+    Some(&port_path),
     &run,
   )?;
-  assert!(matches!(&failing.value, Err(f) if f.message.contains("missing")));
+  assert_eq!(failing.default.as_deref(), Some("80"));
+  assert_eq!(failing.example.as_deref(), Some("8080"));
+  assert!(matches!(&failing.value, Some(Err(f)) if f.message.contains("missing")));
   assert!(failing.definitions.is_err());
 
   // Packages & aliases.

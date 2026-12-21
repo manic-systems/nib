@@ -439,9 +439,9 @@ range 3:16-3:22 (markdown)
   |
   | Whether to serve.
   |
-  | default: `false`
-  |
   | declared in `$CASE/modules/web.nix:3`
+  |
+  | default: `false`
   |
   | value: `true`
   |
@@ -460,13 +460,11 @@ range 7:16-7:20 (markdown)
   |
   | The port.
   |
+  | declared in `$CASE/modules/web.nix:4`
+  |
   | default: `80`
   |
   | example: `8080`
-  |
-  | declared in `$CASE/modules/web.nix:4`
-  |
-  | *being evaluated*
 
 -- configuration.nix:7:46-7:47 hover
 range 7:46-7:52 (markdown)
@@ -480,9 +478,9 @@ range 7:46-7:52 (markdown)
   |
   | Whether to serve.
   |
-  | default: `false`
-  |
   | declared in `$CASE/modules/web.nix:3`
+  |
+  | default: `false`
   |
   | value: `true`
   |
