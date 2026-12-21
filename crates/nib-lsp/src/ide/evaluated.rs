@@ -29,17 +29,27 @@ use crate::{
 
 const MAX_DEFINITIONS: usize = 8;
 
-/// Returns the field `token`, an attribute name after `.` in a selection
-/// or `?`, selects, when the type of the value it is selected from has it.
+/// Returns the field `token` names, after `.` in a selection or `?`, or in
+/// `inherit (source) ...;`, when the type of the value it is selected from
+/// or inherited from has it.
 #[must_use]
 pub(crate) fn selected_field(
   db: &Database,
   file: SourceFile,
   token: TokenNode<'_, '_>,
 ) -> Option<Field> {
-  let path = AttributePath::cast(token.parent())?;
-  let found = super::path_attribute(db, file, path, token.range())?;
-  (!found.key).then(|| found.field().cloned())?
+  if let Some(path) = AttributePath::cast(token.parent()) {
+    let found = super::path_attribute(db, file, path, token.range())?;
+    return (!found.key).then(|| found.field().cloned())?;
+  }
+  let inherit =
+    Inherit::cast(token.parent()).or_else(|| token.parent().parent().and_then(Inherit::cast))?;
+  let source = inherit_source(inherit)?;
+  let component = inherit
+    .attributes()
+    .find(|component| component_range(*component).contains_range(token.range()))?;
+  let name = component.static_name()?;
+  type_of(db, file, source.id()).field(&name).cloned()
 }
 
 #[must_use]
@@ -107,21 +117,13 @@ fn select_package(
   select: Select<'_, '_>,
   range: TextRange,
 ) -> Option<(TextRange, Arc<[String]>)> {
-  let mut current = type_of(db, file, select.value()?.syntax().id());
-  let mut components = select.path()?.components().peekable();
-  while let Some(component) = components.next() {
-    let name = component.static_name()?;
-    if components.peek().is_none() {
-      let target = component.range();
-      return range
-        .contains_range(target)
-        .then(|| current.field(&name)?.package_path(db))
-        .flatten()
-        .map(|path| (target, path));
-    }
-    current = current.attribute(db, &name);
+  let path = select.path()?;
+  let target = path.components().last()?.range();
+  if !range.contains_range(target) {
+    return None;
   }
-  None
+  let found = super::path_attribute(db, file, path, target)?;
+  Some((target, found.field()?.package_path(db)?))
 }
 
 fn inherit_packages(
