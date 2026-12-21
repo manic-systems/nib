@@ -1,6 +1,6 @@
 //! Gradual types, lazy values and their environments.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use nixon::{ElementId, TextRange};
 
@@ -150,21 +150,48 @@ impl Field {
   /// `inherit` to the original binding if needed.
   #[must_use]
   pub fn doc(&self, db: &dyn Db) -> Option<Doc> {
-    let mut field = std::borrow::Cow::Borrowed(self);
-    // Inherits of inherits are followed a few times, not around cycles.
-    for _ in 0..8 {
-      if let Some(doc) = field
+    self.follow(db, |field| {
+      field
         .doc
         .clone()
         .or_else(|| field.sites.first()?.doc_comment(db))
-      {
-        return Some(doc);
+    })
+  }
+
+  /// Returns the root and attribute path evaluated by this field,
+  /// following `inherit` / attribute chains if needed.
+  #[must_use]
+  pub fn eval_path(&self, db: &dyn Db) -> Option<(Root, Arc<[String]>)> {
+    self.follow(db, |field| {
+      match &field.value {
+        Lazy::Eval(root, path) => Some((*root, Arc::clone(path))),
+        _ => None,
+      }
+    })
+  }
+
+  /// Returns the package path inside `pkgs` if this field refers to an
+  /// evaluated package.
+  #[must_use]
+  pub fn package_path(&self, db: &dyn Db) -> Option<Arc<[String]>> {
+    match self.eval_path(db)? {
+      (Root::Packages, path) => Some(path),
+      _ => None,
+    }
+  }
+
+  fn follow<T>(&self, db: &dyn Db, mut check: impl FnMut(&Self) -> Option<T>) -> Option<T> {
+    let mut field = Cow::Borrowed(self);
+    // Inherits of inherits are followed a few times, not around cycles.
+    for _ in 0..8 {
+      if let Some(result) = check(&field) {
+        return Some(result);
       }
       let Lazy::Attribute { value, name, .. } = &field.value else {
         return None;
       };
       let source = value.force(db).field(name)?.clone();
-      field = std::borrow::Cow::Owned(source);
+      field = Cow::Owned(source);
     }
     None
   }
