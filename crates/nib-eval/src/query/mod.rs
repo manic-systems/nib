@@ -15,6 +15,7 @@ use crate::{
   EvalError,
   NixCli,
   Run,
+  cache::{Digest, hash_key},
   eval::json_literal,
   session::Query,
   target::Target,
@@ -87,10 +88,15 @@ impl Query for ConfigurationsQuery {
   type Output = crate::target::Configurations;
 
   const HEAVY: bool = false;
+  const PERSIST: bool = true;
   const KIND: &'static str = "configurations";
 
   fn identity(&self) -> String {
     format!("{:?} {:?} {:?}", self.configured, self.host, self.user)
+  }
+
+  fn key_digest(&self) -> Digest {
+    hash_key(&(Self::KIND, &self.configured, &self.host, &self.user))
   }
 
   fn evaluate(
@@ -114,7 +120,7 @@ impl Query for ConfigurationsQuery {
 macro_rules! target_query {
   ($(
     $(#[$doc:meta])*
-    $name:ident = $function:path, $kind:literal, heavy = $heavy:literal, $output:ty {
+    $name:ident = $function:path, $kind:literal, heavy = $heavy:literal, persist = $persist:literal, $output:ty {
       $($(#[$field_doc:meta])* $field:ident: $type:ty,)*
       $(; $($(#[$extra_doc:meta])* $extra:ident: $extra_type:ty,)*)?
     }
@@ -131,10 +137,19 @@ macro_rules! target_query {
       type Output = $output;
 
       const HEAVY: bool = $heavy;
+      const PERSIST: bool = $persist;
       const KIND: &'static str = $kind;
 
       fn identity(&self) -> String {
         [self.target.configuration.id() $(, self.$field.join("."))*].join(" ")
+      }
+
+      fn key_digest(&self) -> Digest {
+        hash_key(&(
+          Self::KIND,
+          &self.target.configuration
+          $(, &self.$field)*
+        ))
       }
 
       fn evaluate(
@@ -158,7 +173,7 @@ macro_rules! target_query {
 
 target_query! {
   /// Every option of a configuration ([`options::option_tree`]).
-  OptionTreeQuery = options::option_tree, "option-tree", heavy = true, options::OptionTree {
+  OptionTreeQuery = options::option_tree, "option-tree", heavy = true, persist = true, options::OptionTree {
     ;
     /// Skip options excluded by the previous query. This hint does
     /// not affect the cache key.
@@ -166,30 +181,30 @@ target_query! {
   }
 
   /// The names of a package set ([`packages::package_names`]).
-  PackageNamesQuery = packages::package_names, "package-names", heavy = false,
+  PackageNamesQuery = packages::package_names, "package-names", heavy = false, persist = true,
   packages::PackageNames {}
 
   /// One package in detail ([`packages::package_detail`]).
-  PackageDetailQuery = packages::package_detail, "package-detail", heavy = false,
+  PackageDetailQuery = packages::package_detail, "package-detail", heavy = false, persist = false,
   packages::PackageDetail {
     /// The package's path inside `pkgs`.
     path: Vec<String>,
   }
 
   /// The module graph ([`graph::module_graph`]).
-  ModuleGraphQuery = graph::module_graph, "module-files", heavy = true, graph::ModuleGraph {}
+  ModuleGraphQuery = graph::module_graph, "module-files", heavy = true, persist = true, graph::ModuleGraph {}
 
   /// The names a configuration passes its modules
   /// ([`arguments::module_arguments`]).
-  ModuleArgumentsQuery = arguments::module_arguments, "module-arguments", heavy = false,
+  ModuleArgumentsQuery = arguments::module_arguments, "module-arguments", heavy = false, persist = true,
   arguments::ModuleArguments {}
 
   /// Evaluation diagnostics for a rebuild ([`diagnostics::diagnostics`]).
-  DiagnosticsQuery = diagnostics::diagnostics, "diagnostics", heavy = true,
+  DiagnosticsQuery = diagnostics::diagnostics, "diagnostics", heavy = true, persist = true,
   diagnostics::Diagnostics {}
 
   /// The version of one package ([`packages::package_version`]).
-  PackageVersionQuery = packages::package_version, "package-version", heavy = false,
+  PackageVersionQuery = packages::package_version, "package-version", heavy = false, persist = false,
   Option<String> {
     path: Vec<String>,
   }
@@ -207,11 +222,21 @@ impl Query for OptionDetailQuery {
   type Output = options::OptionDetail;
 
   const HEAVY: bool = false;
+  const PERSIST: bool = false;
   const KIND: &'static str = "option-detail";
 
   fn identity(&self) -> String {
     let path = self.instance_path.as_deref().unwrap_or(&self.template_path);
     format!("{} {}", self.target.configuration.id(), path.join("."))
+  }
+
+  fn key_digest(&self) -> Digest {
+    hash_key(&(
+      Self::KIND,
+      &self.target.configuration,
+      &self.template_path,
+      &self.instance_path,
+    ))
   }
 
   fn evaluate(

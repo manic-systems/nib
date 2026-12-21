@@ -2,11 +2,23 @@
 //!
 //! Listing argument names avoids forcing values such as `pkgs`.
 
+use std::path::Path;
+
 use nib_analysis::arguments::Parameters;
 use serde::{Deserialize, Serialize};
 
 use super::run;
-use crate::{EvalError, NixCli, Run, target::Target, workspace::Workspace};
+use crate::{
+  Cache,
+  Context,
+  EvalError,
+  NixCli,
+  Run,
+  eval::json_literal,
+  hash_key,
+  target::Target,
+  workspace::Workspace,
+};
 
 /// The module arguments query.
 pub const ARGUMENTS_NIX: &str = include_str!("../nix/arguments.nix");
@@ -34,17 +46,25 @@ pub fn module_arguments(
   run(backend, workspace, target, ARGUMENTS_NIX, &(), run_with)
 }
 
+pub(crate) const PARAMETERS: &str = "parameters";
+
+/// Whether `path` is in the Nix store, where nothing changes.
+pub(crate) fn in_store(path: &Path) -> bool {
+  let store = crate::store::store_dir(&|name| std::env::var_os(name));
+  !store.is_empty() && path.starts_with(store)
+}
+
 // Package signatures must work even in a checkout with no system configuration.
+// Those of a store path are cached on disk. Source locations do not include all
+// transitive inputs, so those of mutable trees are not.
 #[must_use]
 pub(crate) fn function_args(
   backend: &NixCli,
-  cache: Option<&crate::Cache>,
-  root: &std::path::Path,
+  cache: Option<&Cache>,
+  root: &Path,
   path: &[String],
   run: &Run,
-  provisional: impl FnOnce(Parameters),
 ) -> Option<Parameters> {
-  use crate::{Answer, Context, eval::json_literal};
   const QUERY: &str = include_str!("../nix/function-args.nix");
   let root = root.canonicalize().ok()?;
   let expression = format!(
@@ -52,48 +72,14 @@ pub(crate) fn function_args(
     nib_analysis::syntax::quote(root.to_str()?),
     json_literal(&path)
   );
-  let store = crate::store::store_dir(&|key| std::env::var_os(key));
-  let immutable = !store.is_empty() && root.starts_with(store);
-  let key = format!("{}\n{expression}", backend.cache_key());
-  // Source locations do not include all transitive inputs. Always refresh
-  // mutable trees, even when all reported definitions still match.
-  let stamps = |parameters: &Parameters| {
-    if immutable {
-      return String::new();
-    }
-    let paths = parameters
-      .fields
-      .values()
-      .filter_map(|f| Some(&f.position.as_ref()?.file))
-      .filter(|path| path.starts_with(&root))
-      .collect::<std::collections::BTreeSet<_>>();
-    paths
-      .into_iter()
-      .map(|path| crate::key::stamp(path))
-      .collect::<Vec<_>>()
-      .join("\n")
+  let cache = cache.filter(|_| in_store(&root));
+  let key = hash_key(&(backend.cache_key(), &expression));
+  let evaluate = || {
+    let value = backend.eval(&expression, &Context::default(), run).ok();
+    let value = value.filter(|_| !run.cancel.is_cancelled()).ok_or(())?;
+    serde_json::from_value(value).map_err(|_| ())
   };
-  if let Some(answer) =
-    cache.and_then(|cache| cache.load::<Answer<Parameters>>("answer-parameters", &key))
-  {
-    if immutable {
-      return Some(answer.value);
-    }
-    if !answer.depends.is_empty() && answer.depends == stamps(&answer.value) {
-      provisional(answer.value);
-    }
-  }
-  let value = backend.eval(&expression, &Context::default(), run).ok()?;
-  let value = serde_json::from_value(value).ok()?;
-  let answer = Answer {
-    depends: stamps(&value),
-    value,
-  };
-  if run.cancel.is_cancelled() {
-    return None;
-  }
-  if let Some(cache) = cache {
-    let _ = cache.store("answer-parameters", &key, &answer);
-  }
-  Some(answer.value)
+  Cache::or_compute(cache, Some(&root), PARAMETERS, &key, evaluate)
+    .ok()
+    .map(|(parameters, _)| parameters)
 }

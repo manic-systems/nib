@@ -1,60 +1,224 @@
+//! Compressed on-disk cache for evaluation results.
+//!
+//! # Layout
+//!
+//! All files live under `<cache-dir>/v{FORMAT}/`, where `<cache-dir>` is
+//! `$XDG_CACHE_HOME/nib` by default:
+//!
+//! ```text
+//! v{FORMAT}/
+//!   builtins-<key-hash>.bin          Cached backend probe results.
+//!   last-clean                       Timestamp marker for [`Cache::clean_if_due`].
+//!   roots/<root-hash>/               One directory per source tree.
+//!     meta                           The tree's path (for dead-worktree GC).
+//!     lookup-<key-hash>.bin          Cached `NIX_PATH` / pin lookup entries.
+//!     <kind>-<key-hash>.bin          Answers and package signatures.
+//! ```
+//!
+//! Putting everything under a version directory lets future format bumps drop
+//! obsolete caches with a single `remove_dir_all`. Cleanup removes only older
+//! `v<N>` directories (`N < FORMAT`). An older build therefore never touches
+//! the cache of a newer one, but starts cold after a newer one has cleaned.
+//!
+//! File names carry the hash of the whole key, so several Nix/Lix binaries,
+//! `NIX_CONFIG`/`NIX_PATH` settings and targets coexist without re-probing on
+//! every switch. The `meta` file of each `roots/<root-hash>/` directory names
+//! its tree, so temporary checkouts, deleted worktrees and garbage-collected
+//! store paths are purged on the next clean instead of lingering until
+//! [`MAX_AGE`].
+//!
+//! # Format and concurrency
+//!
+//! Every file starts with a 4-byte magic header (`NIB` + [`FORMAT`]) (wow,
+//! what a crazy header!) followed by a deflate-compressed `MessagePack`
+//! (see `rmp-serde` for more info) payload encoded with named fields
+//! (`to_vec_named`) so field reordering cannot silently mis-decode across
+//! structs. Writes go to a sibling `NamedTempFile` which gets atomically
+//! renamed. (This is _probably_ overkill, but who knows? I did pay attention
+//! to Linux 101 and need to flex my skills, so in it stays.)
+//!
+//! Atomic files give us lock-free concurrency across simultaneous `nib lsp` and
+//! `nib check` processes, immediate disk reclamation on deletion, and zero C
+//! dependencies (yippee!). `MessagePack` + deflate compresses repetitive Nix
+//! paths, shapes, and prose ~8–15× while handling `serde_json::Value` (inside
+//! `TypeShape::Enum`) natively, which means we don't have to maintain any
+//! codecs by hand.
+//!
+//! # Freshness and eviction
+//!
+//! Each [`Answer`] embeds an opaque 32-byte SHA-256 `depends` digest rather
+//! than encoding the workspace fingerprint in the filename. Edits therefore
+//! overwrite the same file instead of creating a new one per save, and callers
+//! can still serve stale answers during a background refresh.
+//!
+//! Cache hits refresh file mtimes at most once per hour, approximating LRU
+//! without amplifying writes on every read. [`Cache::clean_if_due`] runs at
+//! worker startup and after storing an answer, and cleans at most once per
+//! hour. [`Cache::clean`] goes by names, sizes and mtimes and never reads an
+//! entry:
+//!
+//! 1. Deletes legacy top-level `*.json`/`.tmp*` files and older `v<N>`
+//!    directories.
+//! 2. Removes `roots/<root-hash>/` directories whose tree no longer exists,
+//!    plus stale `.tmp*` files (> 1 hour old).
+//! 3. Keeps the newest entries within [`MAX_AGE`] (7 days) and [`MAX_BYTES`]
+//!    (32 MiB).
+//! 4. Removes root directories left without entries for an hour.
+
 use std::{
-  fs,
-  io::{self, Write as _},
+  ffi::OsString,
+  fs::{self, DirEntry},
+  hash::{Hash, Hasher},
+  io::{self, Read as _, Write as _},
   path::{Path, PathBuf},
   time::{Duration, SystemTime},
 };
 
+use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
+use nib_analysis::hash::encode_base16;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tempfile::NamedTempFile;
 
-use crate::{
-  Builtins,
-  Implementation,
-  key::{fnv1a, xdg_dir},
-};
+use crate::{Builtins, Implementation, key::xdg_dir};
 
-pub(crate) const FORMAT: u32 = 4;
+pub(crate) const FORMAT: u8 = 1;
+
+const MAGIC: [u8; 4] = [b'N', b'I', b'B', FORMAT];
+
+const HOUR: Duration = Duration::from_hours(1);
+
+/// Maximum bytes of cache files kept by default.
+pub(crate) const MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Default maximum age since last access or write.
+pub(crate) const MAX_AGE: Duration = Duration::from_hours(7 * 24);
+
+/// SHA-256 digest used for cache keys and dependency tokens.
+pub type Digest = [u8; 32];
+
+struct Sha256(hmac_sha256::Hash);
+
+impl Hasher for Sha256 {
+  fn write(&mut self, bytes: &[u8]) {
+    self.0.update(bytes);
+  }
+
+  // Required by the trait. `hash_key` takes the whole digest instead.
+  fn finish(&self) -> u64 {
+    self
+      .0
+      .finalize()
+      .iter()
+      .take(8)
+      .fold(0, |short, byte| short << 8 | u64::from(*byte))
+  }
+}
+
+/// Returns the digest of a structured cache key.
+///
+/// [`Hash`] delimits strings and slices, so neighbouring fields cannot run
+/// into each other.
+#[must_use]
+pub fn hash_key(key: &impl Hash) -> Digest {
+  let mut hasher = Sha256(hmac_sha256::Hash::new());
+  key.hash(&mut hasher);
+  hasher.0.finalize()
+}
 
 /// Builtins and probe results for one backend.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct Cached {
+pub(crate) struct Cached {
   /// The implementation, so a hit needs no `--version`.
-  pub implementation: Implementation,
-  pub builtins:       Builtins,
-  /// Whether the implementation accepts pipe operators, when the probe was
-  /// conclusive.
-  pub pipe_operators: Option<bool>,
+  pub(crate) implementation: Implementation,
+  pub(crate) builtins:       Builtins,
+  /// Whether the implementation accepts pipe operators, when conclusive.
+  pub(crate) pipe_operators: Option<bool>,
+}
+
+/// A stored answer and what it was computed from.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct Answer<T> {
+  /// Dependency snapshot used to detect stale answers.
+  pub(crate) depends: Digest,
+  pub(crate) value:   T,
 }
 
 #[derive(Deserialize, Serialize)]
 struct Entry<T> {
-  format: u32,
-  key:    String,
-  #[serde(flatten)]
-  cached: T,
+  key:   Digest,
+  value: T,
 }
 
-/// A directory of cached query results.
+fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+  let parent = path
+    .parent()
+    .ok_or_else(|| io::Error::other("cache path has no parent"))?;
+  fs::create_dir_all(parent)?;
+  let mut encoder = DeflateEncoder::new(MAGIC.to_vec(), Compression::default());
+  encoder.write_all(&rmp_serde::to_vec_named(value).map_err(io::Error::other)?)?;
+  let mut temporary = NamedTempFile::new_in(parent)?;
+  temporary.write_all(&encoder.finish()?)?;
+  temporary.persist(path)?;
+  Ok(())
+}
+
+fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+  let mut raw = Vec::new();
+  DeflateDecoder::new(bytes.strip_prefix(&MAGIC)?)
+    .read_to_end(&mut raw)
+    .ok()?;
+  rmp_serde::from_slice(&raw).ok()
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+  path.metadata().ok()?.modified().ok()
+}
+
+fn older_than_an_hour(path: &Path) -> bool {
+  modified(path).is_some_and(|time| time.elapsed().unwrap_or_default() > HOUR)
+}
+
+fn list(dir: &Path) -> impl Iterator<Item = DirEntry> {
+  fs::read_dir(dir)
+    .into_iter()
+    .flatten()
+    .filter_map(Result::ok)
+}
+
+fn is_temporary(entry: &DirEntry) -> bool {
+  entry.file_name().to_string_lossy().starts_with(".tmp")
+}
+
+fn has_extension(entry: &DirEntry, extension: &str) -> bool {
+  entry.path().extension().is_some_and(|e| e == extension)
+}
+
+// Any other error, such as running out of file descriptors, says nothing
+// about the tree.
+fn is_dead(root_dir: &Path) -> bool {
+  match fs::read(root_dir.join("meta")) {
+    Ok(meta) => {
+      decode::<OsString>(&meta)
+        .is_some_and(|root| matches!(Path::new(&root).try_exists(), Ok(false)))
+    },
+    Err(error) => error.kind() == io::ErrorKind::NotFound && older_than_an_hour(root_dir),
+  }
+}
+
+/// A directory of compressed query results.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Cache {
   dir: PathBuf,
 }
 
 impl Cache {
-  /// Cache namespace for [`Cached`] builtins.
-  pub const BUILTINS: &str = "builtins";
-  /// Cache namespace for [`crate::inputs::LookupAnswer`].
-  pub const LOOKUP: &str = "lookup";
-
-  /// Returns a cache in `dir`, which is created when first written.
+  /// Returns a cache in `dir`, created lazily on first write.
   #[must_use]
   pub fn new(dir: impl Into<PathBuf>) -> Self {
     Self { dir: dir.into() }
   }
 
   /// Uses `$XDG_CACHE_HOME/nib` if absolute, otherwise `$HOME/.cache/nib`.
-  ///
-  /// Returns `None` if neither is available.
   #[must_use]
   pub fn user() -> Option<Self> {
     xdg_dir(
@@ -66,283 +230,241 @@ impl Cache {
     .map(|base| Self::new(base.join("nib")))
   }
 
-  fn file(&self, kind: &str, key: &str) -> PathBuf {
-    self
-      .dir
-      .join(format!("{kind}-{:016x}.json", fnv1a(key.as_bytes())))
+  fn version_dir(&self) -> PathBuf {
+    self.dir.join(format!("v{FORMAT}"))
   }
 
-  /// Reads an entry, ignoring unreadable files and mismatched keys or formats.
-  #[must_use]
-  pub fn load<T: DeserializeOwned>(&self, kind: &str, key: &str) -> Option<T> {
-    let text = fs::read_to_string(self.file(kind, key)).ok()?;
-    let entry = serde_json::from_str::<Entry<T>>(&text).ok()?;
-    (entry.format == FORMAT && entry.key == key).then_some(entry.cached)
+  fn root_dir(&self, root: &Path) -> PathBuf {
+    let hash = encode_base16(&hash_key(&root));
+    self.version_dir().join("roots").join(hash)
   }
 
-  /// Replaces an entry by renaming a completed temporary file into place.
+  fn file(&self, root: Option<&Path>, kind: &str, key: &Digest) -> PathBuf {
+    root
+      .map_or_else(|| self.version_dir(), |root| self.root_dir(root))
+      .join(format!("{kind}-{}.bin", encode_base16(key)))
+  }
+
+  /// Reads the entry for `key`, which belongs to the tree at `root` if given.
+  /// Ignores unreadable files.
+  pub(crate) fn load<T: DeserializeOwned>(
+    &self,
+    root: Option<&Path>,
+    kind: &str,
+    key: &Digest,
+  ) -> Option<T> {
+    let path = self.file(root, kind, key);
+    let entry = decode::<Entry<T>>(&fs::read(&path).ok()?)?;
+    if entry.key != *key {
+      return None;
+    }
+    if older_than_an_hour(&path)
+      && let Ok(file) = fs::File::options().write(true).open(&path)
+    {
+      let _ = file.set_modified(SystemTime::now());
+    }
+    Some(entry.value)
+  }
+
+  /// Replaces the entry for `key`.
   ///
   /// # Errors
   ///
   /// Fails if serialisation, directory creation, writing or renaming fails.
-  pub fn store<T: Serialize>(&self, kind: &str, key: &str, cached: &T) -> io::Result<()> {
-    fs::create_dir_all(&self.dir)?;
-    let entry = Entry {
-      format: FORMAT,
-      key: key.to_owned(),
-      cached,
-    };
-    let mut temporary = tempfile::NamedTempFile::new_in(&self.dir)?;
-    temporary.write_all(&serde_json::to_vec(&entry)?)?;
-    temporary.persist(self.file(kind, key))?;
-    Ok(())
+  pub(crate) fn store<T: Serialize>(
+    &self,
+    root: Option<&Path>,
+    kind: &str,
+    key: &Digest,
+    value: &T,
+  ) -> io::Result<()> {
+    if let Some(root) = root {
+      let meta = self.root_dir(root).join("meta");
+      if !meta.exists() {
+        write(&meta, &root.as_os_str())?;
+      }
+    }
+    write(&self.file(root, kind, key), &Entry { key: *key, value })
   }
 
   // A failed write only costs the next caller a cache miss.
   pub(crate) fn or_compute<T: Serialize + DeserializeOwned, E>(
     cache: Option<&Self>,
+    root: Option<&Path>,
     kind: &str,
-    key: &str,
+    key: &Digest,
     compute: impl FnOnce() -> Result<T, E>,
   ) -> Result<(T, bool), E> {
-    if let Some(cached) = cache.and_then(|cache| cache.load(kind, key)) {
-      return Ok((cached, true));
+    if let Some(hit) = cache.and_then(|cache| cache.load(root, kind, key)) {
+      return Ok((hit, true));
     }
     let value = compute()?;
     if let Some(cache) = cache {
-      let _ = cache.store(kind, key, &value);
+      let _ = cache.store(root, kind, key, &value);
     }
     Ok((value, false))
   }
 
-  /// Removes expired files and returns the number of successful deletions.
-  ///
-  /// Keeps files newest first within `max_bytes`. Age is measured from the
-  /// last write. Temporary files expire after at most an hour. Ignores I/O
-  /// errors.
-  pub fn clean(&self, max_bytes: u64, max_age: Duration) -> usize {
-    let Ok(entries) = fs::read_dir(&self.dir) else {
-      return 0;
-    };
-    let now = SystemTime::now();
-    let mut files = entries
-      .filter_map(Result::ok)
-      .filter_map(|entry| {
-        let metadata = entry.metadata().ok()?;
-        let modified = metadata.modified().ok()?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let extension = entry
-          .path()
-          .extension()
-          .map(|e| e.to_string_lossy().into_owned());
-        let ours = matches!(extension.as_deref(), Some("json" | "tmp"));
-        (metadata.is_file() && ours).then(|| (modified, metadata.len(), entry.path(), name))
-      })
-      .collect::<Vec<_>>();
-    // Newest first, so the budget goes to what was written last.
+  /// Removes obsolete, orphaned, expired and over-budget files, least recently
+  /// used first. Returns the number of deletions and ignores I/O errors.
+  pub(crate) fn clean(&self, max_bytes: u64, max_age: Duration) -> usize {
+    let mut removed = 0;
+    for entry in list(&self.dir) {
+      let obsolete = entry
+        .file_name()
+        .to_string_lossy()
+        .strip_prefix('v')
+        .and_then(|version| version.parse::<u8>().ok())
+        .is_some_and(|version| version < FORMAT);
+      if obsolete {
+        removed += usize::from(fs::remove_dir_all(entry.path()).is_ok());
+      } else if has_extension(&entry, "json") || is_temporary(&entry) {
+        removed += usize::from(fs::remove_file(entry.path()).is_ok());
+      }
+    }
+
+    let version_dir = self.version_dir();
+    let (dead, roots) = list(&version_dir.join("roots"))
+      .map(|entry| entry.path())
+      .partition::<Vec<_>, _>(|dir| is_dead(dir));
+    for dir in dead {
+      removed += usize::from(fs::remove_dir_all(dir).is_ok());
+    }
+
+    let mut files = Vec::new();
+    for entry in list(&version_dir).chain(roots.iter().flat_map(|dir| list(dir))) {
+      let path = entry.path();
+      if is_temporary(&entry) {
+        removed += usize::from(older_than_an_hour(&path) && fs::remove_file(path).is_ok());
+      } else if has_extension(&entry, "bin")
+        && let Ok(metadata) = entry.metadata()
+        && let Ok(modified) = metadata.modified()
+      {
+        files.push((modified, metadata.len(), path));
+      }
+    }
+
+    // Newest first, so the budget goes to what was used last.
     files.sort_by_key(|file| std::cmp::Reverse(file.0));
     let mut kept = 0_u64;
-    let mut removed = 0;
-    for (modified, len, path, name) in files {
-      let age = now.duration_since(modified).unwrap_or_default();
-      let unfinished =
-        Path::new(&name).extension().is_some_and(|e| e == "tmp") && age > Duration::from_hours(1);
-      if unfinished || age > max_age || kept + len > max_bytes {
-        if fs::remove_file(&path).is_ok() {
-          removed += 1;
-        }
-      } else {
+    for (used, len, path) in files {
+      let expired = used.elapsed().unwrap_or_default() > max_age;
+      if !expired && kept.saturating_add(len) <= max_bytes {
         kept += len;
+      } else if modified(&path) == Some(used) {
+        // Not rewritten or read since it was listed.
+        removed += usize::from(fs::remove_file(path).is_ok());
+      }
+    }
+
+    for dir in roots {
+      if older_than_an_hour(&dir) && !list(&dir).any(|entry| entry.file_name() != "meta") {
+        removed += usize::from(fs::remove_dir_all(dir).is_ok());
       }
     }
     removed
   }
-}
 
-/// How many bytes of cache files are kept by default.
-pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
-
-/// Default maximum age since the last write.
-pub const MAX_AGE: Duration = Duration::from_hours(30 * 24);
-
-/// A stored answer and what it was computed from.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct Answer<T> {
-  /// Dependency snapshot used to detect stale answers.
-  pub depends: String,
-  pub value:   T,
+  /// Runs [`Self::clean`] if more than an hour has elapsed since the last run.
+  pub(crate) fn clean_if_due(&self) {
+    let marker = self.version_dir().join("last-clean");
+    if marker.exists() && !older_than_an_hour(&marker) {
+      return;
+    }
+    // Written first, so that other processes do not start cleaning too.
+    let _ = fs::create_dir_all(self.version_dir());
+    let _ = fs::write(marker, []);
+    self.clean(MAX_BYTES, MAX_AGE);
+  }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
-  use crate::{Builtin, Kind, Source};
+  use nib_test::Scratch;
 
-  fn sample(name: &str) -> Cached {
-    Cached {
-      implementation: Implementation {
-        kind:   Kind::CppNix,
-        banner: "nix (Nix) 2.36.0".to_owned(),
-      },
-      builtins:       Builtins {
-        builtins: vec![Builtin {
-          name: name.to_owned(),
-          ..Builtin::default()
-        }],
-        globals:  vec![name.to_owned()],
-        source:   Source::AttrNames,
-      },
-      pipe_operators: Some(true),
-    }
+  use super::*;
+  use crate::query::options::TypeShape;
+
+  fn age(path: &Path, age: Duration) {
+    let file = fs::File::options().write(true).open(path);
+    let aged = file.and_then(|file| file.set_modified(SystemTime::now() - age));
+    assert!(aged.is_ok(), "{aged:?}");
   }
 
   #[test]
-  fn pipe_operators_round_trip() {
-    let scratch = nib_test::Scratch::new();
-    let dir = scratch.path();
-    let cache = Cache::new(dir);
-    for answer in [Some(true), Some(false), None] {
-      let cached = Cached {
-        pipe_operators: answer,
-        ..sample("map")
-      };
-      assert!(cache.store(Cache::BUILTINS, KEY, &cached).is_ok());
-      assert_eq!(
-        cache
-          .load::<Cached>(Cache::BUILTINS, KEY)
-          .map(|cached| cached.pipe_operators),
-        Some(answer)
+  fn entries_round_trip() {
+    let scratch = Scratch::new();
+    let cache = Cache::new(scratch.path().join("cache"));
+    let root = Some(scratch.path());
+    let [a, b] = ["a", "b"].map(|key| hash_key(&key));
+    let answer = Answer {
+      depends: hash_key(&"depends"),
+      value:   TypeShape::Enum {
+        values: vec![serde_json::json!("quiet"), serde_json::json!(1)],
+      },
+    };
+    assert_eq!(cache.load::<Answer<TypeShape>>(root, "tree", &a), None);
+    assert!(cache.store(root, "tree", &a, &answer).is_ok());
+    assert!(cache.store(None, "builtins", &a, &1_u32).is_ok());
+    assert!(cache.store(None, "builtins", &b, &2_u32).is_ok());
+    assert_eq!(cache.clean(MAX_BYTES, MAX_AGE), 0);
+    assert_eq!(cache.load(root, "tree", &a), Some(answer));
+    assert_eq!(cache.load(None, "builtins", &a), Some(1_u32));
+    assert_eq!(cache.load(None, "builtins", &b), Some(2_u32));
+
+    // An entry under the name of another key and a corrupt one are ignored.
+    let file = cache.file(None, "builtins", &a);
+    assert!(fs::copy(cache.file(None, "builtins", &b), &file).is_ok());
+    assert_eq!(cache.load::<u32>(None, "builtins", &a), None);
+    assert!(fs::write(&file, b"bad").is_ok());
+    assert_eq!(cache.load::<u32>(None, "builtins", &a), None);
+  }
+
+  #[test]
+  fn clean_purges_legacy_files_and_dead_roots() {
+    let scratch = Scratch::new();
+    let cache = Cache::new(scratch.path().join("cache"));
+    let [alive, dead] = ["alive", "dead"].map(|name| scratch.path().join(name));
+    let key = hash_key(&"a");
+    for root in [&alive, &dead] {
+      assert!(fs::create_dir_all(root).is_ok());
+      assert!(cache.store(Some(root), "tree", &key, &1_u32).is_ok());
+    }
+    assert!(fs::remove_dir(&dead).is_ok());
+    let newer = format!("cache/v{}/x.bin", FORMAT + 1);
+    for file in ["cache/legacy.json", "cache/v0/x.bin", &newer] {
+      scratch.write(file, "");
+    }
+
+    assert_eq!(cache.clean(MAX_BYTES, MAX_AGE), 3);
+    assert!(!cache.root_dir(&dead).exists());
+    assert!(scratch.path().join(newer).exists());
+    assert_eq!(cache.load(Some(&alive), "tree", &key), Some(1_u32));
+  }
+
+  #[test]
+  fn clean_evicts_by_age_and_size() {
+    let scratch = Scratch::new();
+    let cache = Cache::new(scratch.path().join("cache"));
+    let root = Some(scratch.path());
+    let keys = [0, 1, 2, 3].map(|hours: u64| (hours, hash_key(&hours)));
+    for (hours, key) in &keys {
+      assert!(cache.store(root, "tree", key, hours).is_ok());
+      age(
+        &cache.file(root, "tree", key),
+        HOUR * u32::try_from(*hours).unwrap_or(0),
       );
     }
-  }
+    let kept = || keys.map(|(_, key)| cache.file(root, "tree", &key).exists());
 
-  const KEY: &str = "binary /nix/store/x-nix-2.36.0/bin/nix 4883328 0\nNIX_CONFIG unset";
-
-  #[test]
-  fn hit_after_store() {
-    let scratch = nib_test::Scratch::new();
-    let dir = scratch.path();
-    let cache = Cache::new(dir.join("nib"));
-    assert_eq!(cache.load::<Cached>(Cache::BUILTINS, KEY), None);
-    assert!(cache.store(Cache::BUILTINS, KEY, &sample("map")).is_ok());
-    assert_eq!(
-      cache.load::<Cached>(Cache::BUILTINS, KEY),
-      Some(sample("map"))
-    );
-    // The temporary file was renamed away.
-    let files = fs::read_dir(&cache.dir).map_or(0, Iterator::count);
-    assert_eq!(files, 1);
-  }
-
-  #[test]
-  fn corrupt_file_is_ignored_and_rewritten() {
-    let scratch = nib_test::Scratch::new();
-    let dir = scratch.path();
-    let cache = Cache::new(dir);
-
-    assert!(fs::write(cache.file(Cache::BUILTINS, KEY), "{\"format\": 1, \"key\"").is_ok());
-    assert_eq!(cache.load::<Cached>(Cache::BUILTINS, KEY), None);
-    assert!(cache.store(Cache::BUILTINS, KEY, &sample("map")).is_ok());
-    assert_eq!(
-      cache.load::<Cached>(Cache::BUILTINS, KEY),
-      Some(sample("map"))
-    );
-  }
-
-  #[test]
-  fn other_format_is_ignored() {
-    let scratch = nib_test::Scratch::new();
-    let dir = scratch.path();
-    let cache = Cache::new(dir);
-    assert!(cache.store(Cache::BUILTINS, KEY, &sample("map")).is_ok());
-    let text = fs::read_to_string(cache.file(Cache::BUILTINS, KEY)).unwrap_or_default();
-    let older = text.replacen(
-      &format!("\"format\":{FORMAT}"),
-      &format!("\"format\":{}", FORMAT + 1),
-      1,
-    );
-    assert_ne!(text, older);
-    assert!(fs::write(cache.file(Cache::BUILTINS, KEY), older).is_ok());
-    assert_eq!(cache.load::<Cached>(Cache::BUILTINS, KEY), None);
-  }
-
-  #[test]
-  fn version_change_misses() {
-    let scratch = nib_test::Scratch::new();
-    let dir = scratch.path();
-    let cache = Cache::new(dir);
-    let newer = KEY.replace("2.36.0", "2.37.0");
-    assert!(cache.store(Cache::BUILTINS, KEY, &sample("map")).is_ok());
-    assert_eq!(cache.load::<Cached>(Cache::BUILTINS, &newer), None);
-    assert!(
-      cache
-        .store(Cache::BUILTINS, &newer, &sample("filter"))
-        .is_ok()
-    );
-    assert_eq!(
-      cache.load::<Cached>(Cache::BUILTINS, KEY),
-      Some(sample("map"))
-    );
-    assert_eq!(
-      cache.load::<Cached>(Cache::BUILTINS, &newer),
-      Some(sample("filter"))
-    );
-  }
-
-  #[test]
-  fn file_of_another_key_is_ignored() {
-    // Two keys whose hashes collide must not read each other's answer; the
-    // collision is simulated by copying one file over the other's name.
-    let scratch = nib_test::Scratch::new();
-    let dir = scratch.path();
-    let cache = Cache::new(dir);
-    let other = KEY.replace("x-nix", "y-nix");
-    assert!(cache.store(Cache::BUILTINS, KEY, &sample("map")).is_ok());
-    assert!(
-      fs::copy(
-        cache.file(Cache::BUILTINS, KEY),
-        cache.file(Cache::BUILTINS, &other)
-      )
-      .is_ok()
-    );
-    assert_eq!(cache.load::<Cached>(Cache::BUILTINS, &other), None);
-  }
-
-  #[test]
-  fn answers_and_cleaning() {
-    let scratch = nib_test::Scratch::new();
-    let dir = scratch.path();
-    let cache = Cache::new(dir);
-    let answer = |depends: &str| {
-      Answer {
-        depends: depends.to_owned(),
-        value:   vec![1_u32, 2, 3],
-      }
-    };
-    assert!(cache.store("answer-tree", "a", &answer("one")).is_ok());
-    assert!(cache.store("answer-tree", "a", &answer("two")).is_ok());
-    assert!(cache.store("answer-tree", "b", &answer("one")).is_ok());
-    let loaded = cache.load::<Answer<Vec<u32>>>("answer-tree", "a");
-    assert_eq!(loaded, Some(answer("two")));
-    assert_eq!(fs::read_dir(dir).map_or(0, Iterator::count), 2);
-    // `a` is a month old.
-    let old = SystemTime::now() - Duration::from_hours(40 * 24);
-    let file = fs::File::options()
-      .write(true)
-      .open(cache.file("answer-tree", "a"));
-    assert!(file.and_then(|file| file.set_modified(old)).is_ok());
-    assert_eq!(cache.clean(MAX_BYTES, MAX_AGE), 1);
-    assert_eq!(cache.load::<Answer<Vec<u32>>>("answer-tree", "a"), None);
-    assert!(cache.store("answer-tree", "c", &answer("one")).is_ok());
-    // A budget for one file keeps the newest.
-    let one = fs::metadata(cache.file("answer-tree", "c")).map_or(0, |m| m.len());
-    let newer = SystemTime::now() + Duration::from_secs(10);
-    let file = fs::File::options()
-      .write(true)
-      .open(cache.file("answer-tree", "c"));
-    assert!(file.and_then(|file| file.set_modified(newer)).is_ok());
-    assert_eq!(cache.clean(one, MAX_AGE), 1);
-    assert!(cache.load::<Answer<Vec<u32>>>("answer-tree", "c").is_some());
-    assert_eq!(cache.load::<Answer<Vec<u32>>>("answer-tree", "b"), None);
+    assert_eq!(cache.clean(MAX_BYTES, HOUR * 5 / 2), 1);
+    assert_eq!(kept(), [true, true, true, false]);
+    let budget = keys[..2]
+      .iter()
+      .filter_map(|(_, key)| cache.file(root, "tree", key).metadata().ok())
+      .map(|metadata| metadata.len())
+      .sum();
+    assert_eq!(cache.clean(budget, MAX_AGE), 1);
+    assert_eq!(kept(), [true, true, false, false]);
   }
 }

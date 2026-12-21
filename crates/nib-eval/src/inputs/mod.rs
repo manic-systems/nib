@@ -407,7 +407,7 @@ pub fn discover_inputs_in(
   };
   let (answer, nix) = if crate::enabled_in(section, env) {
     let nix_path = env("NIX_PATH");
-    match ask(section, cache, nix_path.as_ref(), &fixed, &content) {
+    match ask(section, cache, &root, nix_path.as_ref(), &fixed, &content) {
       Ok((answer, cached)) => {
         (
           Some(answer),
@@ -641,13 +641,14 @@ pub fn lookup_key(backend_key: &str, nix_path: Option<&OsString>, content: &str)
 fn ask(
   section: &EvalSection,
   cache: Option<&Cache>,
+  root: &Path,
   nix_path: Option<&OsString>,
   fixed: &[FixedPin],
   content: &str,
 ) -> Result<(LookupAnswer, bool), EvalError> {
   let backend = NixCli::new(&section.binary, Limits::from_config(section))?;
-  let key = lookup_key(&backend.cache_key(), nix_path, content);
-  Cache::or_compute(cache, Cache::LOOKUP, &key, || {
+  let key = crate::hash_key(&lookup_key(&backend.cache_key(), nix_path, content));
+  Cache::or_compute(cache, Some(root), "lookup", &key, || {
     backend.lookup(nix_path.map(OsString::as_os_str), fixed)
   })
 }
