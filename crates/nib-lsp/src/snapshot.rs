@@ -213,7 +213,8 @@ pub(crate) struct Snapshot {
   pub client:           Client,
   /// Static builtins until the configured Nix returns its own list.
   pub builtins:         Arc<Builtins>,
-  /// Inputs by workspace folder. Empty until discovery completes.
+  /// Inputs by the project of each workspace folder. Empty until discovery
+  /// completes.
   pub inputs:           crate::inputs::Found,
   /// Whether the index was complete at dispatch. Requests with
   /// [`crate::Handler::NEEDS_INDEX`] can time out waiting for it.
@@ -258,11 +259,11 @@ impl Snapshot {
     self.documents.values()
   }
 
-  /// Returns the inputs found for the workspace folder holding `path`,
-  /// the innermost when folders nest.
+  /// Returns the discovered inputs for the innermost workspace folder
+  /// containing `path`.
   #[must_use]
   pub(crate) fn discovery_of(&self, path: &std::path::Path) -> Option<&nib_eval::Discovery> {
-    crate::config::innermost(self.inputs.iter(), |(folder, _)| folder, path)
+    crate::config::innermost(self.inputs.iter(), |(folder, _)| Some(folder), path)
       .map(|(_, discovery)| discovery)
   }
 

@@ -8,10 +8,12 @@ use nib_config::{
   self as config,
   Config,
   ConfigurationPreference,
+  Contexts,
   EditorSettings,
   EvalSection,
   FormatSection,
   HintsSection,
+  Layer,
   Origin,
 };
 use nib_lint::LintConfig;
@@ -79,10 +81,26 @@ impl Configs {
     true
   }
 
-  /// The user-wide files and any file named in the editor settings, which
-  /// may lie outside the workspace.
+  /// The files of [`Self::settings_files`], the user's context files and those
+  /// of projects around a workspace folder.
   #[must_use]
   pub(crate) fn outside_files(&self) -> Vec<PathBuf> {
+    let mut files = self.settings_files();
+    for contexts in self.contexts() {
+      for (layer, file) in contexts.files() {
+        let is_watched =
+          layer == Layer::Project && self.folders.iter().any(|folder| file.starts_with(folder));
+        if !is_watched && !files.iter().any(|known| known == file) {
+          files.push(file.to_owned());
+        }
+      }
+    }
+    files
+  }
+
+  /// The user-wide settings files + any file named in the editor settings.
+  #[must_use]
+  pub(crate) fn settings_files(&self) -> Vec<PathBuf> {
     let mut files = self.user.clone();
     let Some(path) = self.editor.path() else {
       return files;
@@ -113,6 +131,37 @@ impl Configs {
       .layers(&self.user, file.as_deref(), |path| resolve_path(path, base))?;
     let config = layers.finish()?;
     Ok((config, layers))
+  }
+
+  /// Returns the `context.nix` files for each project in the workspace,
+  /// deduplicating folders that share a project root. Folders outside a project
+  /// use their own root, and with no folders open only user context files
+  /// apply.
+  ///
+  /// `--only` ignores all context files.
+  #[must_use]
+  pub(crate) fn contexts(&self) -> Vec<Contexts> {
+    if self.only.is_some() {
+      return self
+        .folders
+        .iter()
+        .map(|folder| Contexts::outside_project(Some(folder.clone()), &[]))
+        .collect();
+    }
+    if self.folders.is_empty() {
+      return vec![Contexts::outside_project(None, &self.user)];
+    }
+    let mut found = Vec::new();
+    for folder in &self.folders {
+      let contexts = self.project_root(Some(folder)).map_or_else(
+        || Contexts::outside_project(Some(folder.clone()), &self.user),
+        |root| Contexts::of_project(root, &self.user),
+      );
+      if !found.contains(&contexts) {
+        found.push(contexts);
+      }
+    }
+    found
   }
 
   /// Returns the `[eval]` table of the first workspace folder's
@@ -173,7 +222,7 @@ impl Configs {
           |origin, _| !matches!(origin, Origin::File(file) if Config::root_of(file) == Some(root)),
         );
       }
-      for file in self.outside_files() {
+      for file in self.settings_files() {
         self.reported.remove(&Origin::File(file));
       }
       self.reported.remove(&Origin::Editor);
@@ -194,7 +243,7 @@ impl Configs {
   }
 
   fn load(&self, dir: Option<&Path>) -> (DocumentConfig, Option<Broken>) {
-    let folder = dir.and_then(|dir| innermost(&self.folders, |folder| folder, dir).cloned());
+    let folder = dir.and_then(|dir| innermost(&self.folders, |folder| Some(folder), dir).cloned());
     let base = folder
       .as_deref()
       .or_else(|| self.folders.first().map(PathBuf::as_path));
@@ -275,14 +324,15 @@ fn expand_home(path: &Path) -> PathBuf {
   }
 }
 
-/// Prefers the innermost workspace folder containing the path.
+/// Prefers the innermost workspace folder containing the path. Leaves out
+/// items without a root.
 pub(crate) fn innermost<'a, T>(
   items: impl IntoIterator<Item = &'a T>,
-  root: impl Fn(&T) -> &Path,
+  root: impl Fn(&T) -> Option<&Path>,
   path: &Path,
 ) -> Option<&'a T> {
   items
     .into_iter()
-    .filter(|item| path.starts_with(root(item)))
-    .max_by_key(|item| root(item).components().count())
+    .filter(|item| root(item).is_some_and(|root| path.starts_with(root)))
+    .max_by_key(|item| root(item).map(|root| root.components().count()))
 }

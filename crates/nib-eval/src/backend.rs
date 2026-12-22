@@ -6,6 +6,7 @@ use std::{
 
 use crate::{
   EvalError,
+  EvalFailure,
   HashOutcome,
   Implementation,
   Kind,
@@ -380,6 +381,36 @@ impl NixCli {
       return Err(eval::failed(&command, &output));
     }
     Ok(())
+  }
+
+  /// Evaluates every one of `functions` as [`Self::eval_each`] does, answering
+  /// each that fails with its failure.
+  ///
+  /// # Errors
+  ///
+  /// Fails on detection or process errors, timeout, cancellation or invalid
+  /// JSON.
+  pub fn eval_all(
+    &self,
+    target: &str,
+    functions: &[String],
+    context: &Context,
+    run: &Run,
+  ) -> Result<Vec<Result<serde_json::Value, EvalFailure>>, EvalError> {
+    let mut answers = Vec::with_capacity(functions.len());
+    while answers.len() < functions.len() {
+      let end = functions.len().min(answers.len() + eval::BATCH_SIZE);
+      let rest = &functions[answers.len()..end];
+      let result = self.eval_each(target, rest, context, run, &mut |value| {
+        answers.push(Ok(value));
+      });
+      match result {
+        Ok(()) => {},
+        Err(EvalError::Evaluation(failure)) if answers.len() < end => answers.push(Err(failure)),
+        Err(error) => return Err(error),
+      }
+    }
+    Ok(answers)
   }
 
   /// Builds a fixed-output derivation and reads any hash mismatch.

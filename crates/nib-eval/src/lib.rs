@@ -6,6 +6,7 @@
 //! a worker refreshes them.
 
 mod backend;
+pub mod bindings;
 pub mod builtins;
 mod cache;
 pub mod environment;
@@ -19,6 +20,7 @@ pub mod inputs;
 pub mod key;
 pub mod process;
 pub mod query;
+pub mod selection;
 pub mod session;
 pub mod shellcheck;
 pub mod snapshot;

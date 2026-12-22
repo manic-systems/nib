@@ -20,6 +20,10 @@ use crate::{
   process::{Output, error_message},
 };
 
+/// How many functions to give one process at most, which keeps the command line
+/// well below the limits of the system.
+pub(crate) const BATCH_SIZE: usize = 40;
+
 /// Working directory, lookup path and import policy for an evaluation.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Context {

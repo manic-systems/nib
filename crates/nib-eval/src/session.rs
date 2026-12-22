@@ -13,18 +13,22 @@ use std::{
 };
 
 use nib_analysis::arguments::{PackageFunction, Parameters};
+use nib_config::{Contexts, EvalSection};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
   Cache,
   Cancel,
+  Discovery,
   EvalError,
   EvalFailure,
   Limits,
   NixCli,
   Run,
   cache::{Answer, Digest, hash_key},
+  eval::BATCH_SIZE,
   fingerprint::fingerprint,
+  key::stamp,
   lock,
   query::{
     MAX_RETRIES,
@@ -289,9 +293,6 @@ impl Batch {
 
 const BATCH: &str = "batch";
 
-// Keeps the command line well below the limits of the system.
-const BATCH_SIZE: usize = 40;
-
 const VERSIONS: usize = 64;
 
 // Enough for the inlay hints of a long package list. If the answers on screen
@@ -374,6 +375,39 @@ pub(crate) struct Shared {
 }
 
 impl Session {
+  /// Opens the workspace for `contexts`, with the inputs discovered at its
+  /// root, and returns its event receiver.
+  ///
+  /// # Errors
+  ///
+  /// Fails if the configured binary cannot be resolved.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the worker thread cannot start.
+  pub fn open(
+    contexts: Contexts,
+    section: &EvalSection,
+    inputs: Option<&Discovery>,
+    cache: Option<Cache>,
+  ) -> Result<(Self, mpsc::Receiver<Event>), EvalError> {
+    let light = Limits::from_config(section);
+    let backend = NixCli::new(&section.binary, light)?;
+    let workspace = Workspace::open(
+      contexts,
+      section,
+      inputs.map_or(&[], |inputs| inputs.lookup_path.as_slice()),
+      inputs.and_then(|inputs| inputs.flake.as_ref()),
+    );
+    Ok(Self::new(
+      backend,
+      workspace,
+      cache,
+      light,
+      Limits::heavy(section),
+    ))
+  }
+
   /// Starts the workspace worker and returns its event receiver.
   ///
   /// Before its first job the worker cleans `cache`, unless that happened
@@ -434,6 +468,13 @@ impl Session {
     if let Some((JobKey::Versions, _, cancel)) = &state.running {
       cancel.cancel();
     }
+  }
+
+  /// Returns a stored answer, fresh or stale, without looking at the disk
+  /// unless the query persists.
+  #[must_use]
+  pub fn stored<Q: Query>(&self, query: &Q) -> Option<Arc<Q::Output>> {
+    Some(Arc::clone(&self.shared.load::<Q>(query)?.value))
   }
 
   /// Returns a stored answer and its freshness without running Nix.
@@ -804,7 +845,14 @@ impl Shared {
         *SCRIPTS,
         &self.workspace.inputs_key,
         self.workspace.context.import_from_derivation,
-        fingerprint(std::slice::from_ref(&self.workspace.root)),
+        fingerprint(self.workspace.root.as_slice()),
+        // User context files lie outside the workspace root.
+        self
+          .workspace
+          .contexts
+          .files()
+          .map(|(_, file)| stamp(file))
+          .collect::<Vec<_>>(),
       ))
     })
   }
@@ -815,11 +863,11 @@ impl Shared {
     if remembered.is_some() || !Q::PERSIST {
       return remembered;
     }
-    let answer =
-      self
-        .cache
-        .as_ref()?
-        .load::<Answer<Q::Output>>(Some(&self.workspace.root), Q::KIND, &key)?;
+    let answer = self.cache.as_ref()?.load::<Answer<Q::Output>>(
+      self.workspace.root.as_deref(),
+      Q::KIND,
+      &key,
+    )?;
     let stored = Arc::new(Stored {
       depends: answer.depends,
       value:   Arc::new(answer.value),
@@ -842,7 +890,7 @@ impl Shared {
       && let Some(cache) = &self.cache
     {
       // A cache that cannot be written only costs the next start a query.
-      let _ = cache.store(Some(&self.workspace.root), Q::KIND, &key, &answer);
+      let _ = cache.store(self.workspace.root.as_deref(), Q::KIND, &key, &answer);
       cache.clean_if_due();
     }
     let value = Arc::new(answer.value);

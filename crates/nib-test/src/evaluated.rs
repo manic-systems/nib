@@ -52,6 +52,7 @@ use nib_eval::{
   },
   session::Cached,
   snapshot::{Answers, EvalSnapshot, WorkspaceEvaluation},
+  target::{Configuration, Origin, Output},
 };
 use nib_lsp::GivenEvaluation;
 use serde::Deserialize;
@@ -150,17 +151,17 @@ pub fn load(dir: &Path) -> Result<Option<Arc<GivenEvaluation>>, String> {
 pub fn evaluation(dir: &Path) -> Result<Option<Arc<dyn Evaluation>>, String> {
   let dir = normalise(dir);
   Ok(load(&dir)?.map(|given| {
-    let evaluation = EvalSnapshot::new(
-      dir.display().to_string(),
-      false,
-      given.answers.clone(),
-      &dir,
-      &dir.join("flake.nix"),
-    );
-    Arc::new(WorkspaceEvaluation {
-      root:    dir.clone(),
-      targets: vec![Arc::new(evaluation)],
-    }) as Arc<dyn Evaluation>
+    let configuration = Configuration {
+      origin: Origin::Flake {
+        output: Output::NixosConfigurations,
+      },
+      name:   "given".to_owned(),
+    };
+    let evaluation = EvalSnapshot::new(Some(&dir), configuration, given.answers.clone());
+    Arc::new(WorkspaceEvaluation::new(
+      vec![Arc::new(evaluation)],
+      Arc::default(),
+    )) as Arc<dyn Evaluation>
   }))
 }
 
@@ -325,7 +326,7 @@ fn given(dir: &Path, table: &Table) -> GivenEvaluation {
       ),
       sources:    std::collections::BTreeMap::new(),
     };
-    diagnostics.hash_sources(dir);
+    diagnostics.hash_sources(Some(dir));
     diagnostics
   });
   GivenEvaluation {

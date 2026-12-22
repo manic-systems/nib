@@ -12,7 +12,7 @@
 
 use std::{error::Error, fs, path::Path};
 
-use nib_config::EvalSection;
+use nib_config::{Contexts, EvalSection};
 use nib_eval::{
   Cache,
   Context,
@@ -212,7 +212,12 @@ fn queries_eval_fixture() -> TestResult {
   )?;
   let dir = dir.canonicalize()?;
   let (_, flake) = nib_eval::inputs::flake::read(&dir, "/nix/store", &mut Vec::new());
-  let workspace = Workspace::open(&dir, &EvalSection::default(), &[], flake.as_ref());
+  let workspace = Workspace::open(
+    Contexts::outside_project(Some(dir.clone()), &[]),
+    &EvalSection::default(),
+    &[],
+    flake.as_ref(),
+  );
   let run = Run::default();
 
   // Configurations.

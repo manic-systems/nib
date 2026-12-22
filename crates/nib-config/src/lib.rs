@@ -1,7 +1,8 @@
 //! Layered configuration and where its files are.
 //!
-//! A project is the nearest directory with a `.nib.toml`. `~/.config/nib`
-//! holds the user's settings.
+//! A project is the nearest directory with a `.nib.toml` or a `.nib/`
+//! directory, the latter holding `context.nix`. `~/.config/nib` holds the
+//! user's settings and evaluation context.
 //!
 //! Project settings override user settings. Editor settings sit above or
 //! below both, see [`EditorSettings`]. Tables merge by key, while arrays
@@ -29,6 +30,12 @@ pub const FILE_NAME: &str = "nib.toml";
 
 /// The settings file of a project.
 pub const PROJECT_FILE: &str = ".nib.toml";
+
+/// The directory with a project's evaluation context.
+pub const PROJECT_DIR: &str = ".nib";
+
+/// The evaluation context, in [`PROJECT_DIR`] or the user's directory.
+pub const CONTEXT_NAME: &str = "context.nix";
 
 /// Overrides XDG lookup with one user file. An empty value disables it.
 pub const USER_VARIABLE: &str = "NIB_USER_CONFIG";
@@ -68,6 +75,57 @@ fn user_files_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
       .map(|dir| dir.join("nib").join(FILE_NAME)),
   );
   files
+}
+
+/// Whether `path` is a project's `context.nix`.
+#[must_use]
+pub fn is_context(path: &Path) -> bool {
+  path.file_name().is_some_and(|name| name == CONTEXT_NAME)
+    && path
+      .parent()
+      .and_then(Path::file_name)
+      .is_some_and(|name| name == PROJECT_DIR)
+}
+
+/// The `context.nix` files evaluated for a project.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Contexts {
+  /// The project's root, or the directory standing in for one. Relative names
+  /// in every configuration file are relative to it. `None` without any
+  /// directory, where only the user's files apply.
+  pub root: Option<PathBuf>,
+  files:    Vec<(Layer, PathBuf)>,
+}
+
+impl Contexts {
+  /// Returns the files for the project at `root`, and those beside the user's
+  /// settings files `user`.
+  #[must_use]
+  pub fn of_project(root: PathBuf, user: &[PathBuf]) -> Self {
+    let project = root.join(PROJECT_DIR).join(CONTEXT_NAME);
+    let mut contexts = Self::outside_project(Some(root), user);
+    contexts.files.push((Layer::Project, project));
+    contexts
+  }
+
+  /// Returns only the files beside the user's settings files `user`, for a
+  /// directory without a project or for none at all.
+  #[must_use]
+  pub fn outside_project(root: Option<PathBuf>, user: &[PathBuf]) -> Self {
+    let files = user
+      .iter()
+      .map(|file| (Layer::User, file.with_file_name(CONTEXT_NAME)))
+      .collect();
+    Self { root, files }
+  }
+
+  /// Returns the files in increasing precedence. They need not exist.
+  pub fn files(&self) -> impl Iterator<Item = (Layer, &Path)> {
+    self
+      .files
+      .iter()
+      .map(|(layer, file)| (*layer, file.as_path()))
+  }
 }
 
 /// Settings read from `nib.toml` or the editor.
@@ -250,7 +308,8 @@ impl ConfigError {
 }
 
 /// Who wrote a configuration file.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Layer {
   /// The user or the system administrator.
   User,
@@ -458,12 +517,13 @@ impl Config {
     file.is_file().then_some(file)
   }
 
-  /// Walks up from `start` to the nearest directory with a [`PROJECT_FILE`].
+  /// Walks up from `start` to the nearest directory with a [`PROJECT_FILE`]
+  /// or [`PROJECT_DIR`].
   #[must_use]
   pub fn root(start: &Path) -> Option<PathBuf> {
     start
       .ancestors()
-      .find(|dir| dir.join(PROJECT_FILE).is_file())
+      .find(|dir| dir.join(PROJECT_FILE).is_file() || dir.join(PROJECT_DIR).is_dir())
       .map(Path::to_owned)
   }
 

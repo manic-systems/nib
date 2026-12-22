@@ -13,7 +13,14 @@ use nib_analysis::types::source_hash;
 use serde::{Deserialize, Serialize};
 
 use super::run;
-use crate::{EvalError, EvalFailure, NixCli, Run, target::Target, workspace::Workspace};
+use crate::{
+  EvalError,
+  EvalFailure,
+  NixCli,
+  Run,
+  target::Target,
+  workspace::{Workspace, holds},
+};
 
 /// The assertions and warnings query.
 pub const CHECKS_NIX: &str = include_str!("../nix/checks.nix");
@@ -73,7 +80,7 @@ impl Diagnostics {
 
   /// Hashes the files under `root` its errors point into, as they are on
   /// disk now ([`Self::sources`]).
-  pub fn hash_sources(&mut self, root: &Path) {
+  pub fn hash_sources(&mut self, root: Option<&Path>) {
     let sources = self
       .failures()
       .flat_map(|failure| {
@@ -84,7 +91,7 @@ impl Diagnostics {
             .filter_map(|frame| frame.position.as_ref()),
         )
       })
-      .filter(|position| position.file.starts_with(root))
+      .filter(|position| holds(root, &position.file))
       .filter_map(|position| {
         let hash = source_hash(&fs::read(&position.file).ok()?);
         Some((position.file.clone(), hash))
@@ -122,7 +129,7 @@ pub fn diagnostics(
         mut warnings,
       }) => {
         for check in assertions.iter_mut().chain(&mut warnings) {
-          check.mentioned = mentioned(&check.message, &workspace.root);
+          check.mentioned = mentioned(&check.message, workspace.root.as_deref());
         }
         (assertions, warnings, None)
       },
@@ -145,20 +152,20 @@ pub fn diagnostics(
     toplevel,
     sources: BTreeMap::new(),
   };
-  diagnostics.hash_sources(&workspace.root);
+  diagnostics.hash_sources(workspace.root.as_deref());
   Ok(diagnostics)
 }
 
-/// Returns the existing files under `root` that `message` names by
+/// Returns the existing workspace files under `root` that `message` names by
 /// absolute path, in order and without repeats.
 #[must_use]
-pub fn mentioned(message: &str, root: &Path) -> Vec<PathBuf> {
+pub fn mentioned(message: &str, root: Option<&Path>) -> Vec<PathBuf> {
   let mut files = Vec::new();
   for word in message.split(|c: char| c.is_whitespace() || "`'\",;()[]".contains(c)) {
     let word = word.trim_end_matches(['.', ':']);
     let path = Path::new(word);
     if path.is_absolute()
-      && path.starts_with(root)
+      && holds(root, path)
       && path.is_file()
       && !files.iter().any(|known: &PathBuf| known == path)
     {

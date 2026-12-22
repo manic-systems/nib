@@ -48,6 +48,7 @@ let
   removedMessage = "The option definition `services.web.gone' in `${toString ./configuration.nix}' no longer has any effect; please remove it.\nSet services.web.port instead.";
 in
 {
+  _type = "configuration";
   options = {
     services.web = {
       enable = option [ "services" "web" "enable" ] {
@@ -99,7 +100,7 @@ in
       fragile = option [ "services" "web" "fragile" ] {
         type = simpleType "str" "string";
         description = "Fails to render.";
-        default = ({ }).missing;
+        default = { }.missing;
         example = "sturdy";
       };
       secret = option [ "services" "web" "secret" ] {

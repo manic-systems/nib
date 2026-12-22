@@ -46,6 +46,7 @@ pub(crate) static SCRIPTS: LazyLock<Digest> = LazyLock::new(|| {
     packages::PACKAGES_NIX,
     packages::PACKAGE_NIX,
     packages::VERSIONS_NIX,
+    crate::bindings::CONTEXT_NIX,
     crate::environment::ENVIRONMENT_NIX,
     crate::target::CONFIGURATIONS_NIX,
     crate::target::TARGET_NIX,
@@ -86,7 +87,7 @@ pub fn run<T: DeserializeOwned>(
   decode(value)
 }
 
-fn decode<T: DeserializeOwned>(value: Value) -> Result<T, EvalError> {
+pub(crate) fn decode<T: DeserializeOwned>(value: Value) -> Result<T, EvalError> {
   serde_json::from_value(value).map_err(|cause| {
     EvalError::Output {
       command: "the answer to a query".to_owned(),
