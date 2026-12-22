@@ -103,6 +103,7 @@ fn batch(session: &Session, target: &Target) -> Batch {
     target.id(),
     target.expression.clone(),
     parts(session, target, "target"),
+    false,
   )
 }
 
@@ -134,7 +135,12 @@ fn nested_batch(session: &Session, target: &Target) -> Option<(Batch, Vec<Target
     target.expression,
     json_literal(&instances),
   );
-  let batch = Batch::new(format!("nested in {}", target.id()), expression, parts);
+  let batch = Batch::new(
+    format!("nested in {}", target.id()),
+    expression,
+    parts,
+    false,
+  );
   Some((batch, targets))
 }
 

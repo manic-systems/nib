@@ -247,7 +247,7 @@ fn meta_position(text: &str) -> Option<Position> {
   })
 }
 
-fn attribute_position(value: &Value) -> Option<Position> {
+pub(super) fn attribute_position(value: &Value) -> Option<Position> {
   Some(Position {
     file:   PathBuf::from(value.get("file")?.as_str()?),
     line:   u32::try_from(value.get("line")?.as_u64()?).ok()?,

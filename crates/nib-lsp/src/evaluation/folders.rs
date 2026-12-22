@@ -5,7 +5,19 @@ use std::{
 
 use nib_analysis::{
   module::Segment,
-  types::{Evaluation, FileScopes, Name, Problem, Root, Scope, ScopeId, Submodule, Type},
+  types::{
+    Evaluation,
+    FileArguments,
+    FileScopes,
+    Name,
+    Problem,
+    Root,
+    Scope,
+    ScopeId,
+    SourcePosition,
+    Submodule,
+    Type,
+  },
 };
 use nib_eval::snapshot::WorkspaceEvaluation;
 
@@ -73,6 +85,14 @@ impl Evaluation for Folders {
     self.assumed(file)?.packages(file)
   }
 
+  fn arguments(&self, file: &Path) -> Option<FileArguments> {
+    self.assumed(file)?.arguments(file)
+  }
+
+  fn position(&self, root: Root, path: &[String]) -> Option<SourcePosition> {
+    self.of(root)?.position(root, path)
+  }
+
   fn problems(&self, file: &Path) -> Vec<Problem> {
     self
       .holding(file)
@@ -127,7 +147,7 @@ mod tests {
       name:   "test".to_owned(),
     };
     let target = EvalSnapshot::new(Some(&root), configuration, answers);
-    let evaluation = WorkspaceEvaluation::new(vec![Arc::new(target)], Arc::default());
+    let evaluation = WorkspaceEvaluation::new(vec![Arc::new(target)], Arc::default(), None);
     (Some(root), evaluation)
   }
 

@@ -42,6 +42,7 @@ impl fmt::Display for SelectionProblem {
         file,
         key: Some(key),
         failure,
+        ..
       }) => {
         write!(formatter, "{} `{key}`: {failure}", file.display())
       },
@@ -49,6 +50,7 @@ impl fmt::Display for SelectionProblem {
         file,
         key: None,
         failure,
+        ..
       }) => {
         write!(formatter, "{}: {failure}", file.display())
       },

@@ -145,24 +145,46 @@ evaluated configuration.
 
 ### Custom completions
 
-For modules your configuration imports, nib already knows what options and
-arguments they receive. For other files, such as unused modules, you can tell
-nib in `.nib/context.nix`:
+Take a file that starts with `{ lib, stdenv, ... }:`. Nothing in it says what
+`lib` and `stdenv` are; that depends on who calls it. For modules your
+configuration imports, nib already knows. For other files, such as packages,
+helpers and unused modules, you can tell it in `.nib/context.nix`:
 
 ```nix
 { flake, ... }:
+let
+  laptop = flake.nixosConfigurations.laptop;
+  inherit (laptop) pkgs;
+in
 {
-  "modules" = flake.nixosConfigurations.laptop;
+  "packages" = pkgs;
+  "modules" = laptop;
+  "overlays/default.nix" = [ pkgs pkgs ];
 }
 ```
 
-The left side is a file or a directory, relative to the project root. A
-configuration (anything produced by `evalModules`, such as NixOS, Home Manager
-or nix-darwin) marks those files as modules of it so nib knows its options. Any
-other value marks them as non-modules so nib does not guess.
+The attributes in the attribute set this returns must always either be a file or
+directory relative to the project root.
+
+The values then always say where its arguments come from:
+
+<!--TODO: expand this more-->
+
+- A set: `{ lib, stdenv, ... }:` gets `pkgs.lib` and `pkgs.stdenv`.
+- A configuration: the files are modules of it, so nib knows its options.
+- A list: one value per parameter, in order, for functions like
+  `final: prev:`.
+
+> [!NOTE]
+> nib does _not_ call your files. It only looks at these values to complete names,
+> show types and jump to definitions.
 
 `flake` is your flake's outputs and `root` is the project directory. Either
 defaults to `null` if missing.
+
+If a function takes plain values, such as a number or a list of strings,
+_please_ don't invent an example value. Write a
+[type comment](#type-annotations-rfc-145), nib can handle those too!
 
 #### On the order of custom completions
 
@@ -170,18 +192,19 @@ nib uses the first that applies:
 
 1. An entry for that exact file.
 2. The configurations that import the file.
-3. An entry for the closest directory around it.
+3. An entry for the closest above around it, unless the file has its own
+   [type comment](#type-annotations-rfc-145).
 4. The [chosen configuration](#choosing-a-configuration), as a guess.
 
-So `"modules" = flake.nixosConfigurations.laptop;` only affects modules that no
-configuration imports.
+I.e. `"modules" = laptop;` only affects modules that no configuration imports.
 
 #### Entries for all your projects
 
-Put them in `~/.config/nib/context.nix`, with paths such as `"~/repos/nixos"`.
+Put them in `~/.config/nib/context.nix`, with paths such as `"~/repos/nixpkgs"`.
 Project entries win over these for the same path. See [File order](#file-order).
 
-If an entry fails to evaluate, nib reports it and still uses the others.
+If an entry fails to evaluate, nib reports it in `context.nix` and still uses
+the others.
 
 ### Type annotations (RFC 145)
 

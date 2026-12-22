@@ -17,10 +17,10 @@ use nib_analysis::{
   },
   parse,
   resolve::unparenthesise,
-  types::{Type, eval, parameter_of, type_of},
+  types::{Expr, Type, eval, parameter_of, type_of, value_of_argument},
 };
 
-use super::{Input, Item, given_names, parameter_item};
+use super::{Input, Item, MAX_MEMBERS, given_names, matches, parameter_item};
 use crate::ide;
 
 enum Module<'a> {
@@ -52,17 +52,27 @@ pub(super) fn complete(
       items.push(item);
     }
   };
-  let argument = argument_type(input, lambda);
-  for (name, field) in argument.fields() {
+  let (argument, mut incomplete) =
+    given_argument(input, lambda).unwrap_or_else(|| (argument_type(input, lambda), false));
+  let mut fields = argument.fields().into_iter().collect::<Vec<_>>();
+  if fields.len() > MAX_MEMBERS {
+    // Such as all packages.
+    fields.retain(|(name, _)| matches(prefix, name));
+    fields.sort_by_key(|(name, _)| ide::fuzzy_score(name, prefix).unwrap_or(usize::MAX));
+    fields.truncate(MAX_MEMBERS);
+    incomplete = true;
+  }
+  for (name, field) in fields {
     push(parameter_item(input, name, field));
   }
-  let mut incomplete = false;
   let module = module(input, lambda);
   let package = module.is_none() && argument.is_unknown();
   if let Some(module) = module {
     module_arguments(input, lambda, &module, push);
   } else if package {
-    (items, incomplete) = super::packages::complete(input, lambda, prefix, &given);
+    let (found, cut) = super::packages::complete(input, lambda, prefix, &given);
+    items = found;
+    incomplete |= cut;
   }
   let (lead, trail) = separators(input, word, package && !items.is_empty());
   for item in &mut items {
@@ -153,6 +163,17 @@ fn separators(input: &Input<'_>, word: TextRange, package: bool) -> (&'static st
   (lead, trail)
 }
 
+/// Returns the type of the argument `context.nix` passes to the file's
+/// function, plus whether probing is still pending.
+fn given_argument(input: &Input<'_>, lambda: Lambda<'_, '_>) -> Option<(Type, bool)> {
+  let (root, path) = value_of_argument(input.db, Expr {
+    file: input.file,
+    node: lambda.syntax().id(),
+  })?;
+  let pending = input.snapshot.value(root, &path).is_none();
+  Some((eval::type_at(input.db, root, path), pending))
+}
+
 /// The type of the argument `lambda` is applied to, or that the function
 /// it is passed to gives its own argument.
 fn argument_type(input: &Input<'_>, lambda: Lambda<'_, '_>) -> Type {
@@ -183,7 +204,11 @@ fn module<'a>(input: &Input<'_>, lambda: Lambda<'a, 'a>) -> Option<Module<'a>> {
   if let Some(binding) = Binding::cast(parent)
     && binding.value().is_some_and(|value| value.syntax() == node)
   {
-    return is_per_system(binding).then_some(Module::PerSystem);
+    return if is_per_system(binding) && !has_arguments(input, lambda) {
+      Some(Module::PerSystem)
+    } else {
+      inline_module(input, lambda)
+    };
   }
   if let Some(apply) = Apply::cast(parent)
     && apply
@@ -196,13 +221,17 @@ fn module<'a>(input: &Input<'_>, lambda: Lambda<'a, 'a>) -> Option<Module<'a>> {
       nib_analysis::syntax::last_name(function.syntax()).as_deref() == Some("mkFlake")
     })
   {
-    return Some(Module::Flake { call: Some(call) });
+    return Some(if has_arguments(input, lambda) {
+      Module::File
+    } else {
+      Module::Flake { call: Some(call) }
+    });
   }
   let parsed = parse(input.db, input.file);
   let root = parsed.root().child_nodes().next()?;
   let (set, root_lambda) = module_set(root);
   if root_lambda.is_none_or(|root_lambda| root_lambda.syntax() != lambda.syntax()) {
-    return None;
+    return inline_module(input, lambda);
   }
   let flake_module = set.is_some_and(|set| {
     set.entries().any(|entry| {
@@ -210,11 +239,29 @@ fn module<'a>(input: &Input<'_>, lambda: Lambda<'a, 'a>) -> Option<Module<'a>> {
         .is_some_and(|name| matches!(name.as_ref(), "perSystem" | "flake" | "systems"))
     })
   });
-  if flake_module {
+  let is_imported = !eval::file_scopes(input.db, input.file).modules.is_empty();
+  if flake_module && !(is_imported && has_arguments(input, lambda)) {
     Some(Module::Flake { call: None })
   } else {
     is_module(input.db, input.file).then_some(Module::File)
   }
+}
+
+// Whether evaluation knows what a scope passes the module `lambda`.
+fn has_arguments(input: &Input<'_>, lambda: Lambda<'_, '_>) -> bool {
+  scopes_of(input.db, input.file, lambda.syntax().id())
+    .first()
+    .filter(|place| place.path.is_empty())
+    .and_then(|place| eval::scope(input.db, place.scope))
+    .is_some_and(|scope| scope.arguments.is_some())
+}
+
+// A module of another module system.
+fn inline_module<'a>(input: &Input<'_>, lambda: Lambda<'_, '_>) -> Option<Module<'a>> {
+  scopes_of(input.db, input.file, lambda.syntax().id())
+    .iter()
+    .any(|place| place.path.is_empty())
+    .then_some(Module::File)
 }
 
 fn is_per_system(binding: Binding<'_, '_>) -> bool {

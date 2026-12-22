@@ -113,6 +113,7 @@ fn evaluated_symbols(snapshot: &Snapshot, search: &str, limit: usize) -> Vec<lsp
   }
   let options = snapshot.evaluations.iter().flat_map(|view| {
     view
+      .evaluation
       .answers()
       .options
       .iter()
@@ -120,7 +121,7 @@ fn evaluated_symbols(snapshot: &Snapshot, search: &str, limit: usize) -> Vec<lsp
       .filter_map(|option| {
         let declaration = option.declarations.first();
         let file = declaration.map(|declaration| declaration.file.as_path());
-        Some((option.name(), file.or_else(|| view.entry())?))
+        Some((option.name(), file.or_else(|| view.evaluation.entry())?))
       })
   });
   let mut symbols = best(options, search, limit.div_ceil(2))
@@ -128,11 +129,12 @@ fn evaluated_symbols(snapshot: &Snapshot, search: &str, limit: usize) -> Vec<lsp
     .collect::<Vec<_>>();
   let packages = snapshot.evaluations.iter().flat_map(|view| {
     view
+      .evaluation
       .answers()
       .packages
       .iter()
       .flat_map(|set| &set.value.names)
-      .filter_map(|package| Some((package.name.as_str(), view.entry()?)))
+      .filter_map(|package| Some((package.name.as_str(), view.evaluation.entry()?)))
   });
   symbols.extend(
     best(packages, search, limit - symbols.len()).map(|(name, file)| {

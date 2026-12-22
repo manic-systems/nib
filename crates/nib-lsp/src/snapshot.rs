@@ -229,6 +229,8 @@ pub(crate) struct Snapshot {
   /// Evaluated configurations in workspace order. Empty when evaluation
   /// is disabled or no results have arrived.
   pub evaluations:      Arc<[crate::evaluation::Evaluated]>,
+  /// The values `context.nix` files give, by workspace folder.
+  pub values:           Arc<[nib_eval::values::ContextValues]>,
   /// Background evaluation for package arguments, even without a
   /// configuration.
   pub signatures:       crate::evaluation::SessionState,
@@ -309,9 +311,21 @@ impl Snapshot {
   #[must_use]
   pub(crate) fn evaluated(
     &self,
-    root: nib_analysis::types::Root,
+    root: nib_analysis::types::ScopeRoot,
   ) -> Option<&crate::evaluation::Evaluated> {
     crate::evaluation::view_of(&self.evaluations, root)
+  }
+
+  /// Returns what is known of the value at `path` below `root`, asking for a
+  /// fresh answer in the background when it is missing or stale.
+  #[must_use]
+  pub(crate) fn value(
+    &self,
+    root: nib_analysis::types::Root,
+    path: &[String],
+  ) -> Option<nib_eval::session::Cached<nib_eval::query::values::ValueDetail>> {
+    let values = self.values.iter().find(|values| values.has(root))?;
+    values.detail(root, path)
   }
 
   /// Returns no diagnostics for documents excluded from analysis.

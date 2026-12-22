@@ -12,15 +12,17 @@ use nib_analysis::{
   Inputs,
   line_index,
   resolve::normalise,
-  types::Evaluation,
+  types::{Evaluation, values_in},
   workspace,
 };
 use nib_config::{self as config, Config, Contexts, EvalSection};
 use nib_eval::{
   Builtins,
+  EvalError,
   selection::{self, Selected},
   session::Session,
   snapshot::{self, EvalSnapshot, WorkspaceEvaluation},
+  values::ContextValues,
 };
 use nib_lint::{FixMode, FixpointStatus, LintConfig, Style, fix_to_fixpoint, prepare_lints};
 
@@ -52,6 +54,7 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
   let discovery = discover_inputs(&root, &eval);
   let Evaluated {
     evaluation,
+    values,
     mut failed,
   } = if args.eval {
     evaluate(&root, &eval, &discovery, contexts)
@@ -86,6 +89,16 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
     discover(&args.paths, &cwd)
   };
   failed |= discover_failed;
+
+  if let Some(values) = &values
+    && let Err(error) = load_values(values, &inputs, &setup)
+  {
+    eprintln!(
+      "nib: evaluating context.nix: {}",
+      nib_eval::error_chain(&error)
+    );
+    failed = true;
+  }
 
   let shellcheck = nib_eval::shellcheck::ShellCheck::discover();
   if shellcheck.is_none()
@@ -218,6 +231,7 @@ fn discover_inputs(root: &Path, eval: &EvalSection) -> nib_eval::Discovery {
 #[derive(Default)]
 struct Evaluated {
   evaluation: Option<Arc<WorkspaceEvaluation>>,
+  values:     Option<ContextValues>,
   failed:     bool,
 }
 
@@ -229,8 +243,8 @@ fn evaluate(
   contexts: Contexts,
 ) -> Evaluated {
   let nothing = Evaluated {
-    evaluation: None,
-    failed:     true,
+    failed: true,
+    ..Evaluated::default()
   };
   if !nib_eval::enabled() {
     eprintln!("nib: `--eval` disabled by `NIB_EVAL=0`");
@@ -270,13 +284,31 @@ fn evaluate(
       answers,
     )));
   }
+  let values = ContextValues::new(Arc::new(session), &selection.bindings);
   Evaluated {
     evaluation: Some(Arc::new(WorkspaceEvaluation::new(
       targets,
       selection.bindings,
+      Some(values.clone()),
     ))),
+    values: Some(values),
     failed,
   }
+}
+
+/// Evaluates the `context.nix` values needed to resolve names referenced in
+/// `inputs`.
+fn load_values(
+  values: &ContextValues,
+  inputs: &[Input],
+  setup: &Setup<'_>,
+) -> Result<(), EvalError> {
+  let (db, files) = database(inputs, setup);
+  let wanted = files
+    .into_iter()
+    .flat_map(|file| values_in(&db, file))
+    .collect::<Vec<_>>();
+  values.load(&wanted, &nib_eval::Cancel::new())
 }
 
 /// Reports unreadable paths and returns the remaining inputs with a failure

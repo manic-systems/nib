@@ -6,7 +6,6 @@
 //! they come from, and those of store paths outlive every invalidation.
 
 use std::{
-  any::Any,
   collections::{HashMap, VecDeque},
   sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
   thread,
@@ -16,25 +15,26 @@ use nib_analysis::arguments::{PackageFunction, Parameters};
 use nib_config::{Contexts, EvalSection};
 use serde::{Serialize, de::DeserializeOwned};
 
+mod batch;
+mod memory;
+
+pub(crate) use self::batch::{Batch, Part};
+use self::{batch::BATCH, memory::Memory};
 use crate::{
   Cache,
   Cancel,
   Discovery,
   EvalError,
-  EvalFailure,
   Limits,
   NixCli,
   Run,
   cache::{Answer, Digest, hash_key},
-  eval::BATCH_SIZE,
   fingerprint::fingerprint,
   key::stamp,
   lock,
   query::{
-    MAX_RETRIES,
     PackageVersionQuery,
     SCRIPTS,
-    Script,
     arguments::{PARAMETERS, function_args, in_store},
     packages,
   },
@@ -127,222 +127,7 @@ struct Job {
   task:    Task,
 }
 
-/// One query of a batch.
-pub(crate) trait Part: Send {
-  fn is_fresh(&self, shared: &Shared, depends: Digest) -> bool;
-
-  /// Returns a Nix function of `{ target }` that selects this part's sub-target
-  /// and runs the query.
-  fn function(&self, target: &str) -> String;
-
-  fn accept(
-    &self,
-    shared: &Shared,
-    depends: Digest,
-    value: serde_json::Value,
-    run: &Run,
-  ) -> Result<(), EvalError>;
-
-  fn recover(&mut self, failure: &EvalFailure) -> bool;
-
-  fn event(&self, error: Option<String>) -> Event;
-}
-
-impl<Q: Script> Part for Q {
-  fn is_fresh(&self, shared: &Shared, depends: Digest) -> bool {
-    shared
-      .load(self)
-      .is_some_and(|answer| answer.depends == depends)
-  }
-
-  fn function(&self, target: &str) -> String {
-    Script::function(self, target)
-  }
-
-  fn accept(
-    &self,
-    shared: &Shared,
-    depends: Digest,
-    value: serde_json::Value,
-    run: &Run,
-  ) -> Result<(), EvalError> {
-    let value = self.decode(value)?;
-    shared.publish(self, depends, value, run).map(|_| ())
-  }
-
-  fn recover(&mut self, failure: &EvalFailure) -> bool {
-    Script::recover(self, failure)
-  }
-
-  fn event(&self, error: Option<String>) -> Event {
-    Event {
-      kind: Q::KIND,
-      identity: self.identity(),
-      error,
-    }
-  }
-}
-
-/// Queries whose answers one process gives in order.
-pub(crate) struct Batch {
-  /// A later batch of the same name replaces it.
-  name:    String,
-  /// An expression all of them are about.
-  target:  String,
-  /// The queries not answered yet, with what selects the target of each from
-  /// `target`.
-  parts:   VecDeque<(String, Box<dyn Part>)>,
-  // How often the first part was evaluated again.
-  retries: usize,
-}
-
-impl Batch {
-  pub(crate) fn new(name: String, target: String, parts: Vec<(String, Box<dyn Part>)>) -> Self {
-    Self {
-      name,
-      target,
-      parts: parts.into(),
-      retries: 0,
-    }
-  }
-
-  fn job(self, key: JobKey, depends: Digest, failed: Option<mpsc::Sender<Event>>) -> Job {
-    Job {
-      key: key.clone(),
-      depends,
-      kind: BATCH,
-      id: String::new(),
-      urgent: false,
-      task: Box::new(move |shared, run| {
-        self.step(shared, run, key, depends, failed);
-        None
-      }),
-    }
-  }
-
-  // Runs one process and queues what it left open. Other jobs can go first,
-  // since an option tree may take many attempts.
-  fn step(
-    mut self,
-    shared: &Shared,
-    run: &Run,
-    key: JobKey,
-    depends: Digest,
-    failed: Option<mpsc::Sender<Event>>,
-  ) {
-    let report = |part: &dyn Part, error: Option<EvalError>| {
-      if run.cancel.is_cancelled() {
-        return;
-      }
-      let event = part.event(error.as_ref().map(|error| crate::error_chain(error)));
-      if let Some(failed) = &failed
-        && event.error.is_some()
-      {
-        let _ = failed.send(event.clone());
-      }
-      let _ = shared.events.send(event);
-    };
-    let functions = self
-      .parts
-      .iter()
-      .take(BATCH_SIZE)
-      .map(|(target, part)| part.function(target))
-      .collect::<Vec<_>>();
-    let Self {
-      target,
-      parts,
-      retries,
-      ..
-    } = &mut self;
-    let result = shared.backend.eval_each(
-      target,
-      &functions,
-      &shared.workspace.context,
-      run,
-      &mut |value| {
-        *retries = 0;
-        if let Some((_, part)) = parts.pop_front() {
-          let accepted = part.accept(shared, depends, value, run);
-          report(&*part, accepted.err());
-        }
-      },
-    );
-    if let Err(error) = result
-      && let Some((_, part)) = parts.front_mut()
-    {
-      let recovered = *retries < MAX_RETRIES
-        && matches!(&error, EvalError::Evaluation(failure) if part.recover(failure));
-      if recovered {
-        *retries += 1;
-      } else {
-        report(&**part, Some(error));
-        parts.pop_front();
-        *retries = 0;
-      }
-    }
-    if parts.is_empty() {
-      return;
-    }
-    let mut state = lock(&shared.state);
-    // Cancelling happens under this lock, so nothing superseded is queued.
-    if !state.stop && !run.cancel.is_cancelled() {
-      state.pending.push_front(self.job(key, depends, failed));
-    }
-  }
-}
-
-const BATCH: &str = "batch";
-
 const VERSIONS: usize = 64;
-
-// Enough for the inlay hints of a long package list. If the answers on screen
-// did not fit, each refresh would evict what the next one asks for.
-const MAX_REMEMBERED: usize = 4096;
-
-struct Remembered {
-  value:  Arc<dyn Any + Send + Sync>,
-  /// When it was last read or written, or `None` if it is never evicted.
-  recent: Option<u64>,
-}
-
-/// Answers by [`Query::key_digest`]. Persistent and heavy queries, of which
-/// there are a few per configuration, stay. The least recently used of the
-/// others makes room.
-#[derive(Default)]
-struct Memory {
-  answers: HashMap<Digest, Remembered>,
-  clock:   u64,
-}
-
-impl Memory {
-  fn get<Q: Query>(&mut self, key: &Digest) -> Option<Arc<Stored<Q::Output>>> {
-    let answer = self.answers.get_mut(key)?;
-    if let Some(recent) = &mut answer.recent {
-      self.clock += 1;
-      *recent = self.clock;
-    }
-    Arc::clone(&answer.value).downcast().ok()
-  }
-
-  fn insert<Q: Query>(&mut self, key: Digest, answer: Arc<Stored<Q::Output>>) {
-    self.clock += 1;
-    let recent = (!Q::PERSIST && !Q::HEAVY).then_some(self.clock);
-    self.answers.insert(key, Remembered {
-      value: answer,
-      recent,
-    });
-    if self.answers.len() > MAX_REMEMBERED {
-      let oldest = self
-        .answers
-        .iter()
-        .filter_map(|(key, answer)| Some((answer.recent?, *key)))
-        .min();
-      if let Some((_, key)) = oldest {
-        self.answers.remove(&key);
-      }
-    }
-  }
-}
 
 struct ParameterEntry {
   value:     Option<Arc<Parameters>>,
@@ -452,7 +237,6 @@ impl Session {
     )
   }
 
-  /// Returns the workspace.
   #[must_use]
   pub fn workspace(&self) -> &Workspace {
     &self.shared.workspace
@@ -541,15 +325,7 @@ impl Session {
       return;
     }
     let depends = self.shared.depends();
-    let stale = queries
-      .into_iter()
-      .filter(|query| {
-        self
-          .shared
-          .load(query)
-          .is_none_or(|answer| answer.depends != depends)
-      })
-      .collect::<Vec<_>>();
+    let stale = self.shared.stale(queries, depends);
     if stale.is_empty() {
       return;
     }
@@ -795,14 +571,7 @@ impl Shared {
     depends: Digest,
     run: &Run,
   ) -> Result<(), EvalError> {
-    let queries = queries
-      .into_iter()
-      .filter(|query| {
-        self
-          .load(query)
-          .is_none_or(|answer| answer.depends != depends)
-      })
-      .collect::<Vec<_>>();
+    let queries = self.stale(queries, depends);
     let Some(first) = queries.first() else {
       return Ok(());
     };
@@ -818,6 +587,17 @@ impl Shared {
     }
     drop(writer);
     Ok(())
+  }
+
+  fn stale<Q: Query>(&self, queries: Vec<Q>, depends: Digest) -> Vec<Q> {
+    queries
+      .into_iter()
+      .filter(|query| {
+        self
+          .load(query)
+          .is_none_or(|answer| answer.depends != depends)
+      })
+      .collect()
   }
 
   fn publisher(
@@ -915,8 +695,11 @@ fn work(shared: &Shared) {
           return;
         }
         let urgent = state.pending.iter().position(|job| job.urgent);
-        let next = state.pending.remove(urgent.unwrap_or_default());
-        if let Some(job) = next.or_else(|| versions_job(&mut state.versions)) {
+        let next = urgent
+          .and_then(|index| state.pending.remove(index))
+          .or_else(|| state.pending.pop_front())
+          .or_else(|| versions_job(&mut state.versions));
+        if let Some(job) = next {
           let cancel = Cancel::new();
           state.running = Some((job.key.clone(), job.depends, cancel.clone()));
           break (job, cancel);

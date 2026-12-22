@@ -433,6 +433,7 @@ impl Server {
       outbox:      self.outbox(),
       folders:     self.configs.folders().into(),
       evaluations: self.evaluations.current(),
+      values:      self.evaluations.values(),
       signatures:  self.evaluations.signatures(),
       cancel:      nib_eval::Cancel::new(),
       documents:   Arc::clone(&self.documents),
