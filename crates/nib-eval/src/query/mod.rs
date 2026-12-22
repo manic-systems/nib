@@ -12,9 +12,11 @@ pub mod packages;
 use std::sync::LazyLock;
 
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
 
 use crate::{
   EvalError,
+  EvalFailure,
   NixCli,
   Run,
   cache::{Digest, hash_key},
@@ -79,12 +81,94 @@ pub fn run<T: DeserializeOwned>(
 ) -> Result<T, EvalError> {
   let expression = expression(query, target, args);
   let value = backend.eval(&expression, &workspace.context, run)?;
+  decode(value)
+}
+
+fn decode<T: DeserializeOwned>(value: Value) -> Result<T, EvalError> {
   serde_json::from_value(value).map_err(|cause| {
     EvalError::Output {
       command: "the answer to a query".to_owned(),
       cause,
     }
   })
+}
+
+/// How many times a [`Script`] is evaluated again after an error.
+pub const MAX_RETRIES: usize = 16;
+
+/// A query that one script answers, so that several about the same target can
+/// share a process.
+pub trait Script: Query + Clone {
+  /// The function of the target, printer and arguments.
+  const SOURCE: &'static str;
+
+  fn args(&self) -> Value {
+    Value::Null
+  }
+
+  /// # Errors
+  ///
+  /// Fails if the JSON value does not match the expected answer schema.
+  fn decode(&self, value: Value) -> Result<Self::Output, EvalError> {
+    decode(value)
+  }
+
+  /// Changes the arguments to avoid `failure`, returning whether it can.
+  fn recover(&mut self, _failure: &EvalFailure) -> bool {
+    false
+  }
+
+  /// Returns a Nix function of `{ target }` that applies this query to the
+  /// sub-target selected by `target`.
+  #[must_use]
+  fn function(&self, target: &str) -> String {
+    format!(
+      "{{ target }}: ({}) {{ target = {target}; render = ({RENDER_NIX}); args = {}; }}",
+      Self::SOURCE,
+      json_literal(&self.args())
+    )
+  }
+}
+
+fn evaluate<Q: Script>(
+  query: &Q,
+  target: &Target,
+  backend: &NixCli,
+  workspace: &Workspace,
+  run_with: &Run,
+) -> Result<Q::Output, EvalError> {
+  let mut query = query.clone();
+  let mut retries = 0;
+  loop {
+    let result = run(
+      backend,
+      workspace,
+      target,
+      Q::SOURCE,
+      &query.args(),
+      run_with,
+    );
+    match result {
+      Ok(value) => return query.decode(value),
+      Err(EvalError::Evaluation(failure)) if retries < MAX_RETRIES && query.recover(&failure) => {
+        retries += 1;
+      },
+      Err(error) => return Err(error),
+    }
+  }
+}
+
+// Excludes the innermost failing item not yet excluded; if an already-excluded
+// item's enclosing parent still fails, the parent is excluded next.
+pub(crate) fn exclude(excluded: &mut Vec<String>, failure: &EvalFailure, context: &str) -> bool {
+  let culprit = failure
+    .trace
+    .iter()
+    .filter_map(|frame| frame.message.strip_prefix(context))
+    .find(|name| !excluded.iter().any(|known| known == name));
+  let found = culprit.is_some();
+  excluded.extend(culprit.map(str::to_owned));
+  found
 }
 
 /// Keeps up to [`MAX_RENDERED`] characters and appends `…` if truncated.
@@ -140,13 +224,11 @@ impl Query for ConfigurationsQuery {
   }
 }
 
-// Extra fields guide evaluation but do not participate in cache identity.
 macro_rules! target_query {
   ($(
     $(#[$doc:meta])*
-    $name:ident = $function:path, $kind:literal, heavy = $heavy:literal, persist = $persist:literal, $output:ty {
+    $name:ident = $function:path, $kind:literal, heavy = $heavy:literal, persist = $persist:literal, interactive = $interactive:literal, $output:ty {
       $($(#[$field_doc:meta])* $field:ident: $type:ty,)*
-      $(; $($(#[$extra_doc:meta])* $extra:ident: $extra_type:ty,)*)?
     }
   )*) => {$(
     $(#[$doc])*
@@ -154,7 +236,6 @@ macro_rules! target_query {
     pub struct $name {
       pub target: Target,
       $($(#[$field_doc])* pub $field: $type,)*
-      $($($(#[$extra_doc])* pub $extra: $extra_type,)*)?
     }
 
     impl Query for $name {
@@ -162,6 +243,7 @@ macro_rules! target_query {
 
       const HEAVY: bool = $heavy;
       const PERSIST: bool = $persist;
+      const INTERACTIVE: bool = $interactive;
       const KIND: &'static str = $kind;
 
       fn identity(&self) -> String {
@@ -187,7 +269,6 @@ macro_rules! target_query {
           workspace,
           &self.target,
           $(&self.$field,)*
-          $($(&self.$extra,)*)?
           run,
         )
       }
@@ -195,40 +276,88 @@ macro_rules! target_query {
   )*};
 }
 
-target_query! {
-  /// Every option of a configuration ([`options::option_tree`]).
-  OptionTreeQuery = options::option_tree, "option-tree", heavy = true, persist = true, options::OptionTree {
-    ;
-    /// Skip options excluded by the previous query. This hint does
-    /// not affect the cache key.
+// Extra fields guide evaluation but do not participate in cache identity.
+macro_rules! script_query {
+  ($(
+    $(#[$doc:meta])*
+    $name:ident = $kind:literal, $output:ty {
+      $($(#[$extra_doc:meta])* $extra:ident: $extra_type:ty,)*
+    }
+  )*) => {$(
+    $(#[$doc])*
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct $name {
+      pub target: Target,
+      $($(#[$extra_doc])* pub $extra: $extra_type,)*
+    }
+
+    impl From<Target> for $name {
+      fn from(target: Target) -> Self {
+        Self { target, $($extra: <$extra_type>::default(),)* }
+      }
+    }
+
+    impl Query for $name {
+      type Output = $output;
+
+      const HEAVY: bool = true;
+      const PERSIST: bool = true;
+      const KIND: &'static str = $kind;
+
+      fn identity(&self) -> String {
+        self.target.configuration.id()
+      }
+
+      fn key_digest(&self) -> Digest {
+        hash_key(&(Self::KIND, &self.target.configuration))
+      }
+
+      fn evaluate(
+        &self,
+        backend: &NixCli,
+        workspace: &Workspace,
+        run: &Run,
+      ) -> Result<Self::Output, EvalError> {
+        evaluate(self, &self.target, backend, workspace, run)
+      }
+    }
+  )*};
+}
+
+script_query! {
+  /// Every option of a configuration.
+  OptionTreeQuery = "option-tree", options::OptionTree {
+    /// Leave out options that failed before. This hint does not affect the
+    /// cache key.
     excluded: Vec<String>,
+    /// Leave out the messages of removed options.
+    without_removed: bool,
   }
 
-  /// The names of a package set ([`packages::package_names`]).
-  PackageNamesQuery = packages::package_names, "package-names", heavy = false, persist = true,
-  packages::PackageNames {}
+  /// The names of a package set.
+  PackageNamesQuery = "package-names", packages::PackageNames {}
 
+  /// The module graph.
+  ModuleGraphQuery = "module-files", graph::ModuleGraph {}
+
+  /// The names a configuration passes its modules.
+  ModuleArgumentsQuery = "module-arguments", arguments::ModuleArguments {}
+}
+
+target_query! {
   /// One package in detail ([`packages::package_detail`]).
-  PackageDetailQuery = packages::package_detail, "package-detail", heavy = false, persist = false,
+  PackageDetailQuery = packages::package_detail, "package-detail", heavy = false, persist = false, interactive = true,
   packages::PackageDetail {
     /// The package's path inside `pkgs`.
     path: Vec<String>,
   }
 
-  /// The module graph ([`graph::module_graph`]).
-  ModuleGraphQuery = graph::module_graph, "module-files", heavy = true, persist = true, graph::ModuleGraph {}
-
-  /// The names a configuration passes its modules
-  /// ([`arguments::module_arguments`]).
-  ModuleArgumentsQuery = arguments::module_arguments, "module-arguments", heavy = false, persist = true,
-  arguments::ModuleArguments {}
-
   /// Evaluation diagnostics for a rebuild ([`diagnostics::diagnostics`]).
-  DiagnosticsQuery = diagnostics::diagnostics, "diagnostics", heavy = true, persist = true,
+  DiagnosticsQuery = diagnostics::diagnostics, "diagnostics", heavy = true, persist = true, interactive = false,
   diagnostics::Diagnostics {}
 
   /// The version of one package ([`packages::package_version`]).
-  PackageVersionQuery = packages::package_version, "package-version", heavy = false, persist = false,
+  PackageVersionQuery = packages::package_version, "package-version", heavy = false, persist = false, interactive = false,
   Option<String> {
     path: Vec<String>,
   }
@@ -247,6 +376,7 @@ impl Query for OptionDetailQuery {
 
   const HEAVY: bool = false;
   const PERSIST: bool = false;
+  const INTERACTIVE: bool = true;
   const KIND: &'static str = "option-detail";
 
   fn identity(&self) -> String {

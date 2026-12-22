@@ -8,7 +8,7 @@ use std::{collections::HashMap, path::PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{cap, run};
+use super::{OptionTreeQuery, Script, cap, decode, run};
 use crate::{EvalError, NixCli, Run, target::Target, workspace::Workspace};
 
 pub const OPTIONS_NIX: &str = include_str!("../nix/options.nix");
@@ -227,7 +227,7 @@ pub struct OptionTree {
   /// The options, sorted by path.
   pub options:  Vec<OptionInfo>,
   /// The options described without type, description and sub-options,
-  /// because evaluating those failed ([`option_tree`]).
+  /// because evaluating those failed.
   pub excluded: Vec<String>,
 }
 
@@ -265,63 +265,33 @@ struct RawTree {
   removed: Vec<String>,
 }
 
-/// How many times the tree is listed again after an error.
-pub const MAX_RETRIES: usize = 16;
+impl Script for OptionTreeQuery {
+  const SOURCE: &'static str = OPTIONS_NIX;
 
-/// Lists options, reusing `excluded` from a previous tree to avoid retries.
-///
-/// On evaluation failure, retries with the innermost failing option marked
-/// incomplete or with removal messages disabled. Each retry evaluates the
-/// tree again, up to [`MAX_RETRIES`] times.
-///
-/// # Errors
-///
-/// Fails if no further exclusion applies, retries run out, the process
-/// fails or the result cannot be decoded.
-pub fn option_tree(
-  backend: &NixCli,
-  workspace: &Workspace,
-  target: &Target,
-  excluded: &[String],
-  run_with: &Run,
-) -> Result<OptionTree, EvalError> {
-  let mut excluded = excluded.to_vec();
-  let mut removed = true;
-  for _ in 0..=MAX_RETRIES {
-    let args = json!({ "maxLevel": MAX_LEVEL, "excluded": excluded, "removed": removed });
-    match run::<RawTree>(backend, workspace, target, OPTIONS_NIX, &args, run_with) {
-      Ok(raw) => return Ok(build_tree(raw, excluded)),
-      Err(EvalError::Evaluation(failure)) => {
-        // The innermost option not yet excluded: when an excluded one still
-        // fails, the option whose sub-options include it goes next.
-        let culprit = failure
-          .trace
-          .iter()
-          .filter_map(|frame| frame.message.strip_prefix("nib-option: "))
-          .find(|option| !excluded.iter().any(|known| known == option));
-        match culprit {
-          Some(option) => {
-            excluded.push(option.to_owned());
-          },
-          None
-            if removed
-              && failure
-                .trace
-                .iter()
-                .any(|frame| frame.message == "nib-removed") =>
-          {
-            removed = false;
-          },
-          _ => return Err(EvalError::Evaluation(failure)),
-        }
-      },
-      Err(error) => return Err(error),
-    }
+  fn args(&self) -> Value {
+    json!({
+      "maxLevel": MAX_LEVEL,
+      "excluded": self.excluded,
+      "removed": !self.without_removed,
+    })
   }
-  Err(EvalError::Evaluation(crate::EvalFailure::message(format!(
-    "the option tree still failed after leaving out {} options",
-    excluded.len()
-  ))))
+
+  fn decode(&self, value: Value) -> Result<OptionTree, EvalError> {
+    Ok(build_tree(decode(value)?, self.excluded.clone()))
+  }
+
+  /// Marks the innermost failing option incomplete, or leaves out the
+  /// removal messages.
+  fn recover(&mut self, failure: &crate::EvalFailure) -> bool {
+    let removed = failure
+      .trace
+      .iter()
+      .any(|frame| frame.message == "nib-removed");
+    if super::exclude(&mut self.excluded, failure, "nib-option: ") {
+      return true;
+    }
+    removed && !std::mem::replace(&mut self.without_removed, true)
+  }
 }
 
 fn build_tree(raw: RawTree, excluded: Vec<String>) -> OptionTree {

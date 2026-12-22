@@ -2,12 +2,13 @@
 
 use std::{
   ffi::OsString,
-  io::{Read, Write as _},
+  io::{BufRead as _, BufReader, Read as _, Write as _},
   path::{Path, PathBuf},
-  process::{Child, Command, Stdio},
+  process::{Child, ChildStdout, Command, Stdio},
   sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
+    mpsc,
   },
   thread,
   time::{Duration, Instant},
@@ -228,6 +229,37 @@ impl Invocation {
     run: &Run,
     input: Option<&str>,
   ) -> Result<Output, EvalError> {
+    let mut stdout = Vec::new();
+    let mut output = self.spawn(run, input, drain_bytes, &mut |mut bytes| {
+      stdout.append(&mut bytes);
+    })?;
+    output.stdout = String::from_utf8_lossy(&stdout).into_owned();
+    Ok(output)
+  }
+
+  /// Passes each finished line of standard output to `on_line` as it arrives
+  /// and leaves [`Output::stdout`] empty.
+  ///
+  /// The time limit applies to each line.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::output`] does.
+  ///
+  /// # Panics
+  ///
+  /// Panics if a pipe reader thread cannot start or the deadline overflows.
+  pub fn lines(&self, run: &Run, on_line: &mut dyn FnMut(Vec<u8>)) -> Result<Output, EvalError> {
+    self.spawn(run, None, drain_lines, on_line)
+  }
+
+  fn spawn(
+    &self,
+    run: &Run,
+    input: Option<&str>,
+    read: fn(ChildStdout, &mpsc::Sender<Vec<u8>>),
+    on_output: &mut dyn FnMut(Vec<u8>),
+  ) -> Result<Output, EvalError> {
     let Run { limits, cancel } = run;
     let mut command = Command::new(&self.program);
     #[cfg(unix)]
@@ -269,9 +301,29 @@ impl Invocation {
       let bytes = text.as_bytes().to_owned();
       thread::spawn(move || pipe.write_all(&bytes))
     });
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    let status = match wait(&mut child, limits.timeout, cancel) {
+    // Drain both pipes concurrently so a full pipe cannot block the child.
+    let (sender, chunks) = mpsc::channel();
+    let stdout = child
+      .stdout
+      .take()
+      .map(|pipe| thread::spawn(move || read(pipe, &sender)));
+    let stderr = child.stderr.take().map(|mut pipe| {
+      thread::spawn(move || {
+        let mut bytes = Vec::new();
+        // A read error leaves what was read; the exit status tells the rest.
+        let _ = pipe.read_to_end(&mut bytes);
+        bytes
+      })
+    });
+    let status = wait(&mut child, limits.timeout, cancel, &mut || {
+      let mut progress = false;
+      while let Ok(chunk) = chunks.try_recv() {
+        on_output(chunk);
+        progress = true;
+      }
+      progress
+    });
+    let status = match status {
       Ok(Ended::Exited(status)) => status,
       Ok(Ended::TimedOut) => {
         return Err(EvalError::Timeout {
@@ -292,12 +344,17 @@ impl Invocation {
         .unwrap_or_else(|_| Err(std::io::Error::other("stdin writer failed")))
         .map_err(spawn_error)?;
     }
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
+    if let Some(stdout) = stdout {
+      let _ = stdout.join();
+    }
+    chunks.try_iter().for_each(on_output);
+    let stderr = stderr
+      .and_then(|stderr| stderr.join().ok())
+      .unwrap_or_default();
     Ok(Output {
       success: status.success(),
       status:  status.to_string(),
-      stdout:  String::from_utf8_lossy(&stdout).into_owned(),
+      stdout:  String::new(),
       stderr:  String::from_utf8_lossy(&stderr).into_owned(),
     })
   }
@@ -310,16 +367,26 @@ fn passed_environment() -> Vec<(&'static str, OsString)> {
     .collect()
 }
 
-// Drain both pipes concurrently so a full pipe cannot block the child.
-fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
-  thread::spawn(move || {
-    let mut bytes = Vec::new();
-    if let Some(mut pipe) = pipe {
-      // A read error leaves what was read; the exit status tells the rest.
-      let _ = pipe.read_to_end(&mut bytes);
+fn drain_bytes(mut pipe: ChildStdout, sender: &mpsc::Sender<Vec<u8>>) {
+  let mut bytes = Vec::new();
+  let _ = pipe.read_to_end(&mut bytes);
+  let _ = sender.send(bytes);
+}
+
+// Drops an unfinished last line.
+fn drain_lines(pipe: ChildStdout, sender: &mpsc::Sender<Vec<u8>>) {
+  let mut lines = BufReader::new(pipe);
+  loop {
+    let mut line = Vec::new();
+    match lines.read_until(b'\n', &mut line) {
+      Ok(_) if line.ends_with(b"\n") => {
+        if sender.send(line).is_err() {
+          return;
+        }
+      },
+      _ => return,
     }
-    bytes
-  })
+  }
 }
 
 enum Ended {
@@ -328,14 +395,23 @@ enum Ended {
   Cancelled,
 }
 
-fn wait(child: &mut Child, timeout: Duration, cancel: &Cancel) -> std::io::Result<Ended> {
-  let deadline = Instant::now() + timeout;
+// Calls `progress` regularly, which restarts the time limit by returning true.
+fn wait(
+  child: &mut Child,
+  timeout: Duration,
+  cancel: &Cancel,
+  progress: &mut dyn FnMut() -> bool,
+) -> std::io::Result<Ended> {
+  let mut deadline = Instant::now() + timeout;
   // Most queries end within milliseconds, so polling starts fast and backs
   // off for the slow ones; the cap bounds how late a cancellation lands.
   let mut pause = Duration::from_millis(1);
   loop {
     if let Some(status) = child.try_wait()? {
       return Ok(Ended::Exited(status));
+    }
+    if progress() {
+      deadline = Instant::now() + timeout;
     }
     let now = Instant::now();
     let ended = if cancel.is_cancelled() {

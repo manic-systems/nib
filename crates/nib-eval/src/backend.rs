@@ -325,6 +325,63 @@ impl NixCli {
     eval::read_output(&invocation.display(), &output)
   }
 
+  /// Evaluates `functions` in order, applying each to `{ target }` (evaluated
+  /// from the expression `target`) and invoking `answer` as each JSON line
+  /// arrives.
+  ///
+  /// Stops at the first function that fails. CppNix and Lix evaluate `target`
+  /// once across all functions.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::eval`] does when the next function after the last
+  /// delivered answer errors.
+  pub fn eval_each(
+    &self,
+    target: &str,
+    functions: &[String],
+    context: &Context,
+    run: &Run,
+    answer: &mut dyn FnMut(serde_json::Value),
+  ) -> Result<(), EvalError> {
+    let kind = self.implementation()?.kind;
+    if kind == Kind::Iets {
+      for function in functions {
+        answer(self.eval(
+          &format!("({function}) {{ target = {target}; }}"),
+          context,
+          run,
+        )?);
+      }
+      return Ok(());
+    }
+    let args = eval::batch_arguments(kind, target, functions, context);
+    let mut invocation = self.instantiate(args, Vec::new())?;
+    invocation.cwd.clone_from(&context.dir);
+    let mut invalid = None;
+    let mut answers = 0;
+    let output = invocation.lines(run, &mut |line| {
+      if invalid.is_some() {
+        return;
+      }
+      match serde_json::from_str(&String::from_utf8_lossy(&line)) {
+        Ok(value) => {
+          answers += 1;
+          answer(value);
+        },
+        Err(cause) => invalid = Some(cause),
+      }
+    })?;
+    let command = invocation.display();
+    if let Some(cause) = invalid {
+      return Err(EvalError::Output { command, cause });
+    }
+    if !output.success || answers < functions.len() {
+      return Err(eval::failed(&command, &output));
+    }
+    Ok(())
+  }
+
   /// Builds a fixed-output derivation and reads any hash mismatch.
   ///
   /// The build may fetch sources.
