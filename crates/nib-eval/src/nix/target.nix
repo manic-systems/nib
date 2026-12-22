@@ -1,5 +1,13 @@
-# Normalises a configuration into the target every query is written against.
+# Normalises a configuration into the target every query is written against,
+# and selects configurations nested in it.
 let
+  unchecked = {
+    _module.check = {
+      _type = "override";
+      priority = 50;
+      content = false;
+    };
+  };
   of =
     given:
     let
@@ -24,7 +32,32 @@ let
       parentArgs = given.parentArgs or [ ];
       inherit children classes;
     };
+  child =
+    parent: { option, name, ... }:
+    let
+      candidates = parent.children or [ ];
+      listed = builtins.filter (child: child.option == option && child.name == name) candidates;
+    in
+    if listed != [ ] then
+      (builtins.head listed).value
+    else
+      let
+        optionValue = builtins.foldl' (set: key: set.${key}) parent.options option;
+        meta = optionValue.valueMeta;
+        selected =
+          if name == null then
+            meta.configuration
+          else if meta ? attrs && meta.attrs ? ${name} then
+            meta.attrs.${name}.configuration
+          else
+            (builtins.elemAt meta.list (builtins.fromJSON name)).configuration;
+        nested = selected.extendModules { modules = [ unchecked ]; };
+      in
+      of (nested // {
+        parentArgs = [ "osConfig" ];
+        classes = parent.classes;
+      });
 in
 {
-  inherit of;
+  inherit of child;
 }

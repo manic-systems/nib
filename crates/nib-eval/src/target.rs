@@ -199,10 +199,39 @@ pub fn host_name() -> Option<String> {
     .filter(|name| !name.is_empty())
 }
 
+/// A configuration of another module system inside an option's value, such as
+/// one Home Manager user's.
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+pub struct Instance {
+  /// The option in the configuration around it.
+  pub option: Vec<String>,
+  /// Its attribute, list index or flake-parts system, when it has one.
+  pub name:   Option<String>,
+  /// Where its value is in the configuration around it, with `None` for list
+  /// elements.
+  pub place:  Vec<Option<String>>,
+}
+
+impl Instance {
+  /// Returns where its value is in the configuration around it.
+  #[must_use]
+  pub fn path(&self) -> Vec<String> {
+    self
+      .option
+      .iter()
+      .chain(self.name.iter())
+      .cloned()
+      .collect()
+  }
+}
+
 /// A configuration ready to be queried.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Target {
   pub configuration: Configuration,
+  /// The nested configurations leading to this one, outermost first. Empty
+  /// for the configuration itself.
+  pub instances:     Vec<Instance>,
   /// An expression that yields the normalised configuration.
   pub expression:    String,
 }
@@ -224,8 +253,45 @@ impl Target {
     let expression = format!("(({TARGET_NIX}).of ({value}))");
     Self {
       configuration,
+      instances: Vec::new(),
       expression,
     }
+  }
+
+  /// Returns the target for `instance`, a configuration nested in this one.
+  #[must_use]
+  pub fn nested(&self, instance: &Instance) -> Self {
+    let mut instances = self.instances.clone();
+    instances.push(instance.clone());
+    Self {
+      configuration: self.configuration.clone(),
+      instances,
+      expression: format!(
+        "(({TARGET_NIX}).child ({}) {})",
+        self.expression,
+        json_literal(instance)
+      ),
+    }
+  }
+
+  /// Identifies the target to users, as [`Configuration::id`] followed by the
+  /// path of each nested configuration.
+  #[must_use]
+  pub fn id(&self) -> String {
+    std::iter::once(self.configuration.id())
+      .chain(
+        self
+          .instances
+          .iter()
+          .map(|instance| instance.path().join(".")),
+      )
+      .collect::<Vec<_>>()
+      .join(" ")
+  }
+
+  // Identifies it within a workspace.
+  pub(crate) fn key(&self) -> (&Configuration, &[Instance]) {
+    (&self.configuration, &self.instances)
   }
 }
 

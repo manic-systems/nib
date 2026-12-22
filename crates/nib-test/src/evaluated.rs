@@ -346,6 +346,8 @@ fn given(dir: &Path, table: &Table) -> GivenEvaluation {
         })
       }),
       diagnostics: diagnostics.map(|value| cached(fresh, value)),
+      nested:      Vec::new(),
+      instances:   None,
     },
     options:  table
       .options
