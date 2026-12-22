@@ -6,16 +6,20 @@ use std::{
   sync::{Arc, Mutex, mpsc},
 };
 
-use nib_analysis::types::{
-  Evaluation,
-  Field,
-  Lazy,
-  ModuleArguments,
-  Name,
-  Problem,
-  Root,
-  Severity,
-  Type,
+use nib_analysis::{
+  module::Segment,
+  types::{
+    Evaluation,
+    Field,
+    Lazy,
+    ModuleArguments,
+    Name,
+    Problem,
+    Root,
+    Severity,
+    Submodule,
+    Type,
+  },
 };
 use nib_config::EvalSection;
 
@@ -253,7 +257,8 @@ impl Node {
 }
 
 enum Step<'a> {
-  Node(&'a Node),
+  // With the type of the value there, when an option declares it.
+  Node(&'a Node, Option<&'a TypeShape>),
   // The remaining path is inside a value whose attributes are unchecked.
   Unchecked,
   Missing,
@@ -348,7 +353,7 @@ impl EvalSnapshot {
   #[must_use]
   pub fn option(&self, path: &[String]) -> Option<&OptionInfo> {
     match self.find(path) {
-      Step::Node(node) => self.info(node.option?),
+      Step::Node(node, _) => self.info(node.option?),
       Step::Unchecked | Step::Missing => None,
     }
   }
@@ -359,7 +364,11 @@ impl EvalSnapshot {
 
   fn find(&self, path: &[String]) -> Step<'_> {
     let mut node = &self.options.data;
+    let mut shape = None;
     let mut open = false;
+    // The options of an instance of another module system can differ from the
+    // template's, by what its own modules declare.
+    let mut foreign = false;
     for segment in path {
       if let Some(info) = node.option.and_then(|index| self.info(index)) {
         if node.children.is_empty()
@@ -369,19 +378,32 @@ impl EvalSnapshot {
         {
           return Step::Unchecked;
         }
-        open = freeform(&info.shape);
+        open = any_submodule(&info.shape, |freeform, _| freeform);
+        foreign |= any_submodule(&info.shape, |_, class| class);
       }
       match node.child(segment) {
         Some(child) => node = child,
-        None if open => return Step::Unchecked,
+        None if open || foreign => return Step::Unchecked,
         None => return Step::Missing,
       }
+      shape = self.shape(node, shape);
     }
-    Step::Node(node)
+    Step::Node(node, shape)
+  }
+
+  // The type of the value at `node`, directly below a value of type `parent`.
+  fn shape<'a>(&'a self, node: &Node, parent: Option<&'a TypeShape>) -> Option<&'a TypeShape> {
+    if let Some(info) = node.option.and_then(|index| self.info(index)) {
+      return Some(&info.shape);
+    }
+    match value_shape(parent?) {
+      TypeShape::ListOf { element } | TypeShape::AttrsOf { element } => Some(element),
+      _ => None,
+    }
   }
 
   fn config_type(&self, path: &[String]) -> Option<Type> {
-    let Step::Node(node) = self.find(path) else {
+    let Step::Node(node, _) = self.find(path) else {
       return None;
     };
     let Some(info) = node.option.and_then(|index| self.info(index)) else {
@@ -508,7 +530,7 @@ impl Evaluation for EvalSnapshot {
       Root::Config => {
         let tree = self.answers.options.as_ref()?;
         match self.find(path) {
-          Step::Node(node) => {
+          Step::Node(node, _) => {
             let Some(info) = node.option.and_then(|index| self.info(index)) else {
               return Some(Name::Namespace);
             };
@@ -566,12 +588,55 @@ impl Evaluation for EvalSnapshot {
     match root {
       Root::Config => {
         match self.find(path) {
-          Step::Node(node) => Some(node.names().cloned().collect()),
+          Step::Node(node, _) => Some(node.names().cloned().collect()),
           Step::Unchecked | Step::Missing => None,
         }
       },
       Root::Packages => path.is_empty().then(|| self.packages.data.clone())?,
     }
+  }
+
+  fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
+    if root != Root::Config {
+      return None;
+    }
+    let Step::Node(_, Some(shape)) = self.find(path) else {
+      return None;
+    };
+    match value_shape(shape) {
+      TypeShape::Submodule { shorthand_only, .. } => {
+        Some(Submodule {
+          shorthand_only: *shorthand_only,
+        })
+      },
+      _ => None,
+    }
+  }
+
+  fn resolve(&self, root: Root, path: &[Segment]) -> Option<Arc<[String]>> {
+    if root != Root::Config {
+      return None;
+    }
+    let mut node = Some(&self.options.data);
+    let mut shape = None;
+    let mut resolved = Vec::with_capacity(path.len());
+    for segment in path {
+      let name = match segment {
+        Segment::Name(name) => name,
+        // Other types than lists also use `*`, as `attrListOf` does for its
+        // pairs of a name and a value.
+        Segment::Item
+          if shape.is_some_and(|shape| !matches!(value_shape(shape), TypeShape::ListOf { .. })) =>
+        {
+          return None;
+        },
+        Segment::Dynamic(_) | Segment::Item => node?.placeholder()?.0,
+      };
+      resolved.push(name.clone());
+      node = node.and_then(|node| node.child(name));
+      shape = node.and_then(|node| self.shape(node, shape));
+    }
+    Some(resolved.into())
   }
 
   fn in_module_graph(&self, file: &Path) -> Option<bool> {
@@ -609,14 +674,29 @@ fn same_file<T>(file: &Path, find: impl Fn(&Path) -> Option<T>) -> Option<T> {
   find(file).or_else(|| find(&file.canonicalize().ok()?))
 }
 
-fn freeform(shape: &TypeShape) -> bool {
+// Applies `test` to whether each submodule a value can hold is freeform and
+// has a class.
+fn any_submodule(shape: &TypeShape, test: fn(bool, bool) -> bool) -> bool {
   match shape {
-    TypeShape::Submodule { freeform } => freeform.is_some(),
+    TypeShape::Submodule {
+      freeform, class, ..
+    } => test(*freeform, class.is_some()),
     TypeShape::AttrsOf { element }
     | TypeShape::ListOf { element }
-    | TypeShape::NullOr { element } => freeform(element),
-    TypeShape::Either { alternatives } => alternatives.iter().any(freeform),
+    | TypeShape::NullOr { element } => any_submodule(element, test),
+    TypeShape::Either { alternatives } => {
+      alternatives
+        .iter()
+        .any(|alternative| any_submodule(alternative, test))
+    },
     _ => false,
+  }
+}
+
+fn value_shape(shape: &TypeShape) -> &TypeShape {
+  match shape {
+    TypeShape::NullOr { element } => value_shape(element),
+    _ => shape,
   }
 }
 

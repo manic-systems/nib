@@ -19,7 +19,7 @@ use nib_analysis::{
   Parsed,
   ScopeMap,
   SourceFile,
-  module::{definitions, is_module},
+  module::{definitions, is_module, segment},
   nixon::{
     Node,
     SyntaxKind,
@@ -837,13 +837,13 @@ fn option_items(
       if component.range().end() > word.start() {
         break;
       }
-      let Some(name) = component.static_name() else {
-        return (Vec::new(), false);
-      };
-      full.push(name.into_owned());
+      full.push(segment(component));
     }
   }
-  let namespace = eval::type_at(input.db, Root::Config, &full);
+  let Some(full) = eval::resolve(input.db, Root::Config, full.into()) else {
+    return (Vec::new(), false);
+  };
+  let namespace = eval::type_at(input.db, Root::Config, full);
   let (mut items, incomplete) = member_items(input, &namespace, prefix);
   for item in &mut items {
     item.kind = lsp::CompletionItemKind::Property;

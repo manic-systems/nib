@@ -84,7 +84,7 @@ fn module_arguments(
   }
   match &module {
     Module::File => {
-      if let Some(evaluated) = eval::module_arguments(input.db, input.file.path(input.db)) {
+      if let Some(evaluated) = eval::module_arguments(input.db, input.file) {
         for name in evaluated.args.iter() {
           push(argument(name, "module argument, `_module.args`"));
         }

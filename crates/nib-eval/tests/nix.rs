@@ -254,7 +254,11 @@ fn queries_eval_fixture() -> TestResult {
   assert_eq!(
     tree.find(&["services", "web", "users"]).map(|o| &o.shape),
     Some(&TypeShape::AttrsOf {
-      element: Box::new(TypeShape::Submodule { freeform: None }),
+      element: Box::new(TypeShape::Submodule {
+        freeform:       false,
+        class:          None,
+        shorthand_only: false,
+      }),
     })
   );
   assert_eq!(

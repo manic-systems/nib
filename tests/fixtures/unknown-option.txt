@@ -49,7 +49,7 @@ shape = { kind = "path" }
 [[options]]
 path = "services.web.extra"
 type = "submodule"
-shape = { kind = "submodule", freeform = { kind = "anything" } }
+shape = { kind = "submodule", freeform = true }
 
 [[options]]
 path = "services.web.extra.known"
@@ -143,7 +143,7 @@ shape = { kind = "path" }
 [[options]]
 path = "services.web.extra"
 type = "submodule"
-shape = { kind = "submodule", freeform = { kind = "anything" } }
+shape = { kind = "submodule", freeform = true }
 
 [[options]]
 path = "services.web.extra.known"
@@ -233,7 +233,7 @@ shape = { kind = "path" }
 [[options]]
 path = "services.web.extra"
 type = "submodule"
-shape = { kind = "submodule", freeform = { kind = "anything" } }
+shape = { kind = "submodule", freeform = true }
 
 [[options]]
 path = "services.web.extra.known"
@@ -272,7 +272,7 @@ no diagnostics
 //- configuration.nix
 { config, lib, name, ... }:
 {
-  # Below a dynamic name nothing is known.
+  # A dynamic name stands for any name.
   systemd.tmpfiles.settings.vivado.${name}.d = {
     user = "root";
     mode = "0755";
@@ -310,6 +310,10 @@ shape = { kind = "string" }
 
 //- expected.snap
 -- configuration.nix
+configuration.nix:7:5: warning[unknown-option]: unknown option `systemd.tmpfiles.settings.vivado.${name}.d.whatever`
+  |
+7 |     whatever = 1;
+  |     ^^^^^^^^
 configuration.nix:12:5: warning[unknown-option]: unknown option `systemd.tmpfiles.settings.10-web./var/lib/web.d.mdoe`. Did you mean `mode`?
    |
 12 |     mdoe = "0700";
@@ -364,7 +368,7 @@ shape = { kind = "path" }
 [[options]]
 path = "services.web.extra"
 type = "submodule"
-shape = { kind = "submodule", freeform = { kind = "anything" } }
+shape = { kind = "submodule", freeform = true }
 
 [[options]]
 path = "services.web.extra.known"
@@ -482,7 +486,7 @@ shape = { kind = "path" }
 [[options]]
 path = "services.web.extra"
 type = "submodule"
-shape = { kind = "submodule", freeform = { kind = "anything" } }
+shape = { kind = "submodule", freeform = true }
 
 [[options]]
 path = "services.web.extra.known"

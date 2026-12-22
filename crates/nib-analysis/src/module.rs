@@ -1,15 +1,22 @@
 //! Module recognition and static option definitions.
 
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 use nixon::{
   ElementId,
   Node,
   TextRange,
-  ast::{Apply, AstNode, AttributeEntry, AttributeSet, Binding, Expression, Lambda},
+  ast::{Apply, AstNode, AttributeComponent, AttributeEntry, AttributeSet, Expression, Lambda},
 };
 
-use crate::{Db, SourceFile, parse, resolve::unparenthesise, syntax::body_chain, types::eval};
+use crate::{
+  Db,
+  SourceFile,
+  parse,
+  resolve::unparenthesise,
+  syntax::body_chain,
+  types::{Root, eval},
+};
 
 /// Yields recorded arguments for an empty module, or none for unknown contexts.
 pub fn default_arguments(context: &str) -> impl Iterator<Item = &'static str> {
@@ -32,13 +39,124 @@ pub const RESERVED: &[&str] = &[
   "_module",
 ];
 
+/// One step of an option path as written in a module.
+///
+/// [`eval::resolve`] turns such a path into one of the evaluated options.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Segment {
+  Name(String),
+  /// A name only evaluation knows, as its source text: `${name}`.
+  Dynamic(String),
+  /// An element of a list.
+  Item,
+}
+
+impl Segment {
+  /// Returns the name, if the source spells it out.
+  #[must_use]
+  pub fn name(&self) -> Option<&str> {
+    match self {
+      Self::Name(name) => Some(name),
+      Self::Dynamic(_) | Self::Item => None,
+    }
+  }
+}
+
+impl fmt::Display for Segment {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(match self {
+      Self::Name(text) | Self::Dynamic(text) => text,
+      Self::Item => "[]",
+    })
+  }
+}
+
+/// Joins `path` by dots, as messages show it.
+#[must_use]
+pub fn dotted(path: &[Segment]) -> String {
+  path
+    .iter()
+    .map(Segment::to_string)
+    .collect::<Vec<_>>()
+    .join(".")
+}
+
+/// Reads one component of an attribute path.
+#[must_use]
+pub fn segment(component: AttributeComponent<'_, '_>) -> Segment {
+  if let Some(name) = component.static_name() {
+    return Segment::Name(name.into_owned());
+  }
+  let text = match component {
+    AttributeComponent::Interpolation(name) => name.syntax().text(),
+    _ => "",
+  }
+  .trim();
+  let shown = !text.is_empty() && text.len() <= 32 && !text.contains('\n');
+  Segment::Dynamic(if shown { text } else { "${…}" }.to_owned())
+}
+
+/// The bindings of one set of definitions.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Block {
+  /// The set.
+  pub set:      ElementId,
+  /// The enclosing lambda, if any; its body is always treated as a module.
+  pub lambda:   Option<ElementId>,
+  /// Whether this block is an element of a list.
+  pub item:     bool,
+  pub bindings: Vec<Definition>,
+}
+
+/// One binding of a [`Block`].
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Definition {
+  /// The components of its attribute path, at least one.
+  pub path:   Vec<(TextRange, Segment)>,
+  /// The sets its value consists of.
+  pub values: Vec<Block>,
+}
+
+impl Definition {
+  fn starts_with(&self, names: &[&str]) -> bool {
+    self
+      .path
+      .first()
+      .and_then(|(_, segment)| segment.name())
+      .is_some_and(|name| names.contains(&name))
+  }
+}
+
+impl Block {
+  // Such a module defines options below `config` only.
+  fn is_full(&self) -> bool {
+    self
+      .bindings
+      .iter()
+      .any(|binding| binding.starts_with(&["config", "options"]))
+  }
+}
+
+/// Collects what `file` defines as written, taking its root as a module.
+///
+/// Follows nested sets, lists, inline modules and recognised wrappers such as
+/// `mkIf`. Without evaluation it is unknown which nested attribute sets are
+/// submodules; [`definitions`] resolves that using evaluated option types.
+#[salsa::tracked(returns(clone))]
+pub fn syntax(db: &dyn Db, file: SourceFile) -> Option<Arc<Block>> {
+  let parsed = parse(db, file);
+  let root = parsed.root().child_nodes().next()?;
+  let (set, lambda) = module_set(root);
+  Some(Arc::new(block((db, file), set?, lambda, false)))
+}
+
 /// One attribute name of a binding in a module's definitions.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct OptionKey {
   /// The range of the attribute path component.
   pub range: TextRange,
   /// The option path up to and including this component.
-  pub path:  Arc<[String]>,
+  pub path:  Arc<[Segment]>,
   /// The range of the binding's names that are definitions, from the
   /// first (after `config.` in a full module) to the last.
   pub names: TextRange,
@@ -54,13 +172,13 @@ pub struct Definitions {
   pub keys: Vec<OptionKey>,
   /// The sets whose bindings define options, with the option path their
   /// bindings start at.
-  pub sets: Vec<(ElementId, Arc<[String]>)>,
+  pub sets: Vec<(ElementId, Arc<[Segment]>)>,
 }
 
 impl Definitions {
   /// Returns the option path the bindings of the set `node` start at.
   #[must_use]
-  pub fn set_path(&self, node: ElementId) -> Option<&Arc<[String]>> {
+  pub fn set_path(&self, node: ElementId) -> Option<&Arc<[Segment]>> {
     self
       .sets
       .iter()
@@ -71,36 +189,85 @@ impl Definitions {
 /// Collects option definitions without checking [`is_module`].
 ///
 /// Modules with `config` or `options` define options under `config`.
-/// Shorthand modules use top-level bindings except [`RESERVED`] names.
-/// Nested sets and recognised wrappers such as `mkIf` preserve the path.
+/// Shorthand modules use top-level bindings except [`RESERVED`] names. The
+/// evaluated option types tell which nested sets are modules in turn.
 #[salsa::tracked(returns(clone))]
 pub fn definitions(db: &dyn Db, file: SourceFile) -> Arc<Definitions> {
-  let parsed = parse(db, file);
   let mut found = Definitions::default();
-  let source = (db, file);
-  if let Some(set) = parsed
-    .root()
-    .child_nodes()
-    .next()
-    .and_then(|root| module_set(root).0)
-  {
-    let full = set
-      .entries()
-      .any(|entry| first_name(entry).is_some_and(|name| name == "config" || name == "options"));
-    if full {
-      for entry in set.entries() {
-        let AttributeEntry::Binding(binding) = entry else {
-          continue;
-        };
-        if first_name(entry).as_deref() == Some("config") {
-          collect_binding(source, binding, 1, &[], &mut found);
-        }
-      }
-    } else {
-      collect_set(source, set, &[], true, &mut found);
-    }
+  if let Some(root) = syntax(db, file) {
+    module_definitions(db, &root, &[], &mut found);
   }
   Arc::new(found)
+}
+
+fn module_definitions(db: &dyn Db, module: &Block, path: &[Segment], found: &mut Definitions) {
+  if module.is_full() {
+    for binding in &module.bindings {
+      if binding.starts_with(&["config"]) {
+        binding_definitions(db, binding, 1, path, found);
+      }
+    }
+  } else {
+    found.sets.push((module.set, path.into()));
+    for binding in &module.bindings {
+      if !binding.starts_with(RESERVED) {
+        binding_definitions(db, binding, 0, path, found);
+      }
+    }
+  }
+}
+
+fn binding_definitions(
+  db: &dyn Db,
+  binding: &Definition,
+  skip: usize,
+  path: &[Segment],
+  found: &mut Definitions,
+) {
+  let components = &binding.path[skip..];
+  let first = path.len();
+  let mut path = path.to_vec();
+  if let (Some((head, _)), Some((last, _))) = (components.first(), components.last()) {
+    let names = TextRange::new(head.start(), last.end());
+    for (range, segment) in components {
+      path.push(segment.clone());
+      if segment.name().is_some() {
+        found.keys.push(OptionKey {
+          range: *range,
+          path: path.as_slice().into(),
+          names,
+          first,
+        });
+      }
+    }
+  }
+  for value in &binding.values {
+    if value.item {
+      path.push(Segment::Item);
+    }
+    value_definitions(db, value, &path, found);
+    if value.item {
+      path.pop();
+    }
+  }
+}
+
+fn value_definitions(db: &dyn Db, value: &Block, path: &[Segment], found: &mut Definitions) {
+  let submodule = eval::resolve(db, Root::Config, path.into())
+    .and_then(|resolved| eval::submodule(db, Root::Config, resolved));
+  if value.lambda.is_some() {
+    // Elsewhere a function is a value like any other.
+    if submodule.is_some() {
+      module_definitions(db, value, path, found);
+    }
+  } else if submodule.is_some_and(|submodule| !submodule.shorthand_only) {
+    module_definitions(db, value, path, found);
+  } else {
+    found.sets.push((value.set, path.into()));
+    for binding in &value.bindings {
+      binding_definitions(db, binding, 0, path, found);
+    }
+  }
 }
 
 /// Checks membership in the evaluated module graph when available.
@@ -110,7 +277,7 @@ pub fn definitions(db: &dyn Db, file: SourceFile) -> Arc<Definitions> {
 /// `imports`, `options` or `config`.
 #[must_use]
 pub fn is_module(db: &dyn Db, file: SourceFile) -> bool {
-  if let Some(member) = eval::in_module_graph(db, file.path(db)) {
+  if let Some(member) = eval::in_module_graph(db, file) {
     return member;
   }
   let parsed = parse(db, file);
@@ -168,101 +335,84 @@ pub fn first_name<'a>(entry: AttributeEntry<'_, 'a>) -> Option<std::borrow::Cow<
   crate::syntax::first_name(binding)
 }
 
-// Reserved names are special only at the top of a shorthand module.
-fn collect_set(
+fn block(
   source: (&dyn Db, SourceFile),
   set: AttributeSet<'_, '_>,
-  path: &[String],
-  top: bool,
-  found: &mut Definitions,
-) {
-  found.sets.push((set.syntax().id(), path.into()));
-  for entry in set.entries() {
+  lambda: Option<Lambda<'_, '_>>,
+  item: bool,
+) -> Block {
+  let bindings = set.entries().filter_map(|entry| {
     let AttributeEntry::Binding(binding) = entry else {
-      continue;
+      return None;
     };
-    if top && first_name(entry).is_some_and(|name| RESERVED.contains(&name.as_ref())) {
-      continue;
+    let path = binding
+      .path()?
+      .components()
+      .map(|component| (component.range(), segment(component)))
+      .collect::<Vec<_>>();
+    let mut values = Vec::new();
+    if let Some(value) = binding.value() {
+      collect_value(source, value.syntax(), false, &mut values);
     }
-    collect_binding(source, binding, 0, path, found);
-  }
-}
-
-fn collect_binding(
-  source: (&dyn Db, SourceFile),
-  binding: Binding<'_, '_>,
-  skip: usize,
-  path: &[String],
-  found: &mut Definitions,
-) {
-  let Some(attributes) = binding.path() else {
-    return;
-  };
-  let components = attributes.components().skip(skip).collect::<Vec<_>>();
-  // `config = { ... };` in a full module has no names of its own.
-  let names = match (components.first(), components.last()) {
-    (Some(head), Some(last)) => TextRange::new(head.range().start(), last.range().end()),
-    _ => attributes.syntax().range(),
-  };
-  let first = path.len();
-  let mut path = path.to_vec();
-  for component in components {
-    // A dynamic name hides what it and everything below it define.
-    let Some(name) = component.static_name() else {
-      return;
-    };
-    path.push(name.into_owned());
-    found.keys.push(OptionKey {
-      range: component.range(),
-      path: path.as_slice().into(),
-      names,
-      first,
-    });
-  }
-  if let Some(value) = binding.value() {
-    collect_value(source, value.syntax(), &path, found);
+    (!path.is_empty()).then_some(Definition { path, values })
+  });
+  Block {
+    set: set.syntax().id(),
+    lambda: lambda.map(|lambda| lambda.syntax().id()),
+    item,
+    bindings: bindings.collect(),
   }
 }
 
 fn collect_value(
   source: (&dyn Db, SourceFile),
   node: Node<'_, '_>,
-  path: &[String],
-  found: &mut Definitions,
+  item: bool,
+  found: &mut Vec<Block>,
 ) {
   let node = unparenthesise(node);
-  match Expression::cast(node) {
+  let body = match Expression::cast(node) {
     Some(Expression::AttributeSet(set)) => {
-      collect_set(source, set, path, false, found);
+      found.push(block(source, set, None, item));
+      return;
     },
-    Some(Expression::LetIn(let_in)) => {
-      if let Some(body) = let_in.body() {
-        collect_value(source, body.syntax(), path, found);
+    Some(Expression::Lambda(_)) => {
+      if let (Some(set), lambda) = module_set(node) {
+        found.push(block(source, set, lambda, item));
       }
+      return;
     },
-    Some(Expression::With(with)) => {
-      if let Some(body) = with.body() {
-        collect_value(source, body.syntax(), path, found);
+    Some(Expression::List(list)) if !item => {
+      for element in list.items() {
+        collect_value(source, element.syntax(), true, found);
       }
+      return;
     },
+    Some(Expression::LetIn(let_in)) => let_in.body(),
+    Some(Expression::With(with)) => with.body(),
+    Some(Expression::Assert(assert)) => assert.body(),
     Some(Expression::Apply(apply)) => {
-      let Some(argument) = apply.argument().map(AstNode::syntax) else {
+      let Some(argument) = apply.argument() else {
         return;
       };
-      let Some(merge) = wrapper(source, apply.syntax(), 0, 12) else {
-        return;
-      };
-      if merge {
-        if let Some(Expression::List(list)) = Expression::cast(unparenthesise(argument)) {
-          for item in list.items() {
-            collect_value(source, item.syntax(), path, found);
+      match wrapper(source, apply.syntax(), 0, 12) {
+        Some(false) => Some(argument),
+        Some(true) => {
+          if let Some(Expression::List(list)) = Expression::cast(unparenthesise(argument.syntax()))
+          {
+            for definition in list.items() {
+              collect_value(source, definition.syntax(), item, found);
+            }
           }
-        }
-      } else {
-        collect_value(source, argument, path, found);
+          return;
+        },
+        None => return,
       }
     },
-    _ => {},
+    _ => None,
+  };
+  if let Some(body) = body {
+    collect_value(source, body.syntax(), item, found);
   }
 }
 
@@ -315,7 +465,7 @@ mod tests {
     definitions(&db, file)
       .keys
       .iter()
-      .map(|key| key.path.join("."))
+      .map(|key| dotted(&key.path))
       .collect()
   }
 
@@ -326,7 +476,7 @@ mod tests {
         "{ lib, ... }: { imports = [ ]; a.b = 1; c = lib.mkIf true { d = 2; }; e = lib.mkMerge [ \
          { f = 1; } ]; ${x} = { g = 1; }; }"
       ),
-      ["a", "a.b", "c", "c.d", "e", "e.f"]
+      ["a", "a.b", "c", "c.d", "e", "e.f", "${x}.g"]
     );
     assert_eq!(
       keys("{ config, ... }: { options.x = 1; config = { y.z = true; }; config.w = 1; }"),

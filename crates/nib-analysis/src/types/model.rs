@@ -307,7 +307,7 @@ impl Lazy {
         }
       },
       Self::Type(ty) => ty.clone(),
-      Self::Eval(root, path) => type_at(db, *root, path),
+      Self::Eval(root, path) => type_at(db, *root, Arc::clone(path)),
       Self::Fixpoint(fixpoint) => super::fixpoint::force(db, fixpoint),
     }
   }

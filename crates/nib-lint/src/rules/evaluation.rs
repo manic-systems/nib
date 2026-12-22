@@ -26,7 +26,7 @@ define_rule! {
 }
 
 fn report(context: &mut Context<'_>, level: Level) {
-  let problems = eval::problems(context.db(), context.path());
+  let problems = eval::problems(context.db(), context.file());
   let mut current = None;
   for mut problem in problems
     .into_iter()

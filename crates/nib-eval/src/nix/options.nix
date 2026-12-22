@@ -4,9 +4,13 @@
 # their type's `getSubOptions` puts in the path (`<name>` for `attrsOf`,
 # `*` for `listOf`), as `lib.optionAttrSetToDocList` does. Descending into a
 # submodule counts one level; at `maxLevel` the option is marked
-# `truncated` instead, which bounds recursive submodules. Options with
-# `visible = "shallow"` and aliases, whose type is that of the option they
-# point to, are not descended into.
+# `truncated` instead, which bounds recursive submodules. Aliases, whose type
+# is that of the option they point to, are not descended into.
+#
+# Options with `visible = "shallow"` are descended into only when their
+# submodule defines a distinct module-system `class` not already present in
+# enclosing configurations (e.g. Home Manager users are descended into;
+# `specialisation` and `vmVariant` reuse the NixOS class and are skipped).
 #
 # Defaults and examples are fetched on demand by `option.nix` for one option
 # at a time. An option whose sub-options fail in a way `tryEval` cannot catch
@@ -48,7 +52,28 @@ let
       tried = tryEval (builtins.deepSeq value value);
     in
     if tried.success then tried.value else null;
-  isOption = value: attempt (isAttrs value && (value._type or null) == "option") == true;
+  isOption = value: tryEval (isAttrs value && (value._type or null) == "option");
+  # The `submoduleWith` arguments of the submodule whose options a type lists,
+  # through the containers around it.
+  submodule =
+    depth: type:
+    let
+      payload = type.functor.payload or null;
+      nested = type.nestedTypes or { };
+      inner = nested.elemType or nested.finalType or null;
+    in
+    if isAttrs payload && payload ? shorthandOnlyDefinesConfig then
+      payload
+    else if isAttrs inner && depth < 4 then
+      submodule (depth + 1) inner
+    else
+      { };
+  className =
+    type:
+    let
+      class = attempt ((submodule 0 type).class or null);
+    in
+    if isString class then class else null;
   text =
     value:
     attempt (
@@ -75,6 +100,9 @@ let
         nested = mapAttrs (
           _: nested: shape (depth + 1) (if (nested._type or null) == "option" then nested.type else nested)
         ) (type.nestedTypes or { });
+        ${if type ? functor.payload.shorthandOnlyDefinesConfig then "shorthandOnly" else null} =
+          type.functor.payload.shorthandOnlyDefinesConfig == true;
+        ${if type ? functor.payload.class then "class" else null} = className type;
       };
   isAlias =
     option:
@@ -82,13 +110,15 @@ let
       description = attempt (option.description or null);
     in
     isString description && substring 0 9 description == "Alias of ";
-  # Describes an option and walks its sub-options.
+  # Describes an option and walks its sub-options. `classes` are those of the
+  # configurations around it.
   describe =
-    level: option:
+    level: classes: option:
     let
-      visible = attempt (option.visible or true);
+      class = attempt (className option.type);
+      hidden = attempt (option.visible or true) == "shallow" && (class == null || elem class classes);
       subOptions =
-        if visible == "shallow" || isAlias option then
+        if hidden || isAlias option then
           { }
         else
           attempt ((option.type.getSubOptions or (_: { })) option.loc);
@@ -106,8 +136,23 @@ let
     in
     [ entry ]
     ++ (
-      if hasSubOptions && !truncated then walk (level + 1) (map toString option.loc) subOptions else [ ]
+      if hasSubOptions && !truncated then
+        walk (level + 1) (
+          if class == null then classes else classes ++ [ class ]
+        ) (map toString option.loc) subOptions
+      else
+        [ ]
     );
+  # Minimal entry for an option that fails to evaluate.
+  incomplete = loc: {
+    inherit loc;
+    type = null;
+    shape = null;
+    description = null;
+    truncated = false;
+    incomplete = true;
+    declarations = [ ];
+  };
   # Walks a set of options. Each attribute is described inside an error
   # context naming its path, with everything forced there, so an error that
   # `tryEval` cannot catch names the innermost path it happened in. The
@@ -115,18 +160,21 @@ let
   # leaves it as a bare, `incomplete` entry: even reading an option's
   # declaration can fail, when its type refers to something that is gone.
   walk =
-    level: path: set:
+    level: classes: path: set:
     concatMap (
       name:
       let
         value = set.${name};
         loc = path ++ [ name ];
         dotted = concatStringsSep "." loc;
+        option = isOption value;
         described =
-          if isOption value then
-            describe level value
-          else if attempt (isAttrs value) == true then
-            walk level loc value
+          if !option.success then
+            [ (incomplete loc) ]
+          else if option.value then
+            describe level classes value
+          else if isAttrs value then
+            walk level classes loc value
           else
             [ ];
       in
@@ -134,17 +182,7 @@ let
       if level > 0 && name == "_module" then
         [ ]
       else if elem dotted args.excluded then
-        [
-          {
-            inherit loc;
-            type = null;
-            shape = null;
-            description = null;
-            truncated = false;
-            incomplete = true;
-            declarations = [ ];
-          }
-        ]
+        [ (incomplete loc) ]
       else
         addErrorContext "nib-option: ${dotted}" (deepSeq described described)
     ) (attrNames set);
@@ -167,6 +205,6 @@ let
       addErrorContext "nib-removed" (deepSeq messages messages);
 in
 {
-  options = walk 0 [ ] target.options;
+  options = walk 0 (if target.class == null then [ ] else [ target.class ]) [ ] target.options;
   inherit removed;
 }

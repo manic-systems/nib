@@ -558,7 +558,7 @@ fn field_text(input: &Input<'_>, name: &str, field: &Field) -> Text {
 fn option_key(input: &Input<'_>, token: TokenNode<'_, '_>) -> Option<Found> {
   let (_, path) = evaluated::option_key(input.db, input.file, token)?;
   let (name, parent) = path.split_last()?;
-  let field = eval::type_at(input.db, Root::Config, parent)
+  let field = eval::type_at(input.db, Root::Config, parent.into())
     .field(name)
     .cloned()?;
   Some(Found {
