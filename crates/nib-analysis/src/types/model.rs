@@ -170,14 +170,13 @@ impl Field {
     })
   }
 
-  /// Returns the package path inside `pkgs` if this field refers to an
-  /// evaluated package.
+  /// Returns the package set and the path inside it if this field refers to
+  /// an evaluated package.
   #[must_use]
-  pub fn package_path(&self, db: &dyn Db) -> Option<Arc<[String]>> {
-    match self.eval_path(db)? {
-      (Root::Packages, path) => Some(path),
-      _ => None,
-    }
+  pub fn package_path(&self, db: &dyn Db) -> Option<(Root, Arc<[String]>)> {
+    self
+      .eval_path(db)
+      .filter(|(root, _)| matches!(root, Root::Packages(_)))
   }
 
   fn follow<T>(&self, db: &dyn Db, mut check: impl FnMut(&Self) -> Option<T>) -> Option<T> {

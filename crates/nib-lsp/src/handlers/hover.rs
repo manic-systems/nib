@@ -19,7 +19,7 @@ use nib_analysis::{
   resolve::resolve_literal,
   scope::{Definition, Resolution, SiteKind},
   syntax::trimmed_range,
-  types::{Field, Root, definition_type, eval, type_of},
+  types::{Field, definition_type, eval, type_of},
 };
 use nib_eval::{Builtin, Builtins};
 use nib_lint::hooks::{self, Kind};
@@ -30,7 +30,6 @@ use crate::{
   Handler,
   Snapshot,
   convert::uri_to_path,
-  evaluation::Evaluated,
   ide::{
     self,
     FieldInfo,
@@ -179,14 +178,13 @@ impl Handler for Hover {
       return Ok(None);
     };
     let input = Input {
-      snapshot:  &snapshot,
-      db:        &snapshot.db,
-      file:      document.file,
-      dir:       dir.as_deref(),
-      parsed:    &analysis.parsed,
-      map:       &analysis.map,
-      builtins:  &snapshot.builtins,
-      evaluated: snapshot.evaluation(document.file.path(&snapshot.db)),
+      snapshot: &snapshot,
+      db:       &snapshot.db,
+      file:     document.file,
+      dir:      dir.as_deref(),
+      parsed:   &analysis.parsed,
+      map:      &analysis.map,
+      builtins: &snapshot.builtins,
     };
     let found = if token.kind() == SyntaxKind::Path {
       dir.as_deref().and_then(|dir| path_hover(token, dir))
@@ -258,14 +256,13 @@ const fn hoverable(kind: SyntaxKind) -> bool {
 }
 
 struct Input<'a> {
-  snapshot:  &'a Snapshot,
-  db:        &'a Database,
-  file:      SourceFile,
-  dir:       Option<&'a Path>,
-  parsed:    &'a Parsed,
-  map:       &'a ScopeMap,
-  builtins:  &'a Builtins,
-  evaluated: Option<&'a Evaluated>,
+  snapshot: &'a Snapshot,
+  db:       &'a Database,
+  file:     SourceFile,
+  dir:      Option<&'a Path>,
+  parsed:   &'a Parsed,
+  map:      &'a ScopeMap,
+  builtins: &'a Builtins,
 }
 
 impl Input<'_> {
@@ -547,8 +544,8 @@ fn field_text(input: &Input<'_>, name: &str, field: &Field) -> Text {
   if let Some(doc) = info.doc {
     text.markdown(doc);
   }
-  if let (Some(view), Some((root, path))) = (input.evaluated, field.eval_path(input.db)) {
-    for line in evaluated::hover_lines(input.db, view, root, &path) {
+  if let Some((root, path)) = field.eval_path(input.db) {
+    for line in evaluated::hover_lines(input.snapshot, input.file, root, &path) {
       text.markdown(line);
     }
   }
@@ -556,9 +553,9 @@ fn field_text(input: &Input<'_>, name: &str, field: &Field) -> Text {
 }
 
 fn option_key(input: &Input<'_>, token: TokenNode<'_, '_>) -> Option<Found> {
-  let (_, path) = evaluated::option_key(input.db, input.file, token)?;
+  let (_, root, path) = evaluated::option_key(input.db, input.file, token)?;
   let (name, parent) = path.split_last()?;
-  let field = eval::type_at(input.db, Root::Config, parent.into())
+  let field = eval::type_at(input.db, root, parent.into())
     .field(name)
     .cloned()?;
   Some(Found {

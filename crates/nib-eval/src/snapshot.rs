@@ -3,7 +3,7 @@
 use std::{
   collections::{BTreeMap, HashMap},
   path::{Path, PathBuf},
-  sync::{Arc, Mutex, mpsc},
+  sync::{Arc, mpsc},
 };
 
 use nib_analysis::{
@@ -11,11 +11,14 @@ use nib_analysis::{
   types::{
     Evaluation,
     Field,
+    FileScopes,
     Lazy,
     ModuleArguments,
     Name,
     Problem,
     Root,
+    Scope,
+    ScopeId,
     Severity,
     Submodule,
     Type,
@@ -31,7 +34,6 @@ use crate::{
   EvalFailure,
   Limits,
   NixCli,
-  lock,
   query::{
     ConfigurationsQuery,
     DiagnosticsQuery,
@@ -39,7 +41,6 @@ use crate::{
     ModuleGraphQuery,
     OptionTreeQuery,
     PackageNamesQuery,
-    arguments::ModuleArguments as ModuleArgumentNames,
     diagnostics::{Check, Diagnostics, mentioned},
     graph::ModuleGraph,
     options::{OptionInfo, OptionTree, Status, TypeShape, is_placeholder},
@@ -115,7 +116,7 @@ pub fn target(
 pub struct Answers {
   pub graph:       Option<Cached<ModuleGraph>>,
   /// The names passed to modules.
-  pub arguments:   Option<Cached<ModuleArgumentNames>>,
+  pub arguments:   Option<Cached<ModuleArguments>>,
   pub packages:    Option<Cached<PackageNames>>,
   pub options:     Option<Cached<OptionTree>>,
   /// What a rebuild reports.
@@ -263,12 +264,6 @@ enum Step<'a> {
   Missing,
 }
 
-#[derive(Default)]
-struct Index<T> {
-  data:  T,
-  types: Mutex<HashMap<Vec<String>, Option<Type>>>,
-}
-
 // A refresh can change freshness independently of the actual data.
 fn unchanged<T: PartialEq>(old: Option<&Cached<T>>, new: Option<&Cached<T>>) -> bool {
   match (old, new) {
@@ -278,42 +273,68 @@ fn unchanged<T: PartialEq>(old: Option<&Cached<T>>, new: Option<&Cached<T>>) -> 
   }
 }
 
-/// The evaluation of one configuration.
+// One configuration, or one nested in it.
 #[derive(Clone, Default)]
-pub struct EvalSnapshot {
+struct View {
+  id:       ScopeId,
+  // Those around it, the innermost last.
+  parents:  Vec<ScopeId>,
   answers:  Answers,
-  options:  Arc<Index<Node>>,
+  options:  Arc<Node>,
+  packages: Option<Type>,
+}
+
+/// The evaluation of one configuration and those nested in it.
+#[derive(Clone)]
+pub struct EvalSnapshot {
+  // Unique label distinguishing this configuration from others in the same
+  // workspace.
+  name:     String,
+  // Whether it is the flake's own modules, which are no guess for others.
+  own:      bool,
+  // The configuration itself first, and each before those nested in it.
+  views:    Vec<View>,
   problems: Arc<HashMap<PathBuf, Vec<Problem>>>,
-  packages: Arc<Index<Option<Arc<[String]>>>>,
+}
+
+// The scope of the configuration `name` of the workspace `root`.
+fn scope_id(root: &Path, name: &str) -> ScopeId {
+  let mut key = root.as_os_str().as_encoded_bytes().to_vec();
+  if !name.is_empty() {
+    key.push(0);
+    key.extend(name.as_bytes());
+  }
+  ScopeId(nib_analysis::types::source_hash(&key))
 }
 
 impl EvalSnapshot {
   /// Builds an evaluation from partial answers, using `entry` for unplaced
   /// reports.
   #[must_use]
-  pub fn new(answers: Answers, root: &Path, entry: &Path) -> Self {
-    let mut evaluation = Self::default();
+  pub fn new(
+    name: impl Into<String>,
+    own: bool,
+    answers: Answers,
+    root: &Path,
+    entry: &Path,
+  ) -> Self {
+    let mut evaluation = Self {
+      name: name.into(),
+      own,
+      views: vec![View::default()],
+      problems: Arc::default(),
+    };
     evaluation.update(answers, root, entry);
     evaluation
   }
 
   /// Refreshes the same workspace and entry, retaining indexes and types
   /// for answers that did not change.
+  ///
+  /// `root` is the workspace.
   pub fn update(&mut self, answers: Answers, root: &Path, entry: &Path) {
-    if !unchanged(self.answers.options.as_ref(), answers.options.as_ref()) {
-      let mut index = Index::<Node>::default();
-      if let Some(tree) = &answers.options {
-        for (i, option) in tree.value.options.iter().enumerate() {
-          let mut node = &mut index.data;
-          for segment in &option.path {
-            node = node.children.entry(segment.clone()).or_default();
-          }
-          node.option = Some(i);
-        }
-      }
-      self.options = Arc::new(index);
-    }
     let previous = self
+      .root()
       .answers
       .diagnostics
       .as_ref()
@@ -324,33 +345,98 @@ impl EvalSnapshot {
         place(&diagnostics.value, root, entry)
       }));
     }
+    let id = scope_id(root, &self.name);
+    let mut old = std::mem::take(&mut self.views);
+    let mut view = old.pop().unwrap_or_default();
+    view.id = id;
+    view.parents = Vec::new();
+    view.update(answers);
+    self.views.push(view);
+  }
+
+  fn root(&self) -> &View {
+    &self.views[0]
+  }
+
+  fn view(&self, id: u64) -> Option<&View> {
+    self.views.iter().find(|view| view.id.0 == id)
+  }
+
+  fn scope_view(&self, root: Root) -> Option<&View> {
+    match root {
+      Root::Options(id) | Root::Packages(id) => self.view(id.0),
+    }
+  }
+
+  /// Returns the answers about the configuration itself.
+  #[must_use]
+  pub fn answers(&self) -> &Answers {
+    &self.root().answers
+  }
+
+  /// Whether `root` is one of this evaluation.
+  #[must_use]
+  pub fn has(&self, root: Root) -> bool {
+    self.scope_view(root).is_some()
+  }
+
+  /// Returns the option at `path` below `root`, placeholders matching any
+  /// name.
+  #[must_use]
+  pub fn option(&self, root: Root, path: &[String]) -> Option<&OptionInfo> {
+    let Root::Options(id) = root else {
+      return None;
+    };
+    self.view(id.0)?.option(path)
+  }
+
+  // Nested scopes without their own `pkgs` inherit the enclosing
+  // configuration's package set.
+  fn package_set_of(&self, view: &View) -> ScopeId {
+    let empty = |id: &ScopeId| {
+      self
+        .view(id.0)
+        .and_then(|view| view.answers.packages.as_ref())
+        .is_some_and(|packages| packages.value.names.is_empty())
+    };
+    std::iter::once(&view.id)
+      .chain(view.parents.iter().rev())
+      .find(|id| !empty(id))
+      .copied()
+      .unwrap_or_else(|| self.root().id)
+  }
+}
+
+impl View {
+  fn update(&mut self, answers: Answers) {
+    if !unchanged(self.answers.options.as_ref(), answers.options.as_ref()) {
+      let mut root = Node::default();
+      if let Some(tree) = &answers.options {
+        for (i, option) in tree.value.options.iter().enumerate() {
+          let mut node = &mut root;
+          for segment in &option.path {
+            node = node.children.entry(segment.clone()).or_default();
+          }
+          node.option = Some(i);
+        }
+      }
+      self.options = Arc::new(root);
+    }
     if !unchanged(self.answers.packages.as_ref(), answers.packages.as_ref()) {
-      let names = package_set(&answers).map(|packages| {
-        packages
-          .value
-          .names
-          .iter()
-          .map(|package| package.name.clone())
-          .collect()
-      });
-      self.packages = Arc::new(Index {
-        data: names,
-        ..Index::default()
+      self.packages = package_set(&answers).map(|packages| {
+        Type::attrs(
+          packages.value.names.iter().map(|package| {
+            let lazy = Lazy::Eval(Root::Packages(self.id), Arc::from([package.name.clone()]));
+            (package.name.clone(), Field::of(lazy))
+          }),
+          true,
+        )
       });
     }
     self.answers = answers;
   }
 
-  /// Returns the answers it was built from.
-  #[must_use]
-  pub const fn answers(&self) -> &Answers {
-    &self.answers
-  }
-
-  /// Returns the option at `path` of the tree, placeholders matching any
-  /// name.
-  #[must_use]
-  pub fn option(&self, path: &[String]) -> Option<&OptionInfo> {
+  fn option(&self, path: &[String]) -> Option<&OptionInfo> {
     match self.find(path) {
       Step::Node(node, _) => self.info(node.option?),
       Step::Unchecked | Step::Missing => None,
@@ -361,8 +447,12 @@ impl EvalSnapshot {
     self.answers.options.as_ref()?.value.options.get(index)
   }
 
+  fn graph(&self) -> Option<&ModuleGraph> {
+    self.answers.graph.as_ref().map(|graph| &*graph.value)
+  }
+
   fn find(&self, path: &[String]) -> Step<'_> {
-    let mut node = &self.options.data;
+    let mut node = &*self.options;
     let mut shape = None;
     let mut open = false;
     // The options of an instance of another module system can differ from the
@@ -415,7 +505,7 @@ impl EvalSnapshot {
     let fields = node.names().map(|name| {
       let child = node.children.get(name);
       let mut field = Field::of(Lazy::Eval(
-        Root::Config,
+        Root::Options(self.id),
         path.iter().chain([name]).cloned().collect(),
       ));
       field.doc = child
@@ -482,17 +572,9 @@ impl EvalSnapshot {
   }
 
   fn packages_type(&self, path: &[String]) -> Option<Type> {
-    let names = self.packages.data.as_ref()?;
+    let packages = self.packages.as_ref()?;
     match path {
-      [] => {
-        Some(Type::attrs(
-          names.iter().map(|name| {
-            let lazy = Lazy::Eval(Root::Packages, Arc::from([name.clone()]));
-            (name.clone(), Field::of(lazy))
-          }),
-          true,
-        ))
-      },
+      [] => Some(packages.clone()),
       [name] => self.package(name).is_some().then(Type::any_attrs),
       _ => None,
     }
@@ -505,118 +587,30 @@ impl EvalSnapshot {
       .ok()?;
     packages.get(index)
   }
-}
 
-impl Evaluation for EvalSnapshot {
-  fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
-    let types = match root {
-      Root::Config => &self.options.types,
-      Root::Packages => &self.packages.types,
+  fn option_name(&self, path: &[String]) -> Option<Name> {
+    let tree = self.answers.options.as_ref()?;
+    let node = match self.find(path) {
+      Step::Node(node, _) => node,
+      Step::Unchecked => return Some(Name::Unchecked),
+      Step::Missing => return tree.fresh.then_some(Name::Missing),
     };
-    if let Some(known) = lock(types).get(path) {
-      return known.clone();
-    }
-    let ty = match root {
-      Root::Config => self.config_type(path),
-      Root::Packages => self.packages_type(path),
+    let Some(info) = node.option.and_then(|index| self.info(index)) else {
+      return Some(Name::Namespace);
     };
-    lock(types).insert(path.to_vec(), ty.clone());
-    ty
-  }
-
-  fn name(&self, root: Root, path: &[String]) -> Option<Name> {
-    match root {
-      Root::Config => {
-        let tree = self.answers.options.as_ref()?;
-        match self.find(path) {
-          Step::Node(node, _) => {
-            let Some(info) = node.option.and_then(|index| self.info(index)) else {
-              return Some(Name::Namespace);
-            };
-            Some(match &info.status {
-              Status::Current => {
-                Name::Option {
-                  renamed_to: None,
-                  removed:    None,
-                }
-              },
-              Status::Renamed { to } => {
-                Name::Option {
-                  renamed_to: Some(to.clone()),
-                  removed:    None,
-                }
-              },
-              Status::Removed { message } => {
-                Name::Option {
-                  renamed_to: None,
-                  removed:    Some(message.clone()),
-                }
-              },
-            })
-          },
-          Step::Unchecked => Some(Name::Unchecked),
-          Step::Missing => tree.fresh.then_some(Name::Missing),
-        }
-      },
-      Root::Packages => {
-        let packages = package_set(&self.answers)?;
-        match path {
-          [] => Some(Name::Namespace),
-          [name] => {
-            self.package(name).map_or_else(
-              || packages.fresh.then_some(Name::Missing),
-              |package| {
-                Some(Name::Package {
-                  alias:    package.alias == Some(true),
-                  alias_of: if packages.fresh {
-                    package.alias_of.clone()
-                  } else {
-                    None
-                  },
-                })
-              },
-            )
-          },
-          _ => Some(Name::Unchecked),
-        }
-      },
-    }
-  }
-
-  fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
-    match root {
-      Root::Config => {
-        match self.find(path) {
-          Step::Node(node, _) => Some(node.names().cloned().collect()),
-          Step::Unchecked | Step::Missing => None,
-        }
-      },
-      Root::Packages => path.is_empty().then(|| self.packages.data.clone())?,
-    }
-  }
-
-  fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
-    if root != Root::Config {
-      return None;
-    }
-    let Step::Node(_, Some(shape)) = self.find(path) else {
-      return None;
+    let (renamed_to, removed) = match &info.status {
+      Status::Current => (None, None),
+      Status::Renamed { to } => (Some(to.clone()), None),
+      Status::Removed { message } => (None, Some(message.clone())),
     };
-    match value_shape(shape) {
-      TypeShape::Submodule { shorthand_only, .. } => {
-        Some(Submodule {
-          shorthand_only: *shorthand_only,
-        })
-      },
-      _ => None,
-    }
+    Some(Name::Option {
+      renamed_to,
+      removed,
+    })
   }
 
-  fn resolve(&self, root: Root, path: &[Segment]) -> Option<Arc<[String]>> {
-    if root != Root::Config {
-      return None;
-    }
-    let mut node = Some(&self.options.data);
+  fn resolve(&self, path: &[Segment]) -> Option<Arc<[String]>> {
+    let mut node = Some(&*self.options);
     let mut shape = None;
     let mut resolved = Vec::with_capacity(path.len());
     for segment in path {
@@ -638,24 +632,250 @@ impl Evaluation for EvalSnapshot {
     Some(resolved.into())
   }
 
-  fn in_module_graph(&self, file: &Path) -> Option<bool> {
-    // Wait for the first graph result before checking options.
-    self
-      .answers
-      .graph
-      .as_ref()
-      .map_or(Some(false), |graph| graph.value.membership(file))
+  fn package_name(&self, path: &[String]) -> Option<Name> {
+    let packages = package_set(&self.answers)?;
+    match path {
+      [] => Some(Name::Namespace),
+      [name] => {
+        self.package(name).map_or_else(
+          || packages.fresh.then_some(Name::Missing),
+          |package| {
+            Some(Name::Package {
+              alias:    package.alias == Some(true),
+              alias_of: if packages.fresh {
+                package.alias_of.clone()
+              } else {
+                None
+              },
+            })
+          },
+        )
+      },
+      _ => Some(Name::Unchecked),
+    }
   }
 
-  fn module_arguments(&self, _file: &Path) -> Option<ModuleArguments> {
-    let arguments = &self.answers.arguments.as_ref()?.value;
-    Some(ModuleArguments {
-      args:    arguments.args.iter().cloned().collect(),
-      special: arguments.special.iter().cloned().collect(),
-    })
+  fn arguments(&self) -> Option<ModuleArguments> {
+    Some(self.answers.arguments.as_ref()?.value.as_ref().clone())
+  }
+}
+
+/// Everything evaluated in a workspace.
+#[derive(Clone, Default)]
+pub struct WorkspaceEvaluation {
+  /// The canonical root of the workspace.
+  pub root:    PathBuf,
+  /// The configurations, of which the first is assumed for files that are in
+  /// none, but for the flake's own modules.
+  pub targets: Vec<Arc<EvalSnapshot>>,
+}
+
+impl WorkspaceEvaluation {
+  /// Whether `root` is part of it.
+  #[must_use]
+  pub fn has(&self, root: Root) -> bool {
+    self.of(root).is_some()
+  }
+
+  fn of(&self, root: Root) -> Option<&EvalSnapshot> {
+    self
+      .targets
+      .iter()
+      .find(|target| target.has(root))
+      .map(|target| &**target)
+  }
+}
+
+impl Evaluation for WorkspaceEvaluation {
+  fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
+    self.of(root)?.type_at(root, path)
+  }
+
+  fn name(&self, root: Root, path: &[String]) -> Option<Name> {
+    self.of(root)?.name(root, path)
+  }
+
+  fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
+    self.of(root)?.names(root, path)
+  }
+
+  fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
+    self.of(root)?.submodule(root, path)
+  }
+
+  fn resolve(&self, scope: ScopeId, path: &[Segment]) -> Option<Arc<[String]>> {
+    self.of(Root::Options(scope))?.resolve(scope, path)
+  }
+
+  fn scope(&self, id: ScopeId) -> Option<Scope> {
+    self.of(Root::Options(id))?.scope(id)
+  }
+
+  fn file_scopes(&self, file: &Path) -> FileScopes {
+    self
+      .targets
+      .first()
+      .map_or_else(FileScopes::default, |target| target.file_scopes(file))
+  }
+
+  fn packages(&self, file: &Path) -> Option<ScopeId> {
+    let with_packages = |target: &&Arc<EvalSnapshot>| package_set(&target.root().answers).is_some();
+    let target = self
+      .targets
+      .iter()
+      .find(|target| !target.own)
+      .or_else(|| self.targets.iter().find(with_packages))
+      .or_else(|| self.targets.first())?;
+    target.packages(file)
   }
 
   fn problems(&self, file: &Path) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for problem in self.targets.iter().flat_map(|target| target.problems(file)) {
+      // Configurations that share a module report the same about it.
+      if !problems.contains(&problem) {
+        problems.push(problem);
+      }
+    }
+    problems
+  }
+}
+
+impl EvalSnapshot {
+  /// Returns the type of the value at `path` below `root`.
+  #[must_use]
+  pub fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
+    let view = self.scope_view(root)?;
+    match root {
+      Root::Options(_) => view.config_type(path),
+      Root::Packages(_) => view.packages_type(path),
+    }
+  }
+
+  /// Looks up a name below `root`.
+  #[must_use]
+  pub fn name(&self, root: Root, path: &[String]) -> Option<Name> {
+    let view = self.scope_view(root)?;
+    match root {
+      Root::Options(_) => view.option_name(path),
+      Root::Packages(_) => view.package_name(path),
+    }
+  }
+
+  /// Returns direct child names below `path`.
+  #[must_use]
+  pub fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
+    let view = self.scope_view(root)?;
+    if !matches!(root, Root::Options(_)) {
+      if !path.is_empty() {
+        return None;
+      }
+      let Type::Attrs(attrs) = view.packages.as_ref()? else {
+        return None;
+      };
+      return Some(attrs.fields.keys().cloned().collect::<Vec<_>>().into());
+    }
+    match view.find(path) {
+      Step::Node(node, _) => Some(node.names().cloned().collect()),
+      Step::Unchecked | Step::Missing => None,
+    }
+  }
+
+  /// Returns the submodule the value at `path` below `root` is.
+  #[must_use]
+  pub fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
+    let Root::Options(id) = root else {
+      return None;
+    };
+    let Step::Node(_, Some(shape)) = self.view(id.0)?.find(path) else {
+      return None;
+    };
+    match value_shape(shape) {
+      TypeShape::Submodule { shorthand_only, .. } => {
+        Some(Submodule {
+          shorthand_only: *shorthand_only,
+        })
+      },
+      _ => None,
+    }
+  }
+
+  /// Returns the option path of `scope` that `path` stands for.
+  #[must_use]
+  pub fn resolve(&self, scope: ScopeId, path: &[Segment]) -> Option<Arc<[String]>> {
+    self.view(scope.0)?.resolve(path)
+  }
+
+  /// Returns the scope `id` identifies.
+  #[must_use]
+  pub fn scope(&self, id: ScopeId) -> Option<Scope> {
+    let view = self.view(id.0)?;
+    let arguments = view.arguments();
+    let mut args = BTreeMap::from([
+      ("config".to_owned(), Root::Options(id)),
+      ("pkgs".to_owned(), Root::Packages(self.package_set_of(view))),
+    ]);
+    if let (Some(parent), Some(arguments)) = (view.parents.last(), &arguments) {
+      let passed = |name: &str| {
+        arguments
+          .args
+          .iter()
+          .chain(&*arguments.special)
+          .any(|known| known == name)
+      };
+      args.extend(
+        arguments
+          .parent_args
+          .iter()
+          .filter(|name| passed(name))
+          .map(|name| (name.clone(), Root::Options(*parent))),
+      );
+    }
+    Some(Scope { args, arguments })
+  }
+
+  /// Returns the scopes `file` has modules of.
+  #[must_use]
+  pub fn file_scopes(&self, file: &Path) -> FileScopes {
+    let view = self.root();
+    let graph = view.graph();
+    let modules: Arc<[ScopeId]> = if graph.is_some_and(|graph| graph.has_file(file)) {
+      Arc::from([view.id])
+    } else {
+      Arc::from([])
+    };
+    let inline: Arc<[nib_analysis::types::Inline]> = Arc::from([]);
+    let member = if !modules.is_empty() {
+      Some(true)
+    } else if graph.is_some_and(|graph| graph.has_inline(file)) {
+      None
+    } else if graph.is_some() {
+      Some(false)
+    } else {
+      None
+    };
+    FileScopes {
+      modules,
+      inline,
+      member,
+      ambient: (!self.own).then_some(view.id),
+    }
+  }
+
+  /// Returns the package set to assume for `pkgs`.
+  #[must_use]
+  pub fn packages(&self, _file: &Path) -> Option<ScopeId> {
+    let view = self
+      .views
+      .iter()
+      .find(|view| package_set(&view.answers).is_some())
+      .unwrap_or_else(|| self.root());
+    Some(view.id)
+  }
+
+  /// Returns what the last evaluation reported in `file`.
+  #[must_use]
+  pub fn problems(&self, file: &Path) -> Vec<Problem> {
     same_file(file, |file| self.problems.get(file).cloned()).unwrap_or_default()
   }
 }
@@ -864,7 +1084,7 @@ mod tests {
     };
 
     // Starting from a stale cache entry must not report problems.
-    let mut evaluation = EvalSnapshot::new(stale.clone(), &root, &entry);
+    let mut evaluation = EvalSnapshot::new("test", false, stale.clone(), &root, &entry);
     assert_eq!(evaluation.problems(&module), Vec::new());
 
     // Becoming fresh with the same `Arc<Diagnostics>` populates problems.

@@ -181,10 +181,7 @@ shape = { kind = "string" }
 no diagnostics
 
 -- module.nix
-module.nix:3:16: warning[unknown-option]: unknown option `services.web.enabel`. Did you mean `enable`?
-  |
-3 |   services.web.enabel = true;
-  |                ^^^^^^
+no diagnostics
 
 === not-evaluated
 //- configuration.nix

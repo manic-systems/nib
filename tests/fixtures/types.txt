@@ -687,7 +687,7 @@ lists.nix is imported by main.nix (Import ./lists.nix)
 lists.nix is imported by marked.nix (Import ./lists.nix)
 === evaluated-module
 //- eval.toml
-modules = ["configuration.nix"]
+modules = ["module.nix"]
 
 [[options]]
 path = "services.web.enable"

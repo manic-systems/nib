@@ -1,8 +1,8 @@
 use std::{fmt::Write as _, sync::Arc};
 
 use nib_analysis::{
-  module::is_module,
-  resolve::unparenthesise,
+  Db,
+  module,
   scope::{DefinitionKind, Resolution},
   types::{Name, Root, eval},
 };
@@ -32,16 +32,14 @@ fn unknown_package<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
   let Some(package) = selected_package(context, node) else {
     return;
   };
-  if eval::name(
-    context.db(),
-    Root::Packages,
-    Arc::from([package.name.clone()]),
-  ) != Some(Name::Missing)
-  {
+  let missing = package
+    .known(context.db())
+    .find_map(|(root, known)| (known == Some(Name::Missing)).then_some(root));
+  let Some(root) = missing else {
     return;
-  }
+  };
   let mut message = format!("unknown package `pkgs.{}`", package.name);
-  let suggestion = eval::names(context.db(), Root::Packages, Arc::default())
+  let suggestion = eval::names(context.db(), root, Arc::default())
     .and_then(|names| closest(&package.name, names.iter().map(String::as_str)).map(str::to_owned));
   if let Some(suggestion) = suggestion {
     let _ = write!(message, ". Did you mean `pkgs.{suggestion}`?");
@@ -53,17 +51,22 @@ fn package_alias<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
   let Some(package) = selected_package(context, node) else {
     return;
   };
-  let Some(Name::Package {
-    alias: true,
-    alias_of,
-  }) = eval::name(
-    context.db(),
-    Root::Packages,
-    Arc::from([package.name.clone()]),
-  )
-  else {
+  let mut aliases = package.known(context.db()).map(|(_, known)| {
+    match known {
+      Some(Name::Package {
+        alias: true,
+        alias_of,
+      }) => Some(alias_of),
+      _ => None,
+    }
+  });
+  // Every package set has to agree.
+  let Some(Some(alias_of)) = aliases.next() else {
     return;
   };
+  if aliases.any(|other| other.as_ref() != Some(&alias_of)) {
+    return;
+  }
   let alias_of = alias_of
     .as_deref()
     .map(nib_analysis::syntax::attribute_text);
@@ -82,9 +85,20 @@ fn package_alias<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
 }
 
 struct Package {
+  /// The package sets `pkgs` can be.
+  roots:     Vec<Root>,
   name:      String,
   range:     TextRange,
   selection: TextRange,
+}
+
+impl Package {
+  fn known(&self, db: &dyn Db) -> impl Iterator<Item = (Root, Option<Name>)> {
+    self
+      .roots
+      .iter()
+      .map(move |root| (*root, eval::name(db, *root, Arc::from([self.name.clone()]))))
+  }
 }
 
 // Only trust the module parameter. An `or` fallback allows missing packages.
@@ -94,37 +108,39 @@ fn selected_package(context: &Context<'_>, node: Node<'_, '_>) -> Option<Package
     return None;
   }
   let subject = select.value()?.syntax();
-  if identifier_reference(subject)?.text() != "pkgs" || !is_module_pkgs(context, subject) {
+  if identifier_reference(subject)?.text() != "pkgs" {
     return None;
   }
+  let roots = package_sets(context, subject)?;
   let component = select.path()?.components().next()?;
   let name = component.static_name()?.into_owned();
   let range = component.range();
   Some(Package {
+    roots,
     name,
     range,
     selection: TextRange::new(trimmed_range(subject).start(), range.end()),
   })
 }
 
-fn is_module_pkgs(context: &Context<'_>, subject: Node<'_, '_>) -> bool {
+fn package_sets(context: &Context<'_>, subject: Node<'_, '_>) -> Option<Vec<Root>> {
+  let (db, file) = (context.db(), context.file());
   let scopes = context.scopes();
-  let Some(Resolution::Definition(id)) = scopes
-    .reference_by_element(subject.id())
-    .map(|reference| reference.resolution.clone())
-  else {
-    return false;
+  let Resolution::Definition(id) = scopes.reference_by_element(subject.id())?.resolution else {
+    return None;
   };
   let definition = scopes.definition(id);
-  if definition.kind != DefinitionKind::NamedParameter {
-    return false;
+  if definition.kind != DefinitionKind::NamedParameter
+    || eval::file_scopes(db, file).modules.is_empty()
+  {
+    return None;
   }
-  let root = context
-    .root()
-    .child_nodes()
-    .next()
-    .map(unparenthesise)
-    .filter(|root| matches!(Expression::cast(*root), Some(Expression::Lambda(_))));
-  root.is_some_and(|root| scopes.scope(definition.scope).node == root.id())
-    && is_module(context.db(), context.file())
+  let lambda = scopes.scope(definition.scope).node;
+  let mut roots = module::arguments(db, file, lambda, "pkgs")
+    .into_iter()
+    .map(|(root, _)| root)
+    .collect::<Vec<_>>();
+  roots.sort_unstable();
+  roots.dedup();
+  Some(roots)
 }

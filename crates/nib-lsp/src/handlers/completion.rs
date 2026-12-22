@@ -19,7 +19,7 @@ use nib_analysis::{
   Parsed,
   ScopeMap,
   SourceFile,
-  module::{definitions, is_module, segment},
+  module::segment,
   nixon::{
     Node,
     SyntaxKind,
@@ -824,13 +824,9 @@ fn option_items(
   word: TextRange,
   prefix: &str,
 ) -> (Vec<Item>, bool) {
-  let found = definitions(input.db, input.file);
-  let Some(start) = found.set_path(set.id()) else {
+  let Some((scope, start)) = ide::evaluated::option_set(input.db, input.file, set.id()) else {
     return (Vec::new(), false);
   };
-  if !is_module(input.db, input.file) {
-    return (Vec::new(), false);
-  }
   let mut full = start.to_vec();
   if let Some(path) = path.and_then(nib_analysis::nixon::ast::AttributePath::cast) {
     for component in path.components() {
@@ -840,10 +836,10 @@ fn option_items(
       full.push(segment(component));
     }
   }
-  let Some(full) = eval::resolve(input.db, Root::Config, full.into()) else {
+  let Some(full) = eval::resolve(input.db, scope, full.into()) else {
     return (Vec::new(), false);
   };
-  let namespace = eval::type_at(input.db, Root::Config, full);
+  let namespace = eval::type_at(input.db, Root::Options(scope), full);
   let (mut items, incomplete) = member_items(input, &namespace, prefix);
   for item in &mut items {
     item.kind = lsp::CompletionItemKind::Property;

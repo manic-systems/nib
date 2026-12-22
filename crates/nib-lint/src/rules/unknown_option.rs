@@ -19,8 +19,9 @@ define_rule! {
 fn check(context: &mut Context<'_>) {
   let db = context.db();
   let file = context.file();
-  // Cheap first: without options nothing is known.
-  if eval::name(db, Root::Config, Arc::default()).is_none() || !is_module(db, file) {
+  // Bail out early if this file has no known module scope (a directory
+  // containing modules may also contain non-module files).
+  if eval::file_scopes(db, file).modules.is_empty() || !is_module(db, file) {
     return;
   }
   let found = definitions(db, file);
@@ -40,11 +41,11 @@ fn check(context: &mut Context<'_>) {
       .filter(|key| {
         !reported
           .iter()
-          .any(|outer| key.path.starts_with(&outer.path))
+          .any(|outer| outer.scope == key.scope && key.path.starts_with(&outer.path))
       })
       .filter_map(|key| {
-        let path = eval::resolve(db, Root::Config, Arc::clone(&key.path))?;
-        Some((key, eval::name(db, Root::Config, path)?))
+        let path = eval::resolve(db, key.scope, Arc::clone(&key.path))?;
+        Some((key, eval::name(db, Root::Options(key.scope), path)?))
       })
       .collect::<Vec<_>>();
     reported.extend(report(context, &known, scopes));
@@ -72,8 +73,8 @@ fn wrong(name: &Name) -> Option<Wrong<'_>> {
   }
 }
 
-// Reports the worst that is known about one name, which is in `scopes` scopes,
-// and returns the wrong keys to suppress their nested definitions.
+// Emits the most severe diagnostic across all `scopes` containing this option
+// path, returning failing keys so nested bindings under them are suppressed.
 fn report<'a>(
   context: &mut Context<'_>,
   known: &[(&'a OptionKey, Name)],
@@ -125,9 +126,9 @@ fn report<'a>(
 fn missing(context: &Context<'_>, key: &OptionKey) -> String {
   let mut message = format!("unknown option `{}`", dotted(&key.path));
   let db = context.db();
-  let suggestion = eval::resolve(db, Root::Config, Arc::clone(&key.path)).and_then(|path| {
+  let suggestion = eval::resolve(db, key.scope, Arc::clone(&key.path)).and_then(|path| {
     let (name, parent) = path.split_last()?;
-    let names = eval::names(db, Root::Config, parent.into())?;
+    let names = eval::names(db, Root::Options(key.scope), parent.into())?;
     closest(name, names.iter().map(String::as_str)).map(str::to_owned)
   });
   if let Some(suggestion) = suggestion {

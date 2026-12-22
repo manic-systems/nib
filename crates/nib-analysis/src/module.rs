@@ -15,8 +15,11 @@ use crate::{
   parse,
   resolve::unparenthesise,
   syntax::body_chain,
-  types::{Root, eval},
+  types::{FileScopes, Inline, Root, ScopeId, Submodule, eval},
 };
+
+/// Built-in arguments passed by `nixpkgs.lib.evalModules` to its modules.
+pub const ARGUMENTS: &[&str] = &["config", "lib", "options", "specialArgs"];
 
 /// Yields recorded arguments for an empty module, or none for unknown contexts.
 pub fn default_arguments(context: &str) -> impl Iterator<Item = &'static str> {
@@ -155,129 +158,321 @@ pub fn syntax(db: &dyn Db, file: SourceFile) -> Option<Arc<Block>> {
 pub struct OptionKey {
   /// The range of the attribute path component.
   pub range: TextRange,
+  /// The scope whose option it is.
+  pub scope: ScopeId,
   /// The option path up to and including this component.
   pub path:  Arc<[Segment]>,
-  /// The range of the binding's names that are definitions, from the
-  /// first (after `config.` in a full module) to the last.
+  /// The range of the binding's names that are definitions in the scope, from
+  /// the first (after `config.` in a full module) to the last.
   pub names: TextRange,
   /// The index in [`OptionKey::path`] of the first of those names.
   pub first: usize,
 }
 
+/// A set or function in the modules of a file.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Place {
+  pub node:  ElementId,
+  pub scope: ScopeId,
+  /// The option it is the value of, empty for a module of the scope.
+  pub path:  Arc<[Segment]>,
+}
+
 /// Where a module defines options.
+///
+/// When multiple scopes import the same file, each scope's definitions are
+/// listed in order.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Definitions {
+  /// Whether the scopes come from evaluated module graphs rather than a
+  /// fallback guess.
+  pub known:   bool,
   /// Every static attribute name, outer ones before inner ones, in
   /// source order.
-  pub keys: Vec<OptionKey>,
+  pub keys:    Vec<OptionKey>,
   /// The sets whose bindings define options, with the option path their
   /// bindings start at.
-  pub sets: Vec<(ElementId, Arc<[Segment]>)>,
+  pub sets:    Vec<Place>,
+  /// The functions that are modules inside the file.
+  pub lambdas: Vec<Place>,
 }
 
 impl Definitions {
-  /// Returns the option path the bindings of the set `node` start at.
+  /// Returns where the bindings of the set `node` start, in the first scope
+  /// that has it.
   #[must_use]
-  pub fn set_path(&self, node: ElementId) -> Option<&Arc<[Segment]>> {
-    self
-      .sets
-      .iter()
-      .find_map(|(set, path)| (*set == node).then_some(path))
+  pub fn set(&self, node: ElementId) -> Option<&Place> {
+    self.sets.iter().find(|place| place.node == node)
   }
 }
 
 /// Collects option definitions without checking [`is_module`].
 ///
 /// Modules with `config` or `options` define options under `config`.
-/// Shorthand modules use top-level bindings except [`RESERVED`] names. The
-/// evaluated option types tell which nested sets are modules in turn.
+/// Shorthand modules use top-level bindings except [`RESERVED`] names.
+/// Evaluated option types identify nested submodules, and evaluated scopes
+/// identify where a nested module system begins.
 #[salsa::tracked(returns(clone))]
 pub fn definitions(db: &dyn Db, file: SourceFile) -> Arc<Definitions> {
-  let mut found = Definitions::default();
+  let FileScopes {
+    modules,
+    inline,
+    ambient,
+    ..
+  } = eval::file_scopes(db, file);
+  let mut collector = Collector {
+    db,
+    inline,
+    found: Definitions {
+      known: !modules.is_empty(),
+      ..Definitions::default()
+    },
+  };
+  let guessed = modules.is_empty();
   if let Some(root) = syntax(db, file) {
-    module_definitions(db, &root, &[], &mut found);
-  }
-  Arc::new(found)
-}
-
-fn module_definitions(db: &dyn Db, module: &Block, path: &[Segment], found: &mut Definitions) {
-  if module.is_full() {
-    for binding in &module.bindings {
-      if binding.starts_with(&["config"]) {
-        binding_definitions(db, binding, 1, path, found);
-      }
-    }
-  } else {
-    found.sets.push((module.set, path.into()));
-    for binding in &module.bindings {
-      if !binding.starts_with(RESERVED) {
-        binding_definitions(db, binding, 0, path, found);
-      }
+    let assumed = [ambient.unwrap_or_default()];
+    let scopes = if guessed { &assumed } else { &*modules };
+    for scope in scopes {
+      collector.module(&root, *scope, &[]);
     }
   }
+  Arc::new(collector.found)
 }
 
-fn binding_definitions(
-  db: &dyn Db,
-  binding: &Definition,
-  skip: usize,
-  path: &[Segment],
-  found: &mut Definitions,
-) {
-  let components = &binding.path[skip..];
-  let first = path.len();
-  let mut path = path.to_vec();
-  if let (Some((head, _)), Some((last, _))) = (components.first(), components.last()) {
-    let names = TextRange::new(head.start(), last.end());
-    for (range, segment) in components {
-      path.push(segment.clone());
-      if segment.name().is_some() {
-        found.keys.push(OptionKey {
-          range: *range,
-          path: path.as_slice().into(),
-          names,
-          first,
+type Components = [(TextRange, Segment)];
+
+struct Collector<'db> {
+  db:     &'db dyn Db,
+  inline: Arc<[Inline]>,
+  found:  Definitions,
+}
+
+impl Collector<'_> {
+  // The scopes with modules in this file that begin at `path` of `scope`.
+  fn nested(&self, scope: ScopeId, path: &[Segment]) -> Vec<ScopeId> {
+    self
+      .inline
+      .iter()
+      .filter(|inline| {
+        inline.parent == scope
+          && inline.path.len() == path.len()
+          && inline
+            .path
+            .iter()
+            .zip(path)
+            .all(|(name, segment)| name == segment || matches!(segment, Segment::Dynamic(_)))
+      })
+      .map(|inline| inline.scope)
+      .collect()
+  }
+
+  fn submodule(&self, scope: ScopeId, path: &[Segment]) -> Option<Submodule> {
+    let path = eval::resolve(self.db, scope, path.into())?;
+    eval::submodule(self.db, Root::Options(scope), path)
+  }
+
+  fn module(&mut self, module: &Block, scope: ScopeId, path: &[Segment]) {
+    if module.is_full() {
+      for binding in &module.bindings {
+        if binding.starts_with(&["config"]) {
+          self.binding(&binding.path[1..], &binding.values, scope, path);
+        }
+      }
+    } else {
+      self.found.sets.push(Place {
+        node: module.set,
+        scope,
+        path: path.into(),
+      });
+      for binding in &module.bindings {
+        if !binding.starts_with(RESERVED) {
+          self.binding(&binding.path, &binding.values, scope, path);
+        }
+      }
+    }
+  }
+
+  fn binding(
+    &mut self,
+    components: &Components,
+    values: &[Block],
+    scope: ScopeId,
+    path: &[Segment],
+  ) {
+    let first = path.len();
+    let mut path = path.to_vec();
+    if let (Some((head, _)), Some((last, _))) = (components.first(), components.last()) {
+      let names = TextRange::new(head.start(), last.end());
+      for (index, (range, segment)) in components.iter().enumerate() {
+        path.push(segment.clone());
+        if segment.name().is_some() {
+          self.found.keys.push(OptionKey {
+            range: *range,
+            scope,
+            path: path.as_slice().into(),
+            names,
+            first,
+          });
+        }
+        let rest = &components[index + 1..];
+        if rest.is_empty() {
+          break;
+        }
+        let nested = self.nested(scope, &path);
+        if !nested.is_empty() {
+          let shorthand = self
+            .submodule(scope, &path)
+            .is_some_and(|submodule| submodule.shorthand_only);
+          if let Some(rest) = module_components(rest, shorthand) {
+            for scope in nested {
+              self.binding(rest, values, scope, &[]);
+            }
+          }
+          return;
+        }
+      }
+    }
+    for value in values {
+      if value.item {
+        path.push(Segment::Item);
+      }
+      let submodule = self.submodule(scope, &path);
+      let nested = self.nested(scope, &path);
+      if nested.is_empty() {
+        self.value(value, submodule, scope, &path);
+      }
+      for scope in nested {
+        let submodule = submodule.unwrap_or(Submodule {
+          shorthand_only: false,
         });
+        self.value(value, Some(submodule), scope, &[]);
+      }
+      if value.item {
+        path.pop();
       }
     }
   }
-  for value in &binding.values {
-    if value.item {
-      path.push(Segment::Item);
-    }
-    value_definitions(db, value, &path, found);
-    if value.item {
-      path.pop();
+
+  fn value(
+    &mut self,
+    value: &Block,
+    submodule: Option<Submodule>,
+    scope: ScopeId,
+    path: &[Segment],
+  ) {
+    if let Some(lambda) = value.lambda {
+      // Elsewhere a function is a value like any other.
+      if submodule.is_some() {
+        self.found.lambdas.push(Place {
+          node: lambda,
+          scope,
+          path: path.into(),
+        });
+        self.module(value, scope, path);
+      }
+    } else if submodule.is_some_and(|submodule| !submodule.shorthand_only) {
+      self.module(value, scope, path);
+    } else {
+      self.found.sets.push(Place {
+        node: value.set,
+        scope,
+        path: path.into(),
+      });
+      for binding in &value.bindings {
+        self.binding(&binding.path, &binding.values, scope, path);
+      }
     }
   }
 }
 
-fn value_definitions(db: &dyn Db, value: &Block, path: &[Segment], found: &mut Definitions) {
-  let submodule = eval::resolve(db, Root::Config, path.into())
-    .and_then(|resolved| eval::submodule(db, Root::Config, resolved));
-  if value.lambda.is_some() {
-    // Elsewhere a function is a value like any other.
-    if submodule.is_some() {
-      module_definitions(db, value, path, found);
-    }
-  } else if submodule.is_some_and(|submodule| !submodule.shorthand_only) {
-    module_definitions(db, value, path, found);
-  } else {
-    found.sets.push((value.set, path.into()));
-    for binding in &value.bindings {
-      binding_definitions(db, binding, 0, path, found);
-    }
+// Leading path segments that are option definitions when a dotted path crosses
+// into a submodule.
+fn module_components(components: &Components, shorthand: bool) -> Option<&Components> {
+  match components.first()?.1.name() {
+    Some(name) if !shorthand => {
+      match name {
+        "config" => components.get(1..),
+        "options" => None,
+        name if RESERVED.contains(&name) => None,
+        _ => Some(components),
+      }
+    },
+    _ => Some(components),
   }
 }
 
-/// Checks membership in the evaluated module graph when available.
+/// Returns the evaluation roots for argument `name` of module `lambda`, one
+/// per scope containing `lambda` (or the ambient scope when none is known).
+#[must_use]
+pub fn arguments(
+  db: &dyn Db,
+  file: SourceFile,
+  lambda: ElementId,
+  name: &str,
+) -> Vec<(Root, Arc<[String]>)> {
+  scopes_of(db, file, lambda)
+    .into_iter()
+    .filter_map(|place| {
+      if place.path.is_empty() {
+        eval::argument(db, place.scope, name.to_owned()).map(|root| (root, Arc::default()))
+      } else if name == "config" {
+        let path = eval::resolve(db, place.scope, place.path)?;
+        Some((Root::Options(place.scope), path))
+      } else {
+        None
+      }
+    })
+    .collect()
+}
+
+/// Returns where the function `lambda` is a module.
+#[must_use]
+pub fn scopes_of(db: &dyn Db, file: SourceFile, lambda: ElementId) -> Vec<Place> {
+  let scopes = eval::file_scopes(db, file);
+  let parsed = parse(db, file);
+  let is_root = parsed
+    .root()
+    .child_nodes()
+    .next()
+    .and_then(|root| module_set(root).1)
+    .is_some_and(|root| root.syntax().id() == lambda);
+  if is_root {
+    let assumed = scopes
+      .ambient
+      .filter(|_| scopes.modules.is_empty() && scopes.member != Some(false));
+    return scopes
+      .modules
+      .iter()
+      .copied()
+      .chain(assumed)
+      .map(|scope| {
+        Place {
+          node: lambda,
+          scope,
+          path: Arc::default(),
+        }
+      })
+      .collect();
+  }
+  if !is_module(db, file) {
+    return Vec::new();
+  }
+  let places = &definitions(db, file).lambdas;
+  places
+    .iter()
+    .filter(|place| place.node == lambda)
+    .cloned()
+    .collect()
+}
+
+/// Checks membership in an evaluated module graph when available.
 ///
 /// Otherwise requires a function with `...` returning a set. It must
 /// accept `config`, `options` or `modulesPath`, or return a set with
 /// `imports`, `options` or `config`.
 #[must_use]
 pub fn is_module(db: &dyn Db, file: SourceFile) -> bool {
-  if let Some(member) = eval::in_module_graph(db, file) {
+  if let Some(member) = eval::file_scopes(db, file).member {
     return member;
   }
   let parsed = parse(db, file);

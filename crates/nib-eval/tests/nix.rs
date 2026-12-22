@@ -384,8 +384,8 @@ fn queries_eval_fixture() -> TestResult {
   // Module graph.
   let graph = ModuleGraphQuery::from(machine.clone()).evaluate(&backend, &workspace, &run)?;
   assert!(matches!(graph, ModuleGraph::Available { .. }));
-  assert_eq!(graph.membership(&dir.join("configuration.nix")), Some(true));
-  assert_eq!(graph.membership(&dir.join("broken.nix")), Some(false));
+  assert!(graph.has_file(&dir.join("configuration.nix")));
+  assert!(!graph.has_file(&dir.join("broken.nix")));
 
   // Diagnostics.
   let checks = diagnostics(&backend, &workspace, &machine, &run)?;

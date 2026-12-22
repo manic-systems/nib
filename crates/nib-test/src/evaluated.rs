@@ -37,19 +37,21 @@
 
 use std::{fs, path::Path, sync::Arc};
 
-use nib_analysis::{resolve::normalise, types::Evaluation};
+use nib_analysis::{
+  resolve::normalise,
+  types::{Evaluation, ModuleArguments},
+};
 use nib_eval::{
   EvalFailure,
   Position,
   query::{
-    arguments::ModuleArguments,
     diagnostics::{Check, Diagnostics, Toplevel},
     graph::ModuleGraph,
     options::{Declaration, Definition, OptionDetail, OptionInfo, OptionTree, Status, TypeShape},
     packages::{PackageDetail, PackageInfo, PackageName, PackageNames},
   },
   session::Cached,
-  snapshot::{Answers, EvalSnapshot},
+  snapshot::{Answers, EvalSnapshot, WorkspaceEvaluation},
 };
 use nib_lsp::GivenEvaluation;
 use serde::Deserialize;
@@ -148,11 +150,17 @@ pub fn load(dir: &Path) -> Result<Option<Arc<GivenEvaluation>>, String> {
 pub fn evaluation(dir: &Path) -> Result<Option<Arc<dyn Evaluation>>, String> {
   let dir = normalise(dir);
   Ok(load(&dir)?.map(|given| {
-    Arc::new(EvalSnapshot::new(
+    let evaluation = EvalSnapshot::new(
+      dir.display().to_string(),
+      false,
       given.answers.clone(),
       &dir,
       &dir.join("flake.nix"),
-    )) as Arc<dyn Evaluation>
+    );
+    Arc::new(WorkspaceEvaluation {
+      root:    dir.clone(),
+      targets: vec![Arc::new(evaluation)],
+    }) as Arc<dyn Evaluation>
   }))
 }
 
@@ -332,8 +340,9 @@ fn given(dir: &Path, table: &Table) -> GivenEvaluation {
       }),
       arguments:   (table.args.is_some() || table.special.is_some()).then(|| {
         cached(fresh, ModuleArguments {
-          args:    table.args.clone().unwrap_or_default(),
-          special: table.special.clone().unwrap_or_default(),
+          args:        table.args.clone().unwrap_or_default().into(),
+          special:     table.special.clone().unwrap_or_default().into(),
+          parent_args: Arc::default(),
         })
       }),
       diagnostics: diagnostics.map(|value| cached(fresh, value)),

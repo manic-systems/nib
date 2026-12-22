@@ -1,7 +1,10 @@
 //! Flake hints show the revision and source age from `lastModified`.
 //! Package hints show the evaluated version after each package name.
 
-use std::time::{Duration, UNIX_EPOCH};
+use std::{
+  sync::Arc,
+  time::{Duration, UNIX_EPOCH},
+};
 
 use gen_lsp_types as lsp;
 use nib_analysis::{
@@ -56,21 +59,25 @@ fn package_hints(
   wanted: TextRange,
 ) -> Vec<lsp::InlayHint> {
   let db = &snapshot.db;
-  let (Some(view), Some(analysis)) = (
-    snapshot.evaluation(document.file.path(db)),
-    Analysis::of(snapshot, document),
-  ) else {
+  let Some(analysis) = Analysis::of(snapshot, document) else {
     return Vec::new();
   };
-  let (ranges, paths): (Vec<_>, Vec<_>) = packages_in(db, document.file, &analysis, wanted)
-    .into_iter()
-    .unzip();
-  if paths.is_empty() {
+  let found = packages_in(db, document.file, &analysis, wanted);
+  if found.is_empty() {
     return Vec::new();
   }
-  ranges
-    .into_iter()
-    .zip(view.package_versions(&paths))
+  let root = found[0].1.0;
+  let Some(view) = snapshot.evaluated(root) else {
+    return Vec::new();
+  };
+  let paths = found
+    .iter()
+    .map(|(_, (_, path))| Arc::clone(path))
+    .collect::<Vec<_>>();
+  found
+    .iter()
+    .map(|(range, _)| *range)
+    .zip(view.package_versions(root, &paths))
     .filter_map(|(range, version)| {
       Some(lsp::InlayHint {
         position:      lines.position(range.end()),

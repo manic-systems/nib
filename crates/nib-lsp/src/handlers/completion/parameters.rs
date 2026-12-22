@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use gen_lsp_types as lsp;
 use nib_analysis::{
-  module::{default_arguments, first_name, is_module, module_set},
+  module::{ARGUMENTS, default_arguments, first_name, is_module, module_set, scopes_of},
   nixon::{
     Element,
     Node,
@@ -79,12 +79,16 @@ fn module_arguments(
 ) {
   let argument =
     |name: &str, detail: &str| Item::new(name, lsp::CompletionItemKind::Variable).detail(detail);
-  for name in default_arguments("module") {
+  for name in ARGUMENTS {
     push(argument(name, "module argument"));
   }
   match &module {
     Module::File => {
-      if let Some(evaluated) = eval::module_arguments(input.db, input.file) {
+      let places = scopes_of(input.db, input.file, lambda.syntax().id());
+      let evaluated = places
+        .first()
+        .and_then(|place| eval::scope(input.db, place.scope)?.arguments);
+      if let Some(evaluated) = evaluated {
         for name in evaluated.args.iter() {
           push(argument(name, "module argument, `_module.args`"));
         }
@@ -92,12 +96,15 @@ fn module_arguments(
           push(argument(name, "module argument, `specialArgs`"));
         }
       } else {
-        for name in ["pkgs", "modulesPath"] {
+        for name in ["extendModules", "moduleType", "pkgs", "modulesPath"] {
           push(argument(name, "module argument"));
         }
       }
     },
     Module::Flake { call } => {
+      for name in ["extendModules", "moduleType"] {
+        push(argument(name, "module argument"));
+      }
       for name in default_arguments("flake") {
         push(argument(name, "flake-parts argument"));
       }
@@ -106,6 +113,9 @@ fn module_arguments(
       }
     },
     Module::PerSystem => {
+      for name in ["extendModules", "moduleType"] {
+        push(argument(name, "module argument"));
+      }
       for name in default_arguments("system") {
         push(argument(name, "flake-parts per-system argument"));
       }

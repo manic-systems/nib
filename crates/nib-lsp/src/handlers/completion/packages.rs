@@ -184,7 +184,8 @@ pub(super) fn complete(
     add(name, Scope::Explicit);
   }
   if scope.top || scope.python {
-    let evaluated = eval::names(db, Root::Packages, Arc::default());
+    let evaluated = eval::packages(db, input.file)
+      .and_then(|packages| eval::names(db, Root::Packages(packages), Arc::default()));
     if let Some(root) = &root {
       let mut registry = |path: &str, source| {
         for symbol in &*index::file_symbols(db, db.load(&root.join(path))) {
@@ -287,8 +288,9 @@ fn describe(input: &Input<'_>, root: Option<&Path>, source: Scope, item: &mut It
   } else {
     vec![name.clone()]
   };
-  if let Some(view) = input.snapshot.evaluation(input.file.path(db))
-    && let Some(answer) = view.lookup_package(&path, false)
+  if let Some(root) = eval::packages(db, input.file).map(Root::Packages)
+    && let Some(view) = input.snapshot.evaluated(root)
+    && let Some(answer) = view.lookup_package(root, &path, false)
     && let Ok(info) = &answer.value.value
   {
     item.documentation.clone_from(&info.description);
