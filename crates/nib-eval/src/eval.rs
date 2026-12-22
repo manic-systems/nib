@@ -69,6 +69,29 @@ pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String>
   args
 }
 
+/// Builds the arguments that evaluate each of `functions`, of one argument
+/// `{ target }`, to a line of JSON.
+///
+/// All of them share the value of `target`. Not for iets, whose `eval` takes
+/// one expression.
+#[must_use]
+pub fn batch_arguments(
+  kind: Kind,
+  target: &str,
+  functions: &[String],
+  context: &Context,
+) -> Vec<String> {
+  let (first, rest) = functions
+    .split_first()
+    .map_or(("null", functions), |(first, rest)| (first.as_str(), rest));
+  let mut args = arguments(kind, first, context);
+  for function in rest {
+    args.extend(["--expr".to_owned(), function.clone()]);
+  }
+  args.extend(["--arg", "target", target].map(str::to_owned));
+  args
+}
+
 /// Decodes a successful evaluation or parses its error output.
 ///
 /// # Errors

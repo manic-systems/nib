@@ -19,6 +19,7 @@ use crate::{
   Cache,
   Cancel,
   EvalError,
+  EvalFailure,
   Limits,
   NixCli,
   Run,
@@ -26,8 +27,10 @@ use crate::{
   fingerprint::fingerprint,
   lock,
   query::{
+    MAX_RETRIES,
     PackageVersionQuery,
     SCRIPTS,
+    Script,
     arguments::{PARAMETERS, function_args, in_store},
     packages,
   },
@@ -46,6 +49,10 @@ pub trait Query: Send + Sync + 'static {
 
   /// Whether answers are written to the disk cache.
   const PERSIST: bool = false;
+
+  /// Whether a caller is actively waiting for this query (scheduled ahead of
+  /// background work).
+  const INTERACTIVE: bool = false;
 
   /// Identifies the configuration and arguments within this query kind.
   fn identity(&self) -> String;
@@ -99,6 +106,8 @@ struct Stored<T> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum JobKey {
   Query(Digest),
+  /// Several queries that share a process, by the name of their [`Batch`].
+  Batch(String),
   Versions,
   Parameters(String),
 }
@@ -108,8 +117,180 @@ struct Job {
   depends: Digest,
   kind:    &'static str,
   id:      String,
+  /// Interactive requests (hover/detail); prioritized ahead of background jobs
+  /// and between batch retry attempts.
+  urgent:  bool,
   task:    Task,
 }
+
+/// One query of a batch.
+pub(crate) trait Part: Send {
+  fn is_fresh(&self, shared: &Shared, depends: Digest) -> bool;
+
+  /// Returns a Nix function of `{ target }` that selects this part's sub-target
+  /// and runs the query.
+  fn function(&self, target: &str) -> String;
+
+  fn accept(
+    &self,
+    shared: &Shared,
+    depends: Digest,
+    value: serde_json::Value,
+    run: &Run,
+  ) -> Result<(), EvalError>;
+
+  fn recover(&mut self, failure: &EvalFailure) -> bool;
+
+  fn event(&self, error: Option<String>) -> Event;
+}
+
+impl<Q: Script> Part for Q {
+  fn is_fresh(&self, shared: &Shared, depends: Digest) -> bool {
+    shared
+      .load(self)
+      .is_some_and(|answer| answer.depends == depends)
+  }
+
+  fn function(&self, target: &str) -> String {
+    Script::function(self, target)
+  }
+
+  fn accept(
+    &self,
+    shared: &Shared,
+    depends: Digest,
+    value: serde_json::Value,
+    run: &Run,
+  ) -> Result<(), EvalError> {
+    let value = self.decode(value)?;
+    shared.publish(self, depends, value, run).map(|_| ())
+  }
+
+  fn recover(&mut self, failure: &EvalFailure) -> bool {
+    Script::recover(self, failure)
+  }
+
+  fn event(&self, error: Option<String>) -> Event {
+    Event {
+      kind: Q::KIND,
+      identity: self.identity(),
+      error,
+    }
+  }
+}
+
+/// Queries whose answers one process gives in order.
+pub(crate) struct Batch {
+  /// A later batch of the same name replaces it.
+  name:    String,
+  /// An expression all of them are about.
+  target:  String,
+  /// The queries not answered yet, with what selects the target of each from
+  /// `target`.
+  parts:   VecDeque<(String, Box<dyn Part>)>,
+  // How often the first part was evaluated again.
+  retries: usize,
+}
+
+impl Batch {
+  pub(crate) fn new(name: String, target: String, parts: Vec<(String, Box<dyn Part>)>) -> Self {
+    Self {
+      name,
+      target,
+      parts: parts.into(),
+      retries: 0,
+    }
+  }
+
+  fn job(self, key: JobKey, depends: Digest, failed: Option<mpsc::Sender<Event>>) -> Job {
+    Job {
+      key: key.clone(),
+      depends,
+      kind: BATCH,
+      id: String::new(),
+      urgent: false,
+      task: Box::new(move |shared, run| {
+        self.step(shared, run, key, depends, failed);
+        None
+      }),
+    }
+  }
+
+  // Runs one process and queues what it left open. Other jobs can go first,
+  // since an option tree may take many attempts.
+  fn step(
+    mut self,
+    shared: &Shared,
+    run: &Run,
+    key: JobKey,
+    depends: Digest,
+    failed: Option<mpsc::Sender<Event>>,
+  ) {
+    let report = |part: &dyn Part, error: Option<EvalError>| {
+      if run.cancel.is_cancelled() {
+        return;
+      }
+      let event = part.event(error.as_ref().map(|error| crate::error_chain(error)));
+      if let Some(failed) = &failed
+        && event.error.is_some()
+      {
+        let _ = failed.send(event.clone());
+      }
+      let _ = shared.events.send(event);
+    };
+    let functions = self
+      .parts
+      .iter()
+      .take(BATCH_SIZE)
+      .map(|(target, part)| part.function(target))
+      .collect::<Vec<_>>();
+    let Self {
+      target,
+      parts,
+      retries,
+      ..
+    } = &mut self;
+    let result = shared.backend.eval_each(
+      target,
+      &functions,
+      &shared.workspace.context,
+      run,
+      &mut |value| {
+        *retries = 0;
+        if let Some((_, part)) = parts.pop_front() {
+          let accepted = part.accept(shared, depends, value, run);
+          report(&*part, accepted.err());
+        }
+      },
+    );
+    if let Err(error) = result
+      && let Some((_, part)) = parts.front_mut()
+    {
+      let recovered = *retries < MAX_RETRIES
+        && matches!(&error, EvalError::Evaluation(failure) if part.recover(failure));
+      if recovered {
+        *retries += 1;
+      } else {
+        report(&**part, Some(error));
+        parts.pop_front();
+        *retries = 0;
+      }
+    }
+    if parts.is_empty() {
+      return;
+    }
+    let mut state = lock(&shared.state);
+    // Cancelling happens under this lock, so nothing superseded is queued.
+    if !state.stop && !run.cancel.is_cancelled() {
+      state.pending.push_front(self.job(key, depends, failed));
+    }
+  }
+}
+
+const BATCH: &str = "batch";
+
+// Keeps the command line well below the limits of the system.
+const BATCH_SIZE: usize = 40;
 
 const VERSIONS: usize = 64;
 
@@ -178,18 +359,18 @@ struct State {
   stop:       bool,
 }
 
-struct Shared {
-  backend:   NixCli,
-  workspace: Workspace,
-  cache:     Option<Cache>,
-  light:     Limits,
-  heavy:     Limits,
-  revision:  Mutex<Option<Digest>>,
-  publish:   Mutex<()>,
-  memory:    Mutex<Memory>,
-  state:     Mutex<State>,
-  wake:      Condvar,
-  events:    mpsc::Sender<Event>,
+pub(crate) struct Shared {
+  backend:    NixCli,
+  workspace:  Workspace,
+  cache:      Option<Cache>,
+  light:      Limits,
+  heavy:      Limits,
+  revision:   Mutex<Option<Digest>>,
+  publishing: Mutex<()>,
+  memory:     Mutex<Memory>,
+  state:      Mutex<State>,
+  wake:       Condvar,
+  events:     mpsc::Sender<Event>,
 }
 
 impl Session {
@@ -218,7 +399,7 @@ impl Session {
       light,
       heavy,
       revision: Mutex::default(),
-      publish: Mutex::default(),
+      publishing: Mutex::default(),
       memory: Mutex::default(),
       state: Mutex::new(State::default()),
       wake: Condvar::new(),
@@ -349,6 +530,32 @@ impl Session {
     self.shared.wake.notify_all();
   }
 
+  /// Queues the stale queries of `batch` to share a process, unless the same
+  /// batch is pending. Each reports its outcome through [`Event`].
+  pub(crate) fn refresh_batch(&self, batch: Batch) {
+    self.enqueue_batch(batch, None);
+  }
+
+  /// Answers the stale queries of `batch` and returns those that fail.
+  pub(crate) fn run_batch(&self, batch: Batch) -> Vec<Event> {
+    let (failed, events) = mpsc::channel();
+    self.enqueue_batch(batch, Some(failed));
+    events.into_iter().collect()
+  }
+
+  fn enqueue_batch(&self, mut batch: Batch, failed: Option<mpsc::Sender<Event>>) {
+    let depends = self.shared.depends();
+    batch
+      .parts
+      .retain(|(_, part)| !part.is_fresh(&self.shared, depends));
+    if batch.parts.is_empty() {
+      return;
+    }
+    let background = failed.is_none();
+    let key = JobKey::Batch(batch.name.clone());
+    self.push(batch.job(key, depends, failed), background);
+  }
+
   fn enqueue<Q: Query>(
     &self,
     query: Q,
@@ -377,16 +584,32 @@ impl Session {
         },
       }
     });
+    self.push(
+      Job {
+        key,
+        depends,
+        kind: Q::KIND,
+        id,
+        urgent: Q::INTERACTIVE,
+        task,
+      },
+      background,
+    );
+  }
+
+  // Skip queuing `job` if an identical query is already in flight and no caller
+  // is waiting on a reply channel.
+  fn push(&self, job: Job, background: bool) {
     let mut state = lock(&self.shared.state);
-    // A stopped session's worker is gone; dropping `reply` with the task
-    // tells a waiting caller.
+    // A stopped session's worker is gone; dropping the task tells a waiting
+    // caller.
     if state.stop {
       return;
     }
     if let Some((running, running_depends, cancel)) = &state.running
-      && *running == key
+      && *running == job.key
     {
-      if *running_depends != depends {
+      if *running_depends != job.depends {
         cancel.cancel();
       } else if background && !cancel.is_cancelled() {
         return;
@@ -396,18 +619,12 @@ impl Session {
       && state
         .pending
         .iter()
-        .any(|job| job.key == key && job.depends == depends)
+        .any(|pending| pending.key == job.key && pending.depends == job.depends)
     {
       return;
     }
-    state.pending.retain(|job| job.key != key);
-    state.pending.push_back(Job {
-      key,
-      depends,
-      kind: Q::KIND,
-      id,
-      task,
-    });
+    state.pending.retain(|pending| pending.key != job.key);
+    state.pending.push_back(job);
     drop(state);
     self.shared.wake.notify_all();
   }
@@ -438,6 +655,7 @@ impl Session {
       depends: Digest::default(),
       kind: PARAMETERS,
       id,
+      urgent: true,
       task: Box::new(move |shared, run| {
         let value = function_args(&shared.backend, shared.cache.as_ref(), &root, &path, run);
         if !run.cancel.is_cancelled() {
@@ -514,7 +732,17 @@ impl Shared {
     run: &Run,
   ) -> Result<Arc<Q::Output>, EvalError> {
     let value = query.evaluate(&self.backend, &self.workspace, run)?;
-    let writer = self.publishing(Q::KIND, depends, run)?;
+    self.publish(query, depends, value, run)
+  }
+
+  fn publish<Q: Query>(
+    &self,
+    query: &Q,
+    depends: Digest,
+    value: Q::Output,
+    run: &Run,
+  ) -> Result<Arc<Q::Output>, EvalError> {
+    let writer = self.publisher(Q::KIND, depends, run)?;
     let value = self.store(query, depends, value);
     drop(writer);
     Ok(value)
@@ -543,7 +771,7 @@ impl Shared {
       .collect::<Vec<_>>();
     let found =
       packages::package_versions(&self.backend, &self.workspace, &first.target, &paths, run)?;
-    let writer = self.publishing(PackageVersionQuery::KIND, depends, run)?;
+    let writer = self.publisher(PackageVersionQuery::KIND, depends, run)?;
     for (query, version) in queries.iter().zip(found) {
       self.store(query, depends, version);
     }
@@ -551,7 +779,7 @@ impl Shared {
     Ok(())
   }
 
-  fn publishing(
+  fn publisher(
     &self,
     kind: &str,
     depends: Digest,
@@ -560,7 +788,7 @@ impl Shared {
     // A late answer from a superseded evaluation must never overwrite
     // a newer cache entry, including when the engine missed cancellation.
     // Serialise writers without making readers wait for disk I/O.
-    let writer = lock(&self.publish);
+    let writer = lock(&self.publishing);
     if run.cancel.is_cancelled() || self.depends() != depends {
       return Err(EvalError::Cancelled {
         command: format!("the {kind} query"),
@@ -638,7 +866,8 @@ fn work(shared: &Shared) {
         if state.stop {
           return;
         }
-        let next = state.pending.pop_front();
+        let urgent = state.pending.iter().position(|job| job.urgent);
+        let next = state.pending.remove(urgent.unwrap_or_default());
         if let Some(job) = next.or_else(|| versions_job(&mut state.versions)) {
           let cancel = Cancel::new();
           state.running = Some((job.key.clone(), job.depends, cancel.clone()));
@@ -663,7 +892,7 @@ fn work(shared: &Shared) {
     lock(&shared.state).running = None;
     // A cancelled run was superseded; the run replacing it reports.
     let cancelled = run.cancel.is_cancelled();
-    if !cancelled && job.kind != PARAMETERS {
+    if !cancelled && job.kind != PARAMETERS && job.kind != BATCH {
       let _ = shared.events.send(Event {
         kind: job.kind,
         identity: job.id,
@@ -694,6 +923,7 @@ fn versions_job(versions: &mut VecDeque<(PackageVersionQuery, Digest)>) -> Optio
     depends,
     kind: PackageVersionQuery::KIND,
     id,
+    urgent: false,
     task: Box::new(move |shared, run| {
       let answered = shared.versions(batch, depends, run);
       answered.err().map(|error| crate::error_chain(&error))

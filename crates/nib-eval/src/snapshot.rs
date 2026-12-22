@@ -39,12 +39,13 @@ use crate::{
     ModuleGraphQuery,
     OptionTreeQuery,
     PackageNamesQuery,
+    arguments::ModuleArguments as ModuleArgumentNames,
     diagnostics::{Check, Diagnostics, mentioned},
     graph::ModuleGraph,
-    options::{OptionInfo, Status, TypeShape, is_placeholder},
+    options::{OptionInfo, OptionTree, Status, TypeShape, is_placeholder},
     packages::PackageNames,
   },
-  session::{Cached, Event, Query, Session},
+  session::{Batch, Cached, Event, Part, Query, Session},
   target::{Target, host_name},
   workspace::{Workspace, WorkspaceKind},
 };
@@ -109,65 +110,38 @@ pub fn target(
   )
 }
 
-struct Feed {
-  kind:    &'static str,
-  what:    &'static str,
-  rebuild: bool,
-  cached:  fn(&Session, &Target, &mut Answers),
-  refresh: fn(&Session, &Target),
-  run:     fn(&Session, &Target, &Cancel, &mut Answers) -> Result<(), String>,
-}
-
-// Declaration order is refresh order. Queue cheap queries first.
-macro_rules! answers {
-  ($(
-    $(#[$doc:meta])*
-    $field:ident: $query:ty = $make:expr, $what:literal, rebuild = $rebuild:literal;
-  )*) => {
-    /// The answers about one configuration, each fresh or stale, or missing.
-    #[derive(Clone, Debug, Default)]
-    pub struct Answers {
-      $($(#[$doc])* pub $field: Option<Cached<<$query as Query>::Output>>,)*
-    }
-
-    const FEEDS: &[Feed] = &[$(Feed {
-      kind:    <$query as Query>::KIND,
-      what:    $what,
-      rebuild: $rebuild,
-      cached:  |session, target, answers| {
-        answers.$field = session.cached(&$make(session, target));
-      },
-      refresh: |session, target| session.refresh($make(session, target)),
-      run:     |session, target, cancel, answers| {
-        let value = session
-          .run($make(session, target), cancel)
-          .map_err(|error| crate::error_chain(&error))?;
-        answers.$field = Some(Cached { value, fresh: true });
-        Ok(())
-      },
-    },)*];
-  };
-}
-
-answers! {
-  graph: ModuleGraphQuery = |_: &Session, target: &Target| {
-    ModuleGraphQuery { target: target.clone() }
-  }, "the module graph", rebuild = false;
-  packages: PackageNamesQuery = |_: &Session, target: &Target| {
-    PackageNamesQuery { target: target.clone() }
-  }, "the package names", rebuild = false;
-  options: OptionTreeQuery = tree_query, "the option tree", rebuild = false;
+/// The answers about one configuration, each fresh or stale, or missing.
+#[derive(Clone, Debug, Default)]
+pub struct Answers {
+  pub graph:       Option<Cached<ModuleGraph>>,
   /// The names passed to modules.
-  arguments: ModuleArgumentsQuery = |_: &Session, target: &Target| {
-    ModuleArgumentsQuery { target: target.clone() }
-  }, "the module arguments", rebuild = false;
+  pub arguments:   Option<Cached<ModuleArgumentNames>>,
+  pub packages:    Option<Cached<PackageNames>>,
+  pub options:     Option<Cached<OptionTree>>,
   /// What a rebuild reports.
-  diagnostics: DiagnosticsQuery = |_: &Session, target: &Target| {
-    DiagnosticsQuery { target: target.clone() }
-  }, "the rebuild", rebuild = true;
+  pub diagnostics: Option<Cached<Diagnostics>>,
 }
 
 impl Answers {
+  fn collect(session: &Session, target: &Target, stale: bool) -> Self {
+    fn get<Q: Query>(session: &Session, query: &Q, stale: bool) -> Option<Cached<Q::Output>> {
+      session.cached(query).filter(|answer| stale || answer.fresh)
+    }
+    Self {
+      graph:       get(session, &ModuleGraphQuery::from(target.clone()), stale),
+      arguments:   get(session, &ModuleArgumentsQuery::from(target.clone()), stale),
+      packages:    get(session, &PackageNamesQuery::from(target.clone()), stale),
+      options:     get(session, &OptionTreeQuery::from(target.clone()), stale),
+      diagnostics: get(
+        session,
+        &DiagnosticsQuery {
+          target: target.clone(),
+        },
+        stale,
+      ),
+    }
+  }
+
   /// Marks a missing graph unavailable so analysis can recognise modules by
   /// shape.
   ///
@@ -182,51 +156,76 @@ impl Answers {
   }
 }
 
+/// What each query of a [`batch`] asks for, in order.
+const FEEDS: &[(&str, &str)] = &[
+  (ModuleGraphQuery::KIND, "the module graph"),
+  (ModuleArgumentsQuery::KIND, "the module arguments"),
+  (PackageNamesQuery::KIND, "the package names"),
+  (OptionTreeQuery::KIND, "the option tree"),
+];
+
 /// Whether a refresh of this query kind can change [`Answers`].
 #[must_use]
 pub fn feeds(kind: &str) -> bool {
-  FEEDS.iter().any(|feed| feed.kind == kind)
+  kind == DiagnosticsQuery::KIND || FEEDS.iter().any(|(feed, _)| *feed == kind)
 }
 
-fn tree_query(session: &Session, target: &Target) -> OptionTreeQuery {
-  let mut query = OptionTreeQuery {
-    target:   target.clone(),
-    excluded: Vec::new(),
-  };
+// The queries about `target`, which `selector` selects from the expression
+// their batch is about.
+fn parts(session: &Session, target: &Target, selector: &str) -> Vec<(String, Box<dyn Part>)> {
+  let mut options = OptionTreeQuery::from(target.clone());
   // The exclusions of the last tree spare the retries they cost.
-  if let Some(stale) = session.cached(&query) {
-    query.excluded.clone_from(&stale.value.excluded);
+  if let Some(stale) = session.cached(&options) {
+    options.excluded.clone_from(&stale.value.excluded);
   }
-  query
+  let parts: [Box<dyn Part>; 4] = [
+    Box::new(ModuleGraphQuery::from(target.clone())),
+    Box::new(ModuleArgumentsQuery::from(target.clone())),
+    Box::new(PackageNamesQuery::from(target.clone())),
+    Box::new(options),
+  ];
+  parts.map(|part| (selector.to_owned(), part)).into()
+}
+
+fn batch(session: &Session, target: &Target) -> Batch {
+  Batch::new(
+    target.configuration.id(),
+    target.expression.clone(),
+    parts(session, target, "target"),
+  )
 }
 
 /// Returns the answers stored for `target`, without evaluating.
 #[must_use]
 pub fn cached(session: &Session, target: &Target) -> Answers {
-  let mut answers = Answers::default();
-  for feed in FEEDS {
-    (feed.cached)(session, target, &mut answers);
-  }
-  answers
+  Answers::collect(session, target, true)
 }
 
 /// Queues stale or missing answers, including diagnostics only for `rebuild`.
 pub fn refresh(session: &Session, target: &Target, rebuild: bool) {
-  for feed in FEEDS.iter().filter(|feed| rebuild || !feed.rebuild) {
-    (feed.refresh)(session, target);
+  session.refresh_batch(batch(session, target));
+  if rebuild {
+    session.refresh(DiagnosticsQuery {
+      target: target.clone(),
+    });
   }
 }
 
 /// Collects answers other than rebuild diagnostics and reports each failure.
 #[must_use]
-pub fn run(session: &Session, target: &Target, cancel: &Cancel) -> (Answers, Vec<String>) {
-  let mut answers = Answers::default();
-  let mut errors = Vec::new();
-  for feed in FEEDS.iter().filter(|feed| !feed.rebuild) {
-    if let Err(message) = (feed.run)(session, target, cancel, &mut answers) {
-      errors.push(format!("{}: {message}", feed.what));
-    }
-  }
+pub fn run(session: &Session, target: &Target) -> (Answers, Vec<String>) {
+  let failed = session.run_batch(batch(session, target));
+  let errors = failed
+    .iter()
+    .map(|event| {
+      let what = FEEDS
+        .iter()
+        .find(|(kind, _)| *kind == event.kind)
+        .map_or(event.kind, |(_, what)| what);
+      format!("{}: {}", what, event.error.as_deref().unwrap_or_default())
+    })
+    .collect();
+  let mut answers = Answers::collect(session, target, false);
   // Only a failure leaves the graph out.
   answers.graph_failed();
   (answers, errors)

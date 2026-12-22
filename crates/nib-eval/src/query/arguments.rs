@@ -6,19 +6,10 @@ use std::path::Path;
 
 use nib_analysis::arguments::Parameters;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use super::run;
-use crate::{
-  Cache,
-  Context,
-  EvalError,
-  NixCli,
-  Run,
-  eval::json_literal,
-  hash_key,
-  target::Target,
-  workspace::Workspace,
-};
+use super::{ModuleArgumentsQuery, Script, decode};
+use crate::{Cache, Context, EvalError, NixCli, Run, eval::json_literal, hash_key};
 
 /// The module arguments query.
 pub const ARGUMENTS_NIX: &str = include_str!("../nix/arguments.nix");
@@ -34,18 +25,12 @@ pub struct ModuleArguments {
   pub special: Vec<String>,
 }
 
-/// Lists argument names supplied to modules of `target`.
-///
-/// # Errors
-///
-/// Fails if evaluation fails or the returned names cannot be decoded.
-pub fn module_arguments(
-  backend: &NixCli,
-  workspace: &Workspace,
-  target: &Target,
-  run_with: &Run,
-) -> Result<ModuleArguments, EvalError> {
-  run(backend, workspace, target, ARGUMENTS_NIX, &(), run_with)
+impl Script for ModuleArgumentsQuery {
+  const SOURCE: &'static str = ARGUMENTS_NIX;
+
+  fn decode(&self, value: Value) -> Result<ModuleArguments, EvalError> {
+    decode(value)
+  }
 }
 
 pub(crate) const PARAMETERS: &str = "parameters";

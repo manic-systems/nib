@@ -29,12 +29,16 @@ use nib_eval::{
   discover_inputs_in,
   inputs::FixedPin,
   query::{
+    ModuleGraphQuery,
+    OptionTreeQuery,
+    PackageNamesQuery,
     diagnostics::{Toplevel, diagnostics},
-    graph::{ModuleGraph, module_graph},
-    options::{Status, TypeShape, option_detail, option_tree},
-    packages::{package_detail, package_names},
+    graph::ModuleGraph,
+    options::{Status, TypeShape, option_detail},
+    packages::package_detail,
   },
   resolve_builtins,
+  session::Query as _,
   target::{Configuration, Target, configurations},
   workspace::Workspace,
 };
@@ -228,7 +232,7 @@ fn queries_eval_fixture() -> TestResult {
   let home = target_named(&backend, &workspace, "user@machine")?;
 
   // Option tree.
-  let tree = option_tree(&backend, &workspace, &machine, &[], &run)?;
+  let tree = OptionTreeQuery::from(machine.clone()).evaluate(&backend, &workspace, &run)?;
   assert!(tree.excluded.is_empty(), "{:?}", tree.excluded);
   assert!(
     tree
@@ -356,7 +360,7 @@ fn queries_eval_fixture() -> TestResult {
   assert!(failing.definitions.is_err());
 
   // Packages & aliases.
-  let names = package_names(&backend, &workspace, &machine, &run)?;
+  let names = PackageNamesQuery::from(machine.clone()).evaluate(&backend, &workspace, &run)?;
   let alias_of = |wanted: &str| {
     names
       .names
@@ -378,7 +382,7 @@ fn queries_eval_fixture() -> TestResult {
   assert!(matches!(&removed.value, Err(f) if f.message == "removedPkg has been removed"));
 
   // Module graph.
-  let graph = module_graph(&backend, &workspace, &machine, &run)?;
+  let graph = ModuleGraphQuery::from(machine.clone()).evaluate(&backend, &workspace, &run)?;
   assert!(matches!(graph, ModuleGraph::Available { .. }));
   assert_eq!(graph.membership(&dir.join("configuration.nix")), Some(true));
   assert_eq!(graph.membership(&dir.join("broken.nix")), Some(false));

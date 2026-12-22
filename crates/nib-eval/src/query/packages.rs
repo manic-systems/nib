@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::run;
+use super::{PackageNamesQuery, Script, decode, run};
 use crate::{EvalError, EvalFailure, NixCli, Position, Run, target::Target, workspace::Workspace};
 
 /// The package names query.
@@ -44,18 +44,15 @@ struct RawNames {
   aliases:    Option<Vec<String>>,
 }
 
-/// Lists top-level package attributes without forcing their values.
-///
-/// # Errors
-///
-/// Fails if the set cannot be evaluated or the result cannot be decoded.
-pub fn package_names(
-  backend: &NixCli,
-  workspace: &Workspace,
-  target: &Target,
-  run_with: &Run,
-) -> Result<PackageNames, EvalError> {
-  let raw = run::<RawNames>(backend, workspace, target, PACKAGES_NIX, &(), run_with)?;
+impl Script for PackageNamesQuery {
+  const SOURCE: &'static str = PACKAGES_NIX;
+
+  fn decode(&self, value: Value) -> Result<PackageNames, EvalError> {
+    decode(value).map(package_names)
+  }
+}
+
+fn package_names(raw: RawNames) -> PackageNames {
   // attrNames returns both lists in lexical order.
   let alias = |name: &String| {
     raw
@@ -87,7 +84,7 @@ pub fn package_names(
       }
     })
     .collect::<Vec<_>>();
-  Ok(PackageNames { names })
+  PackageNames { names }
 }
 
 /// What evaluating one package showed.

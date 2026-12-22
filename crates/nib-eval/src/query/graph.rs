@@ -6,9 +6,10 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use super::run;
-use crate::{EvalError, NixCli, Run, target::Target, workspace::Workspace};
+use super::{ModuleGraphQuery, Script, decode};
+use crate::EvalError;
 
 /// The module graph query.
 pub const GRAPH_NIX: &str = include_str!("../nix/graph.nix");
@@ -66,18 +67,12 @@ impl ModuleGraph {
   }
 }
 
-/// Reads the module graph or [`ModuleGraph::Unavailable`] if omitted.
-///
-/// # Errors
-///
-/// Fails if the graph query fails or the result cannot be decoded.
-pub fn module_graph(
-  backend: &NixCli,
-  workspace: &Workspace,
-  target: &Target,
-  run_with: &Run,
-) -> Result<ModuleGraph, EvalError> {
-  run(backend, workspace, target, GRAPH_NIX, &(), run_with)
+impl Script for ModuleGraphQuery {
+  const SOURCE: &'static str = GRAPH_NIX;
+
+  fn decode(&self, value: Value) -> Result<ModuleGraph, EvalError> {
+    decode(value)
+  }
 }
 
 #[cfg(test)]

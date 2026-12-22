@@ -228,7 +228,7 @@ fn evaluate(root: &Path, eval: &EvalSection, discovery: &nib_eval::Discovery) ->
     },
   };
   eprintln!("nib: evaluating {}", target.configuration.id());
-  let (answers, errors) = nib_eval::snapshot::run(&session, &target, &cancel);
+  let (answers, errors) = nib_eval::snapshot::run(&session, &target);
   for error in &errors {
     eprintln!("nib: evaluating {error}");
   }
