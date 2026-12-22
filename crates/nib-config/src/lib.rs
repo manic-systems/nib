@@ -223,9 +223,16 @@ pub struct EvalSection {
   pub max_memory_mb:          Option<u64>,
   /// Allow evaluation to build derivations to import their outputs.
   pub import_from_derivation: bool,
-  /// The configuration to evaluate: a flake output, or a file or Nix
-  /// expression outside a flake. Chosen automatically in flakes.
-  pub configuration:          Option<String>,
+  /// The configurations to evaluate.
+  /// These can be one of:
+  /// - flake outputs
+  /// - files         |-v
+  /// - Nix expressions | outside a flake.
+  ///
+  /// The first configuration is used as the
+  /// fallback for files not imported by any configuration. Chosen
+  /// automatically when empty.
+  pub configurations:         Vec<String>,
   /// Accept the experimental `|>` and `<|` operators. If unset, ask the
   /// binary, and accept both if the answer is inconclusive.
   pub pipe_operators:         Option<bool>,
@@ -238,7 +245,7 @@ impl Default for EvalSection {
       timeout_seconds:        None,
       max_memory_mb:          None,
       import_from_derivation: false,
-      configuration:          None,
+      configurations:         Vec::new(),
       pipe_operators:         None,
     }
   }

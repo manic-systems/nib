@@ -153,9 +153,13 @@
           "description": "Allow evaluation to build derivations to import their outputs.",
           "default": false
         },
-        "configuration": {
-          "type": "string",
-          "description": "The configuration to evaluate: a flake output, or a file or Nix expression outside a flake. Chosen automatically in flakes."
+        "configurations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The configurations to evaluate. These can be one of: - flake outputs - files         |-v - Nix expressions | outside a flake.\n\nThe first configuration is used as the fallback for files not imported by any configuration. Chosen automatically when empty.",
+          "default": []
         },
         "pipe-operators": {
           "type": "boolean",

@@ -9,7 +9,7 @@ mod folders;
 use std::{path::PathBuf, sync::Arc};
 
 use crossbeam_channel::Sender;
-use nib_analysis::types::{Evaluation, ScopeRoot};
+use nib_analysis::types::{Evaluation, FileScopes, ScopeId, ScopeRoot};
 use nib_config::{Contexts, EvalSection};
 use nib_eval::{
   Cancel,
@@ -17,7 +17,7 @@ use nib_eval::{
     OptionDetailQuery,
     PackageDetailQuery,
     PackageVersionQuery,
-    options::{OptionDetail, OptionInfo, is_placeholder},
+    options::{OptionDetail, is_placeholder},
     packages::PackageDetail,
     values::ValueQuery,
   },
@@ -83,9 +83,21 @@ pub(crate) struct Evaluated {
 }
 
 impl Evaluated {
+  /// Formats `root`'s configuration name followed by any nested instance paths.
+  /// When `full` is set, uses [`Configuration::id`] instead of the short name.
   #[must_use]
-  pub(crate) fn option(&self, root: ScopeRoot, path: &[String]) -> Option<&OptionInfo> {
-    self.evaluation.option(root, path)
+  pub(crate) fn label(&self, root: ScopeRoot, full: bool) -> String {
+    let configuration = self.evaluation.configuration();
+    let name = if full {
+      configuration.id()
+    } else {
+      configuration.name.clone()
+    };
+    let instances = self.evaluation.instances(root).iter();
+    std::iter::once(name)
+      .chain(instances.map(|instance| instance.path().join(".")))
+      .collect::<Vec<_>>()
+      .join(" ")
   }
 
   // The configuration `root` belongs to, which can be nested in `target`.
@@ -580,4 +592,41 @@ fn messages(place: &str, problems: &[SelectionProblem]) -> impl Iterator<Item = 
 #[must_use]
 pub(crate) fn view_of(views: &[Evaluated], root: ScopeRoot) -> Option<&Evaluated> {
   views.iter().find(|view| view.evaluation.has(root))
+}
+
+/// Returns every matching scope for the same module system across all
+/// configurations importing `file`, including `root` itself.
+#[must_use]
+pub(crate) fn peers<'a>(
+  views: &'a [Evaluated],
+  file: &FileScopes,
+  root: ScopeRoot,
+) -> Vec<(&'a Evaluated, ScopeRoot)> {
+  fn systems(instances: &[Instance]) -> impl Iterator<Item = &[String]> {
+    instances.iter().map(|instance| instance.option.as_slice())
+  }
+  let Some(own) = view_of(views, root) else {
+    return Vec::new();
+  };
+  let holds = |scope: ScopeId| {
+    file.modules.contains(&scope) || file.inline.iter().any(|inline| inline.scope == scope)
+  };
+  // Otherwise `root` refers to an enclosing parent configuration (such as via
+  // `osConfig`).
+  let is_held = matches!(root, ScopeRoot::Options(scope) if holds(scope));
+  let instances = own.evaluation.instances(root);
+  let mut found = Vec::new();
+  for view in views {
+    if !view.evaluation.scopes().any(|(scope, _)| holds(scope)) {
+      continue;
+    }
+    let same = view.evaluation.scopes().filter(|(scope, others)| {
+      (!is_held || holds(*scope)) && systems(others).eq(systems(instances))
+    });
+    found.extend(same.map(|(scope, _)| (view, ScopeRoot::Options(scope))));
+  }
+  if !found.iter().any(|(_, peer)| *peer == root) {
+    return vec![(own, root)];
+  }
+  found
 }
