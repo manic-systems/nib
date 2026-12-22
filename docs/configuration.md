@@ -149,11 +149,18 @@ hovering it shows each.
 Without an explicit choice, nib prefers a host match, including `user@host` or `user` for
 Home Manager. It falls back to the first configuration in
 `nixosConfigurations`, `darwinConfigurations`, `homeConfigurations`,
-then `finixConfigurations`.
+then `finixConfigurations`. In a Nixpkgs checkout it evaluates the base NixOS
+module system directly (`nixos/lib/eval-config.nix` with no user modules).
 
 nib also evaluates the module systems inside a configuration, such as each
 user of the Home Manager or hjem module for NixOS. Their modules are checked
 against their own options, whether imported or written in place.
+
+For a flake that uses flake-parts' `mkFlake`, nib also evaluates the flake's
+own modules automatically, in addition to `configurations`, with `perSystem`
+for the current system (or the first of `systems` without it). If a flake
+calls `evalFlakeModule` directly instead of `mkFlake`, set `debug = true` in
+its module to expose the extra information nib needs to display proper completions.
 
 ### Custom completions
 

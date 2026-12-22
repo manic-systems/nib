@@ -23,6 +23,7 @@ let
     isAttrs
     isString
     length
+    split
     tail
     tryEval
     ;
@@ -136,7 +137,8 @@ else
     definitions = field "definitions" (
       if isOption topLevel then
         map (definition: {
-          file = toString definition.file;
+          # Without the `, via option perSystem` of a module given to an option.
+          file = head (split ", via option " (toString definition.file));
           value = render definition.value;
         }) (topLevel.definitionsWithLocations or [ ])
       else

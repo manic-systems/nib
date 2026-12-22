@@ -3,6 +3,7 @@
 use std::{fmt, sync::Arc};
 
 use nixon::{
+  Element,
   ElementId,
   Node,
   TextRange,
@@ -11,10 +12,11 @@ use nixon::{
 
 use crate::{
   Db,
+  Parsed,
   SourceFile,
   parse,
   resolve::unparenthesise,
-  syntax::body_chain,
+  syntax::{body_chain, last_name},
   types::{FileScopes, Inline, Root, ScopeId, Submodule, eval},
 };
 
@@ -148,9 +150,40 @@ impl Block {
 #[salsa::tracked(returns(clone))]
 pub fn syntax(db: &dyn Db, file: SourceFile) -> Option<Arc<Block>> {
   let parsed = parse(db, file);
-  let root = parsed.root().child_nodes().next()?;
-  let (set, lambda) = module_set(root);
+  let (set, lambda) = module_set(module_root(&parsed)?);
   Some(Arc::new(block((db, file), set?, lambda, false)))
+}
+
+/// Returns the inner `mkFlake <args>` application when `apply` supplies the
+/// second argument (the flake module).
+#[must_use]
+pub fn mk_flake<'doc, 'src>(apply: Apply<'doc, 'src>) -> Option<Apply<'doc, 'src>> {
+  let call = Apply::cast(unparenthesise(apply.function()?.syntax()))?;
+  let name = last_name(call.function()?.syntax())?;
+  (name == "mkFlake").then_some(call)
+}
+
+/// Returns the flake module passed as the second argument to `mkFlake` in
+/// `file` (either in `flake.nix` itself or in a file imported by its outputs).
+#[must_use]
+pub fn flake_module(parsed: &Parsed) -> Option<Node<'_, '_>> {
+  if !parsed.text().contains("mkFlake") {
+    return None;
+  }
+  let module = parsed
+    .root()
+    .descendants()
+    .filter_map(Element::as_node)
+    .filter_map(Apply::cast)
+    .find(|apply| mk_flake(*apply).is_some())?
+    .argument()?
+    .syntax();
+  module_set(module).0.map(|_| module)
+}
+
+// The root module defined in a file.
+fn module_root(parsed: &Parsed) -> Option<Node<'_, '_>> {
+  flake_module(parsed).or_else(|| parsed.root().child_nodes().next())
 }
 
 /// One attribute name of a binding in a module's definitions.
@@ -228,8 +261,11 @@ pub fn definitions(db: &dyn Db, file: SourceFile) -> Arc<Definitions> {
       ..Definitions::default()
     },
   };
+  // Nothing is assumed about the module of a flake.
   let guessed = modules.is_empty();
-  if let Some(root) = syntax(db, file) {
+  if let Some(root) = syntax(db, file)
+    && !(guessed && flake_module(&parse(db, file)).is_some())
+  {
     let assumed = [ambient.unwrap_or_default()];
     let scopes = if guessed { &assumed } else { &*modules };
     for scope in scopes {
@@ -430,16 +466,14 @@ pub fn arguments(
 pub fn scopes_of(db: &dyn Db, file: SourceFile, lambda: ElementId) -> Vec<Place> {
   let scopes = eval::file_scopes(db, file);
   let parsed = parse(db, file);
-  let is_root = parsed
-    .root()
-    .child_nodes()
-    .next()
+  let is_root = module_root(&parsed)
     .and_then(|root| module_set(root).1)
     .is_some_and(|root| root.syntax().id() == lambda);
   if is_root {
     let assumed = scopes
       .ambient
-      .filter(|_| scopes.modules.is_empty() && scopes.member != Some(false));
+      .filter(|_| scopes.modules.is_empty() && scopes.member != Some(false))
+      .filter(|_| flake_module(&parsed).is_none());
     return scopes
       .modules
       .iter()

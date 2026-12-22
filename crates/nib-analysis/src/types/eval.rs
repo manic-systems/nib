@@ -132,6 +132,9 @@ pub struct FileScopes {
   /// Fallback scope assumed when no evaluated module graph imports the file
   /// (used for completions and hover, not diagnostics).
   pub ambient: Option<ScopeId>,
+  /// The flake-parts scope for a file that calls `mkFlake`. [`file_scopes`]
+  /// adds it to `modules` when the flake module is found.
+  pub called:  Option<ScopeId>,
 }
 
 /// What evaluation knows about the name at a path ([`Evaluation::name`]).
@@ -374,7 +377,7 @@ mod queries {
     FileStatus,
     SourceFile,
     line_index,
-    module::Segment,
+    module::{Segment, flake_module},
     parse,
     syntax::{component_element, component_range, inherit_source},
     types::{Env, Expr, Site, Type, infer},
@@ -521,9 +524,17 @@ mod queries {
   /// Returns the scopes `file` has modules of ([`Evaluation::file_scopes`]).
   #[salsa::tracked(returns(clone))]
   pub fn file_scopes(db: &dyn Db, file: SourceFile) -> FileScopes {
-    provider(db).map_or_else(FileScopes::default, |evaluation| {
+    let mut scopes = provider(db).map_or_else(FileScopes::default, |evaluation| {
       evaluation.file_scopes(file.path(db))
-    })
+    });
+    if let Some(scope) = scopes.called
+      && scopes.modules.is_empty()
+      && flake_module(&parse(db, file)).is_some()
+    {
+      scopes.modules = Arc::from([scope]);
+      scopes.member = Some(true);
+    }
+    scopes
   }
 
   /// Returns the package set `pkgs` is in `file` outside modules

@@ -1,7 +1,11 @@
 # Adapted from CppNix's call-flake.nix. nib resolves inputs locally so
 # errors and definitions point to the files being edited. An unavailable
 # input only raises an error when the flake actually uses it.
-{ lock, sources }:
+{
+  lock,
+  sources,
+  unchecked,
+}:
 let
   resolveInput = spec: if builtins.isList spec then getInputByPath lock.root spec else spec;
 
@@ -11,6 +15,42 @@ let
       node
     else
       getInputByPath (resolveInput lock.nodes.${node}.inputs.${builtins.head path}) (builtins.tail path);
+
+  # Wrap flake-parts' `mkFlake` on input flakes so nib can inspect the
+  # module evaluation without requiring `debug = true` in the user's flake.
+  # The check lives inside `lib` so inputs whose `lib` is never read stay lazy.
+  # This is an annoying workaround, but it'd be a bit annoying
+  # for users having to set `debug = true` in every flake-parts flake for this to work.
+  wrapLib =
+    outputs:
+    if outputs ? lib then
+      outputs
+      // {
+        lib =
+          if builtins.isAttrs outputs.lib && outputs.lib ? mkFlake && outputs.lib ? evalFlakeModule then
+            outputs.lib
+            // {
+              mkFlake =
+                args: module:
+                let
+                  eval = outputs.lib.evalFlakeModule args module;
+                  uncheckedEval = eval.extendModules {
+                    modules = [
+                      unchecked
+                      { perSystem = unchecked; }
+                    ];
+                  };
+                in
+                (uncheckedEval.config.processedFlake or uncheckedEval.config.flake)
+                // {
+                  __nib_flake_parts = uncheckedEval;
+                };
+            }
+          else
+            outputs.lib;
+      }
+    else
+      outputs;
 
   allNodes = builtins.mapAttrs (
     key: node:
@@ -23,7 +63,8 @@ let
       };
       flake = import (outPath + "/flake.nix");
       inputs = builtins.mapAttrs (_: spec: allNodes.${resolveInput spec}) (node.inputs or { });
-      outputs = flake.outputs (inputs // { self = result; });
+      rawOutputs = flake.outputs (inputs // { self = result; });
+      outputs = if key == lock.root then rawOutputs else wrapLib rawOutputs;
       result =
         outputs
         // sourceInfo

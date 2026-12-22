@@ -65,6 +65,9 @@ pub enum TypeShape {
     #[serde(default)]
     shorthand_only: bool,
   },
+  /// A module for another evaluation, such as flake-parts' `perSystem`. The
+  /// options under this path are those it always has.
+  DeferredModule,
   Function,
   Anything,
   /// A type nib does not classify, by its name.
@@ -153,6 +156,7 @@ impl RawType {
           shorthand_only: self.shorthand_only,
         }
       },
+      "deferredModule" | "deferredModuleWith" => TypeShape::DeferredModule,
       "functionTo" => TypeShape::Function,
       "anything" | "unspecified" | "raw" => TypeShape::Anything,
       "int" | "intBetween" | "unsignedInt" | "positiveInt" => TypeShape::Int,

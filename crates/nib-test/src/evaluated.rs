@@ -5,6 +5,7 @@
 //! ```toml
 //! stale = false                   # answers from older files
 //! modules = ["configuration.nix"] # omit when the module graph is unavailable
+//! anonymous = ["flake.nix"]       # files with modules written inside them
 //! args = ["inputs"]               # the names of `_module.args`
 //! special-args = ["hostName"]     # the names of the `specialArgs`
 //!
@@ -63,14 +64,15 @@ pub const EVAL_TABLE: &str = "eval.toml";
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Table {
-  stale:    bool,
-  modules:  Option<Vec<String>>,
-  args:     Option<Vec<String>>,
+  stale:     bool,
+  modules:   Option<Vec<String>>,
+  anonymous: Vec<String>,
+  args:      Option<Vec<String>>,
   #[serde(rename = "special-args")]
-  special:  Option<Vec<String>>,
-  options:  Vec<OptionEntry>,
-  packages: Vec<PackageEntry>,
-  rebuild:  Option<Rebuild>,
+  special:   Option<Vec<String>>,
+  options:   Vec<OptionEntry>,
+  packages:  Vec<PackageEntry>,
+  rebuild:   Option<Rebuild>,
 }
 
 #[derive(Deserialize)]
@@ -144,7 +146,7 @@ pub fn load(dir: &Path) -> Result<Option<Arc<GivenEvaluation>>, String> {
   };
   let table =
     toml::from_str::<Table>(&text).map_err(|error| format!("{}: {error}", path.display()))?;
-  Ok(Some(Arc::new(given(&normalise(dir), &table))))
+  Ok(Some(Arc::new(given(&normalise(dir), table))))
 }
 
 /// Exposes the case's evaluation results to analysis, if present.
@@ -280,8 +282,26 @@ impl Report {
   }
 }
 
-fn given(dir: &Path, table: &Table) -> GivenEvaluation {
+fn given(dir: &Path, table: Table) -> GivenEvaluation {
+  let mut given = GivenEvaluation::default();
+  given.answers = answers(dir, table, &mut given);
+  given
+}
+
+fn answers(dir: &Path, table: Table, given: &mut GivenEvaluation) -> Answers {
   let fresh = !table.stale;
+  given.options.extend(
+    table
+      .options
+      .iter()
+      .filter_map(|entry| Some((entry.path.clone(), entry.detail(dir)?))),
+  );
+  given.packages.extend(table.packages.iter().map(|entry| {
+    (entry.name.clone(), PackageDetail {
+      path:  vec![entry.name.clone()],
+      value: entry.info(dir),
+    })
+  }));
   let mut infos = table
     .options
     .iter()
@@ -300,13 +320,14 @@ fn given(dir: &Path, table: &Table) -> GivenEvaluation {
     })
     .collect::<Vec<_>>();
   names.sort_by(|a, b| a.name.cmp(&b.name));
+  let files = |files: &[String]| files.iter().map(|file| dir.join(file)).collect();
   let graph = table
     .modules
     .as_ref()
     .map_or(ModuleGraph::Unavailable, |modules| {
       ModuleGraph::Available {
-        files:     modules.iter().map(|module| dir.join(module)).collect(),
-        anonymous: [].into(),
+        files:     files(modules),
+        anonymous: files(&table.anonymous),
       }
     });
   let checks = |reports: &[Report]| reports.iter().map(|report| report.check(dir)).collect();
@@ -330,43 +351,25 @@ fn given(dir: &Path, table: &Table) -> GivenEvaluation {
     diagnostics.hash_sources(Some(dir));
     diagnostics
   });
-  GivenEvaluation {
-    answers:  Answers {
-      graph:       Some(cached(fresh, graph)),
-      packages:    (!table.packages.is_empty()).then(|| cached(fresh, PackageNames { names })),
-      options:     (!table.options.is_empty()).then(|| {
-        cached(fresh, OptionTree {
-          options:  infos,
-          excluded: Vec::new(),
-        })
-      }),
-      arguments:   (table.args.is_some() || table.special.is_some()).then(|| {
-        cached(fresh, ModuleArguments {
-          args:        table.args.clone().unwrap_or_default().into(),
-          special:     table.special.clone().unwrap_or_default().into(),
-          parent_args: Arc::default(),
-        })
-      }),
-      diagnostics: diagnostics.map(|value| cached(fresh, value)),
-      nested:      Vec::new(),
-      instances:   None,
-    },
-    options:  table
-      .options
-      .iter()
-      .filter_map(|entry| Some((entry.path.clone(), entry.detail(dir)?)))
-      .collect(),
-    packages: table
-      .packages
-      .iter()
-      .map(|entry| {
-        let path = vec![entry.name.clone()];
-        (entry.name.clone(), PackageDetail {
-          path,
-          value: entry.info(dir),
-        })
+  Answers {
+    graph:       Some(cached(fresh, graph)),
+    arguments:   (table.args.is_some() || table.special.is_some()).then(|| {
+      cached(fresh, ModuleArguments {
+        args:        table.args.unwrap_or_default().into(),
+        special:     table.special.unwrap_or_default().into(),
+        parent_args: std::sync::Arc::default(),
       })
-      .collect(),
+    }),
+    packages:    (!names.is_empty()).then(|| cached(fresh, PackageNames { names })),
+    options:     (!infos.is_empty()).then(|| {
+      cached(fresh, OptionTree {
+        options:  infos,
+        excluded: Vec::new(),
+      })
+    }),
+    diagnostics: diagnostics.map(|value| cached(fresh, value)),
+    nested:      Vec::new(),
+    instances:   None,
   }
 }
 

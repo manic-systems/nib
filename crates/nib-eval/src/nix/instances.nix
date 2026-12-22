@@ -5,7 +5,7 @@
 # submodule options that introduce a distinct `class` are inspected. Skipping
 # classes already present in enclosing configurations avoids recursing
 # endlessly into variants such as `specialisation`.
-{ target, ... }:
+{ target, args, ... }:
 let
   inherit (builtins)
     addErrorContext
@@ -21,7 +21,7 @@ let
     length
     tryEval
     ;
-  classes = target.classes;
+  inherit (target) classes;
   attempt =
     fallback: value:
     let
@@ -103,12 +103,15 @@ let
           else
             walk loc value;
       in
-      if name == "_module" then
+      if name == "_module" || elem dotted args.excluded then
         [ ]
       else
         # Names the option an error `tryEval` cannot catch came from, which the
         # caller then leaves out, as with the option tree.
         addErrorContext "nib-instance: ${dotted}" (deepSeq found found)
     ) (attrNames set);
+  custom = map (child: {
+    inherit (child) option name place;
+  }) (target.children or [ ]);
 in
-walk [ ] target.options
+custom ++ walk [ ] target.options
