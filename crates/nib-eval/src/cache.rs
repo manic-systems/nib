@@ -81,7 +81,7 @@ use tempfile::NamedTempFile;
 
 use crate::{Builtins, Implementation, key::xdg_dir};
 
-pub(crate) const FORMAT: u8 = 1;
+pub(crate) const FORMAT: u8 = 3;
 
 const MAGIC: [u8; 4] = [b'N', b'I', b'B', FORMAT];
 

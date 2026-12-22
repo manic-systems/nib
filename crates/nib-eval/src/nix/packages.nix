@@ -1,5 +1,6 @@
 # List names without forcing package values. A later overlay may have
-# replaced an alias with a definition of its own.
+# replaced an alias with a definition of its own. A target without a
+# package set has no names.
 { target, ... }:
 let
   inherit (builtins)
@@ -15,15 +16,18 @@ let
   names = tryEval (attrNames catalog);
   active = name: pkgs ? ${name} && unsafeGetAttrPos name pkgs == unsafeGetAttrPos name catalog;
 in
-{
-  names = attrNames pkgs;
-}
-// (
-  if pkgs ? path && pathExists file && names.success then
-    {
-      aliasFile = file;
-      aliases = filter active names.value;
-    }
-  else
-    { }
-)
+if pkgs == null then
+  { names = [ ]; }
+else
+  {
+    names = attrNames pkgs;
+  }
+  // (
+    if pkgs ? path && pathExists file && names.success then
+      {
+        aliasFile = file;
+        aliases = filter active names.value;
+      }
+    else
+      { }
+  )

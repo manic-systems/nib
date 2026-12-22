@@ -2,7 +2,7 @@
 # derivation, as far as its derivation path: that forces every option the
 # system uses and every package in it, without building.
 { target, ... }:
-if target.toplevel == null then
+if !target.checked || target.toplevel == null then
   { toplevel = "unavailable"; }
 else
   {

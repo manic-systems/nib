@@ -1,21 +1,30 @@
-# Turns a configuration into the target every query is written against:
-# the result of `evalModules`, as `nixosSystem`, `darwinSystem`,
-# `homeManagerConfiguration`, `finixSystem` or `evalModules` itself return
-# it, with `pkgs` found wherever the builder put it.
-configuration: {
-  inherit (configuration) options config;
-  pkgs =
-    configuration.pkgs or configuration._module.args.pkgs or configuration.config._module.args.pkgs
-      or null;
-  # The module system's own options, `args` and `specialArgs` among them,
-  # which `config` leaves out.
-  module = configuration._module or null;
-  # Some builders omit the module import graph.
-  graph = configuration.graph or null;
-  # What a rebuild evaluates first: NixOS, nix-darwin and finix (through its
-  # `nixos-compat` module) build `system.build.toplevel`, home-manager
-  # `home.activationPackage`.
-  toplevel =
-    configuration.config.system.build.toplevel or configuration.config.home.activationPackage
-      or configuration.activationPackage or null;
+# Normalises a configuration into the target every query is written against.
+let
+  of =
+    given:
+    let
+      class = given.class or null;
+      classes = (given.classes or [ ]) ++ (if class == null then [ ] else [ class ]);
+      config = given.config or { };
+      children = given.children or [ ];
+    in
+    {
+      options = given.options or { };
+      inherit config;
+      pkgs =
+        given.pkgs or given._module.args.pkgs or config._module.args.pkgs
+          or given._module.specialArgs.pkgs or config._module.specialArgs.pkgs or null;
+      module = given._module or null;
+      graph = given.graph or null;
+      inherit class;
+      toplevel =
+        config.system.build.toplevel or config.home.activationPackage
+          or given.activationPackage or null;
+      checked = given.checked or true;
+      parentArgs = given.parentArgs or [ ];
+      inherit children classes;
+    };
+in
+{
+  inherit of;
 }
