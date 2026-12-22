@@ -59,12 +59,21 @@ impl ConfigWatchers {
       .iter()
       .filter(|file| file.is_absolute())
       .filter_map(|file| {
-        let base = path_to_uri(file.parent()?);
-        let name = file.file_name()?.to_str()?.to_owned();
+        // Clients fail to watch a base directory that does not exist, so
+        // anchor at the nearest ancestor that does and match the rest of the
+        // path beneath it.
+        let base = file.ancestors().skip(1).find(|dir| dir.is_dir())?;
+        let pattern = file
+          .strip_prefix(base)
+          .ok()?
+          .components()
+          .map(|part| part.as_os_str().to_str())
+          .collect::<Option<Vec<_>>>()?
+          .join("/");
         Some(lsp::FileSystemWatcher {
           glob_pattern: lsp::GlobPattern::RelativePattern(lsp::RelativePattern::new(
-            base.into(),
-            name,
+            path_to_uri(base).into(),
+            pattern,
           )),
           kind:         None,
         })
