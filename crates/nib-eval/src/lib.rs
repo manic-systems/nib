@@ -61,16 +61,16 @@ pub const DISABLE_VARIABLE: &str = "NIB_EVAL";
 
 const BUILTINS: &str = "builtins";
 
-/// Whether `section` enables evaluation and `NIB_EVAL` permits it.
+/// Whether `NIB_EVAL` permits evaluation.
 #[must_use]
-pub fn enabled(section: &EvalSection) -> bool {
-  enabled_in(section, &|name| std::env::var_os(name))
+pub fn enabled() -> bool {
+  enabled_in(&|name| std::env::var_os(name))
 }
 
 /// [`enabled`] with the environment read from `env`.
 #[must_use]
-pub fn enabled_in(section: &EvalSection, env: key::Environment<'_>) -> bool {
-  section.enable && env(DISABLE_VARIABLE).is_none_or(|value| value != "0")
+pub fn enabled_in(env: key::Environment<'_>) -> bool {
+  env(DISABLE_VARIABLE).is_none_or(|value| value != "0")
 }
 
 /// Where a [`Resolution`] came from.
@@ -148,7 +148,7 @@ pub fn static_builtins() -> Builtins {
 /// sets [`Resolution::warning`].
 #[must_use]
 pub fn resolve_builtins(section: &EvalSection, cache: Option<&Cache>) -> Resolution {
-  if !enabled(section) {
+  if !enabled() {
     return Resolution::fixed(section);
   }
   match query(section, cache) {
@@ -234,13 +234,6 @@ mod tests {
         .warning
         .is_some_and(|warning| warning.contains("nib-surely-no-such-nix"))
     );
-    let disabled = EvalSection {
-      enable: false,
-      ..EvalSection::default()
-    };
-    let resolution = resolve_builtins(&disabled, None);
-    assert_eq!(resolution.origin, Origin::Disabled);
-    assert_eq!(resolution.warning, None);
   }
 
   // Any invocation leaves a marker and fails, exposing even a version probe.

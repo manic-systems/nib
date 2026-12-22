@@ -30,7 +30,7 @@ let
   unused = rec { b = 2; };
 in
   a
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-parameter", "unused-binding", "unused-named-parameter", "useless-parens", "unused-rec", "undefined-variable"]
 //- expected.snap

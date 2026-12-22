@@ -33,4 +33,4 @@ To fix and format on save, add this to `settings.json`.
 ```
 
 Configure [rules and formatting](https://github.com/manic-systems/nib/blob/main/docs/configuration.md)
-in `nib.toml`.
+in `.nib.toml`.

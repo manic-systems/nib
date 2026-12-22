@@ -127,7 +127,7 @@ pub struct Run {
 
 impl Run {
   pub(crate) fn fetch(section: &EvalSection, cancel: &Cancel) -> Result<Self, EvalError> {
-    if !section.enable {
+    if !crate::enabled() {
       return Err(EvalError::Disabled);
     }
     Ok(Self {

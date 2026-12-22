@@ -40,7 +40,7 @@ pub(crate) struct CheckArgs {
   /// Choose the diagnostic format.
   #[pound(long, default = Format::Human)]
   pub format:         Format,
-  /// Use this file instead of the project's nib.toml. Keep user defaults.
+  /// Use this file instead of the project's settings. Keep user defaults.
   #[pound(long)]
   pub config:         Option<PathBuf>,
   /// Enable additional rules or categories, separated by commas.

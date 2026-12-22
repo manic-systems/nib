@@ -33,6 +33,7 @@ fn client(folder: &Path, discovery: Option<Discovery>) -> TestClient {
     watch_files: true,
     server: ServerOptions {
       inputs,
+      user_config: vec![folder.join("user.toml")],
       ..defaults.server.clone()
     },
     ..defaults
@@ -205,7 +206,7 @@ fn fetch_workspace(delay: u32) -> (Scratch, PathBuf) {
   let nix = fake_nix(&scratch, delay);
   let bin = scratch.path().join("bin");
   scratch.write(
-    "nib.toml",
+    "user.toml",
     &format!("[eval]\nbinary = \"{}\"\n", nix.display()),
   );
   scratch.write("flake.lock", LOCK);

@@ -13,7 +13,7 @@ use nib_analysis::{
 
 use crate::diagnostic::{Diagnostic, Severity};
 
-/// Rule group selectable by name in `nib.toml`.
+/// Rule group selectable by name in `.nib.toml`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Category {
   /// Parse and validation errors. Always enabled and never suppressed.

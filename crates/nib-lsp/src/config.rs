@@ -18,8 +18,8 @@ use nib_lint::LintConfig;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DocumentConfig {
-  /// The directory holding the governing `nib.toml`, or the workspace
-  /// folder when there is none.
+  /// The root of the project holding the document, or the workspace folder
+  /// when there is none.
   pub root:   Option<PathBuf>,
   pub lint:   LintConfig,
   pub format: FormatSection,
@@ -107,7 +107,7 @@ impl Configs {
     project: Option<&Path>,
     base: Option<&Path>,
   ) -> Result<(Config, config::Layers), config::ConfigError> {
-    let file = project.map(|project| project.join(config::FILE_NAME));
+    let file = project.and_then(Config::file);
     let layers = self
       .editor
       .layers(&self.user, file.as_deref(), |path| resolve_path(path, base))?;
@@ -169,9 +169,9 @@ impl Configs {
     if broken.is_none() {
       // A repaired file is reported again if it breaks again.
       if let Some(root) = root {
-        self
-          .reported
-          .remove(&Origin::File(root.join(config::FILE_NAME)));
+        self.reported.retain(
+          |origin, _| !matches!(origin, Origin::File(file) if Config::root_of(file) == Some(root)),
+        );
       }
       for file in self.outside_files() {
         self.reported.remove(&Origin::File(file));
@@ -228,10 +228,12 @@ impl Configs {
               .cloned()
           })
           .unwrap_or_else(|| {
-            Origin::File(root.as_deref().map_or_else(
-              || PathBuf::from(config::FILE_NAME),
-              |root| root.join(config::FILE_NAME),
-            ))
+            Origin::File(
+              root
+                .as_deref()
+                .and_then(Config::file)
+                .unwrap_or_else(|| PathBuf::from(config::PROJECT_FILE)),
+            )
           });
         broken.get_or_insert_with(|| {
           let message = format!("{origin}: {}", nib_eval::error_chain(&error));

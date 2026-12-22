@@ -9,7 +9,7 @@ in {
   # nib: ignore -- the attribute is spelled out on purpose
   a = a;
 }
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "manual-inherit"]
 //- expected.snap
@@ -27,7 +27,7 @@ in {
   # deadnix: skip
   a = a;
 }
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "manual-inherit"]
 //- expected.snap
@@ -57,7 +57,7 @@ let
   a = 1;
   dead = 2;
 in { a = a; }
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "manual-inherit"]
 //- expected.snap
@@ -79,7 +79,7 @@ in { a = a; }
 //- default.nix
 # nib: ignore-file
 { a = 1; a = 2; } # nib: ignore
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "manual-inherit"]
 //- expected.snap
@@ -97,7 +97,7 @@ let
   alive = 1;
   dead = 2;
 in alive
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "manual-inherit"]
 //- expected.snap
@@ -121,7 +121,7 @@ in alive
 let
   dead = 1; # nib: ignore[manual-inherit]
 in 2
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "manual-inherit"]
 //- expected.snap

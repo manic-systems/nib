@@ -40,7 +40,7 @@ pub enum HashOutcome {
 ///
 /// # Errors
 ///
-/// Fails if `section.enable` is false, Nix cannot run, the build times out
+/// Fails if evaluation is disabled, Nix cannot run, the build times out
 /// or is cancelled, or a failure contains no recognised hash mismatch.
 pub fn fill(
   section: &EvalSection,

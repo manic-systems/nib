@@ -96,8 +96,8 @@ honour `.gitignore` and include only `.nix` files.
 
 The default is `human`. The exit code reflects what remains after fixes.
 
-| Code | Meaning                                                 |
-| ---- | ------------------------------------------------------- |
-| 0    | Clean or hints only                                     |
-| 1    | Warnings or errors                                      |
-| 2    | Invalid arguments, configuration or file access failure |
+| Code | Meaning                                                                          |
+| ---- | -------------------------------------------------------------------------------- |
+| 0    | Clean or hints only                                                              |
+| 1    | Warnings or errors                                                               |
+| 2    | Invalid arguments or configuration, or failed file access or `--eval` evaluation |

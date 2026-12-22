@@ -65,7 +65,7 @@ With either setup, add nib to your system packages.
 [Neovim](docs/editors.md#neovim) |
 [Emacs](docs/editors.md#emacs)
 
-Use [`nib.toml`](docs/configuration.md) to choose which rules run in
+Use [`.nib.toml`](docs/configuration.md) to choose which rules run in
 your editor and on the command line.
 
 ## License

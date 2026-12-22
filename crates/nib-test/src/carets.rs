@@ -18,8 +18,9 @@
 //!
 //! Only marked files open in the client. The server loads other files from
 //! disk. Use `lsp.toml` for [`CaseOptions`] and `eval.toml` for recorded
-//! [evaluation answers](crate::evaluated). Both position encodings must
-//! produce the same snapshot in character columns.
+//! [evaluation answers](crate::evaluated). `user.toml` is the user's own
+//! configuration. Both position encodings must produce the same snapshot in
+//! character columns.
 
 use std::{
   collections::BTreeMap,
@@ -31,7 +32,7 @@ use std::{
 use gen_lsp_types as lsp;
 use lsp_server::ResponseError;
 use nib_analysis::{LineIndex, nixon::TextSize, resolve::normalise};
-use nib_config::{self as config, Config, FormatCommand};
+use nib_config::{FormatCommand, Layers};
 use nib_eval::{Discovery, InputSource, LookupEntry, NixUse, TackPins};
 use nib_lsp::{
   BuiltinsSource,
@@ -585,6 +586,7 @@ pub fn render(case: &Case, encoding: lsp::PositionEncodingKind) -> Result<String
       evaluation: crate::evaluated::load(&case.dir)?
         .map_or(EvaluationSource::Off, EvaluationSource::Given),
       inputs,
+      user_config: vec![case.dir.join(USER_CONFIG)],
       clock: options
         .clock
         .map(|seconds| std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)),
@@ -647,6 +649,9 @@ pub fn render(case: &Case, encoding: lsp::PositionEncodingKind) -> Result<String
 
 /// Per-case client and server settings.
 pub const CASE_OPTIONS: &str = "lsp.toml";
+
+/// Stands in for the user's configuration files.
+pub const USER_CONFIG: &str = "user.toml";
 
 fn nixpkgs_only(dir: &Path) -> Discovery {
   Discovery {
@@ -746,13 +751,11 @@ impl CaseOptions {
 }
 
 fn missing_program(dir: &Path) -> Option<String> {
-  if !dir.join(config::FILE_NAME).is_file() {
-    return None;
-  }
-  let config = match Config::load(dir) {
+  let user = [dir.join(USER_CONFIG)];
+  let config = match Layers::user(&user).and_then(|layers| layers.finish()) {
     Ok(config) => config,
     Err(error) => {
-      return Some(format!("a valid nib.toml ({})", error_chain(&error)));
+      return Some(format!("a valid {USER_CONFIG} ({})", error_chain(&error)));
     },
   };
   let Some(FormatCommand::Argv(argv)) = config.format.command else {

@@ -29,7 +29,7 @@ pub(crate) struct Document {
   pub index:     Arc<LineIndex>,
   pub file:      SourceFile,
   pub config:    Arc<DocumentConfig>,
-  /// Track non-Nix documents such as `nib.toml` without linting them.
+  /// Track non-Nix documents such as `.nib.toml` without linting them.
   pub analysed:  bool,
   /// Explicit nix-locate results, scoped to this open document.
   pub providers: Arc<std::sync::Mutex<HashMap<String, Vec<String>>>>,
