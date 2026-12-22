@@ -117,12 +117,10 @@ fn evaluated_symbols(snapshot: &Snapshot, search: &str, limit: usize) -> Vec<lsp
       .options
       .iter()
       .flat_map(|tree| &tree.value.options)
-      .map(|option| {
-        let file = option
-          .declarations
-          .first()
-          .map_or_else(|| view.entry(), |declaration| declaration.file.as_path());
-        (option.name(), file)
+      .filter_map(|option| {
+        let declaration = option.declarations.first();
+        let file = declaration.map(|declaration| declaration.file.as_path());
+        Some((option.name(), file.or_else(|| view.entry())?))
       })
   });
   let mut symbols = best(options, search, limit.div_ceil(2))
@@ -134,7 +132,7 @@ fn evaluated_symbols(snapshot: &Snapshot, search: &str, limit: usize) -> Vec<lsp
       .packages
       .iter()
       .flat_map(|set| &set.value.names)
-      .map(|package| (package.name.as_str(), view.entry()))
+      .filter_map(|package| Some((package.name.as_str(), view.entry()?)))
   });
   symbols.extend(
     best(packages, search, limit - symbols.len()).map(|(name, file)| {

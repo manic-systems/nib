@@ -15,8 +15,13 @@ use nib_analysis::{
   types::Evaluation,
   workspace,
 };
-use nib_config::{self as config, Config, EvalSection};
-use nib_eval::Builtins;
+use nib_config::{self as config, Config, Contexts, EvalSection};
+use nib_eval::{
+  Builtins,
+  selection::{self, Selected},
+  session::Session,
+  snapshot::{self, EvalSnapshot, WorkspaceEvaluation},
+};
 use nib_lint::{FixMode, FixpointStatus, LintConfig, Style, fix_to_fixpoint, prepare_lints};
 
 use crate::{
@@ -34,26 +39,30 @@ struct Input {
 
 pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
   let cwd = env::current_dir().map_err(CliError::CurrentDir)?;
-  let (lint, eval, root) = lint_config(args, &cwd)?;
+  let Project {
+    lint,
+    eval,
+    root,
+    contexts,
+  } = project(args, &cwd)?;
   let resolution = nib_eval::resolve_builtins(&eval, nib_eval::Cache::user().as_ref());
   if let Some(warning) = &resolution.warning {
     eprintln!("nib: warning: {warning}");
   }
   let discovery = discover_inputs(&root, &eval);
-  let (evaluation, mut failed) = if args.eval {
-    match evaluate(&root, &eval, &discovery) {
-      Evaluated::Complete(evaluation) => (Some(evaluation), false),
-      Evaluated::Partial(evaluation) => (Some(evaluation), true),
-      Evaluated::Failed => (None, true),
-    }
+  let Evaluated {
+    evaluation,
+    mut failed,
+  } = if args.eval {
+    evaluate(&root, &eval, &discovery, contexts)
   } else {
-    (None, false)
+    Evaluated::default()
   };
   let setup = Setup {
-    builtins: &resolution.builtins,
-    names: discovery.analysis_inputs(&root),
+    builtins:       &resolution.builtins,
+    names:          discovery.analysis_inputs(&root),
     pipe_operators: resolution.pipe_operators_enabled(),
-    evaluation,
+    evaluation:     evaluation.map(|evaluation| evaluation as Arc<dyn Evaluation>),
   };
   let mode = if args.unsafe_fixes || lint.unsafe_fixes() {
     FixMode::SafeAndUnsafe
@@ -145,33 +154,49 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
   })
 }
 
-// `--only` bypasses all config layers, including [eval], and uses the current
-// directory as root.
-fn lint_config(
-  args: &CheckArgs,
-  cwd: &Path,
-) -> Result<(LintConfig, EvalSection, PathBuf), CliError> {
+/// Resolved lint/eval configuration and context files for a check run.
+struct Project {
+  lint:     LintConfig,
+  eval:     EvalSection,
+  root:     PathBuf,
+  contexts: Contexts,
+}
+
+// `--only` bypasses all config layers, including [eval] and `context.nix`, and
+// uses the current directory as root.
+fn project(args: &CheckArgs, cwd: &Path) -> Result<Project, CliError> {
   if !args.only.is_empty() {
     let selectors = args.only.iter().map(String::as_str).collect::<Vec<_>>();
-    let lint = LintConfig::only(&selectors)?.with_root(Some(cwd.to_owned()));
-    return Ok((lint, EvalSection::default(), cwd.to_owned()));
+    let root = cwd.to_owned();
+    return Ok(Project {
+      lint: LintConfig::only(&selectors)?.with_root(Some(root.clone())),
+      eval: EvalSection::default(),
+      contexts: Contexts::outside_project(Some(root.clone()), &[]),
+      root,
+    });
   }
   let user = config::user_files();
-  let (root, mut config) = if let Some(path) = &args.config {
+  let (project, mut config) = if let Some(path) = &args.config {
     // `--config` replaces only the project layer.
-    let root =
-      Config::root_of(&normalise(&cwd.join(path))).map_or_else(|| cwd.to_owned(), Path::to_owned);
+    let root = Config::root_of(&normalise(&cwd.join(path))).map(Path::to_owned);
     let mut layers = config::Layers::user(&user)?;
     layers.add_required_file(path, config::Layer::Project)?;
     (root, layers.finish()?)
   } else {
-    let (root, config) = Config::discover(cwd, &user)?;
-    (root.unwrap_or_else(|| cwd.to_owned()), config)
+    Config::discover(cwd, &user)?
   };
   config.lint.select.extend(args.select.iter().cloned());
   config.lint.ignore.extend(args.ignore.iter().cloned());
-  let lint = LintConfig::new(&config, Some(root.clone()))?;
-  Ok((lint, config.eval, root))
+  let root = project.clone().unwrap_or_else(|| cwd.to_owned());
+  Ok(Project {
+    lint: LintConfig::new(&config, Some(root.clone()))?,
+    eval: config.eval,
+    contexts: project.map_or_else(
+      || Contexts::outside_project(Some(root.clone()), &user),
+      |project| Contexts::of_project(project, &user),
+    ),
+    root,
+  })
 }
 
 struct Setup<'a> {
@@ -189,61 +214,68 @@ fn discover_inputs(root: &Path, eval: &EvalSection) -> nib_eval::Discovery {
   discovery
 }
 
-enum Evaluated {
-  Complete(Arc<dyn Evaluation>),
-  Partial(Arc<dyn Evaluation>),
-  Failed,
+/// Result of `--eval`, which may be partial if some queries failed.
+#[derive(Default)]
+struct Evaluated {
+  evaluation: Option<Arc<WorkspaceEvaluation>>,
+  failed:     bool,
 }
 
-/// Evaluates the configuration `--eval` asks for. Returns
-/// [`Evaluated::Partial`] when part of it failed, with whatever could still be
-/// answered.
-fn evaluate(root: &Path, eval: &EvalSection, discovery: &nib_eval::Discovery) -> Evaluated {
+/// Evaluates the selected configuration for `--eval` and prints any failures.
+fn evaluate(
+  root: &Path,
+  eval: &EvalSection,
+  discovery: &nib_eval::Discovery,
+  contexts: Contexts,
+) -> Evaluated {
+  let nothing = Evaluated {
+    evaluation: None,
+    failed:     true,
+  };
   if !nib_eval::enabled() {
     eprintln!("nib: `--eval` disabled by `NIB_EVAL=0`");
-    return Evaluated::Failed;
+    return nothing;
   }
-  let cancel = nib_eval::Cancel::new();
-  let opened = nib_eval::snapshot::open(root, eval, Some(discovery), nib_eval::Cache::user())
-    .and_then(|(session, _events)| {
-      let target = nib_eval::snapshot::target(&session, eval, &cancel)?;
-      Ok((session, target))
-    });
-  let (session, target) = match opened {
-    Ok((session, Some(target))) => (session, target),
-    Ok((_, None)) => {
-      eprintln!(
-        "nib: no configuration in {}. Set `[eval] configuration`",
-        root.display()
-      );
-      return Evaluated::Failed;
-    },
+  let cache = nib_eval::Cache::user();
+  let (session, _events) = match Session::open(contexts, eval, Some(discovery), cache) {
+    Ok(opened) => opened,
     Err(error) => {
       eprintln!(
         "nib: evaluating {}: {}",
         root.display(),
         nib_eval::error_chain(&error)
       );
-      return Evaluated::Failed;
+      return nothing;
     },
   };
-  eprintln!("nib: evaluating {}", target.configuration.id());
-  let (answers, errors) = nib_eval::snapshot::run(&session, &target);
-  for error in &errors {
-    eprintln!("nib: evaluating {error}");
+  let Selected {
+    selection,
+    problems,
+  } = selection::select(&session, eval, &nib_eval::Cancel::new());
+  for problem in &problems {
+    eprintln!("nib: evaluating {}: {problem}", root.display());
   }
-  let entry = nib_eval::snapshot::entry_file(session.workspace(), &target);
-  let root = &session.workspace().root;
-  let snapshot =
-    nib_eval::snapshot::EvalSnapshot::new(target.configuration.id(), false, answers, root, &entry);
-  let evaluation: Arc<dyn Evaluation> = Arc::new(nib_eval::snapshot::WorkspaceEvaluation {
-    root:    root.clone(),
-    targets: vec![Arc::new(snapshot)],
-  });
-  if errors.is_empty() {
-    Evaluated::Complete(evaluation)
-  } else {
-    Evaluated::Partial(evaluation)
+  let mut failed = !problems.is_empty();
+  let mut targets = Vec::new();
+  for target in &selection.targets {
+    eprintln!("nib: evaluating {}", target.id());
+    let (answers, errors) = snapshot::run(&session, target);
+    for error in &errors {
+      eprintln!("nib: evaluating {error}");
+    }
+    failed |= !errors.is_empty();
+    targets.push(Arc::new(EvalSnapshot::for_target(
+      session.workspace(),
+      target,
+      answers,
+    )));
+  }
+  Evaluated {
+    evaluation: Some(Arc::new(WorkspaceEvaluation::new(
+      targets,
+      selection.bindings,
+    ))),
+    failed,
   }
 }
 

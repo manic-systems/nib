@@ -1,6 +1,10 @@
 # Configuration
 
-`nib check` and `nib lsp` read a project's settings from `.nib.toml`.
+`nib check` and `nib lsp` read each project's settings from several places:
+
+-`.nib.toml`: general-purpose configuration for a project.
+
+- `.nib/context.nix`: Funky stuff, see [`context.nix`](#custom-completions).
 
 ```toml
 [lint]
@@ -23,14 +27,14 @@ nib reads these files in order. Later files override earlier settings.
    (default `/etc/xdg`).
 2. `$XDG_CONFIG_HOME/nib/nib.toml` (default `~/.config/nib/nib.toml`).
 3. The project's `.nib.toml`. The project is the nearest directory with a
-   `.nib.toml`, searching upwards from the current directory in the CLI or
-   from the document or workspace folder in the editor. Nothing above it is
-   read. The editor reloads the file when it changes.
+   `.nib.toml` or the`.nib/`folder, searching upwards from the current directory in
+   the CLI or from the document or workspace folder in the editor. Nothing
+   above it is read. This file gets hot-reloaded by your editor.
 
 Use `NIB_USER_CONFIG=/path/to/file` to replace both XDG locations, or
 `NIB_USER_CONFIG=""` to skip them. On the command line, `--config FILE`
 replaces the project file and `--only` skips all files, including their
-`[eval]` settings.
+`[eval]` settings and [`context.nix`](#custom-completions).
 
 The project file belongs to whoever wrote the repository, so it cannot
 choose what nib runs. `[format] command`, `[eval] binary` and
@@ -138,6 +142,62 @@ then `finixConfigurations`.
 Each workspace folder supplies its own module membership and diagnostics.
 All folders share option names, package names and types from the first
 evaluated configuration.
+
+### Custom completions
+
+For modules your configuration imports, nib already knows what options and
+arguments they receive. For other files, such as unused modules, you can tell
+nib in `.nib/context.nix`:
+
+```nix
+{ flake, ... }:
+{
+  "modules" = flake.nixosConfigurations.laptop;
+}
+```
+
+The left side is a file or a directory, relative to the project root. A
+configuration (anything produced by `evalModules`, such as NixOS, Home Manager
+or nix-darwin) marks those files as modules of it so nib knows its options. Any
+other value marks them as non-modules so nib does not guess.
+
+`flake` is your flake's outputs and `root` is the project directory. Either
+defaults to `null` if missing.
+
+#### On the order of custom completions
+
+nib uses the first that applies:
+
+1. An entry for that exact file.
+2. The configurations that import the file.
+3. An entry for the closest directory around it.
+4. The [chosen configuration](#choosing-a-configuration), as a guess.
+
+So `"modules" = flake.nixosConfigurations.laptop;` only affects modules that no
+configuration imports.
+
+#### Entries for all your projects
+
+Put them in `~/.config/nib/context.nix`, with paths such as `"~/repos/nixos"`.
+Project entries win over these for the same path. See [File order](#file-order).
+
+If an entry fails to evaluate, nib reports it and still uses the others.
+
+### Type annotations (RFC 145)
+
+Use an [RFC 145](https://github.com/NixOS/rfcs/blob/master/rfcs/0145-doc-strings.md)
+type comment when a function takes plain values, or to document it for readers:
+
+````nix
+/**
+  # Type
+
+  ```
+  greet :: { name :: String; } -> String
+  ```
+*/
+{ name }: "Hello ${name}"
+````
 
 ### Missing inputs
 

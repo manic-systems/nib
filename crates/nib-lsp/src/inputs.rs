@@ -1,5 +1,6 @@
-//! Discover inputs per folder on startup and when folders, watched input
-//! files or `[eval]` change. Only the latest discovery updates analysis.
+//! Discover inputs of each folder's project on startup and when folders,
+//! watched input files or `[eval]` change. Only the latest discovery updates
+//! analysis.
 
 use std::{
   collections::HashSet,
@@ -25,11 +26,11 @@ pub enum InputsSource {
   Discover,
   /// Skip discovery and use no inputs.
   None,
-  /// Deliver the same prepared discovery for every folder.
+  /// Deliver the same prepared discovery for every project.
   Given(Box<Discovery>),
 }
 
-/// Discoveries in workspace order, including unresolved inputs.
+/// Discoveries by project root in workspace order, including unresolved inputs.
 pub(crate) type Found = Arc<[(PathBuf, Discovery)]>;
 
 pub(crate) type Discovered = Tagged<Found>;
@@ -39,6 +40,8 @@ pub(crate) struct Inputs {
   table:    nib_analysis::Inputs,
   source:   InputsSource,
   requests: Requests,
+  /// The roots the newest request was made for.
+  roots:    Vec<PathBuf>,
   /// The folders and missing store paths the user was asked about.
   asked:    HashSet<(PathBuf, Vec<PathBuf>)>,
 }
@@ -51,6 +54,7 @@ impl Inputs {
       table: nib_analysis::Inputs::default(),
       source,
       requests: Requests::default(),
+      roots: Vec::new(),
       asked: HashSet::new(),
     }
   }
@@ -65,18 +69,20 @@ impl Inputs {
     self.table.clone()
   }
 
-  /// Reuse the last request for unchanged `[eval]` unless forced by a file or
-  /// folder change.
+  /// Reuse the last request for unchanged `roots` and `[eval]` unless forced by
+  /// a file change.
   pub(crate) fn sync(
     &mut self,
-    folders: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
     section: &EvalSection,
     force: bool,
     sender: &Sender<server::Event>,
   ) -> Update {
+    let force = force || self.roots != roots;
     let Some(generation) = self.requests.start(section, force) else {
       return Update::default();
     };
+    self.roots.clone_from(&roots);
     let given = match &self.source {
       InputsSource::None => return Update::default(),
       InputsSource::Discover => None,
@@ -85,13 +91,13 @@ impl Inputs {
     let section = section.clone();
     let work = move || {
       let cache = nib_eval::Cache::user();
-      folders
+      roots
         .into_iter()
-        .map(|folder| {
+        .map(|root| {
           let discovery = given
             .clone()
-            .unwrap_or_else(|| nib_eval::discover_inputs(&folder, &section, cache.as_ref()));
-          (folder, discovery)
+            .unwrap_or_else(|| nib_eval::discover_inputs(&root, &section, cache.as_ref()));
+          (root, discovery)
         })
         .collect()
     };

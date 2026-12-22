@@ -14,7 +14,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use nib_config::EvalSection;
+use nib_config::{Contexts, EvalSection};
 use nib_eval::{
   Cache,
   Cancel,
@@ -28,8 +28,8 @@ use nib_eval::{
   hash_key,
   query::DiagnosticsQuery,
   session::{Event, Query, Session},
-  snapshot::{EvalSnapshot, cached, entry_file},
-  target::{Configuration, System, Target},
+  snapshot::{EvalSnapshot, cached},
+  target::{Configuration, Origin, Target},
   workspace::Workspace,
 };
 use nib_test::Scratch;
@@ -95,8 +95,9 @@ exit 0
         kind:   Kind::CppNix,
         banner: "nix (Nix) fake".to_owned(),
       });
+    let root = self.scratch.path().join("workspace");
     let workspace = Workspace::open(
-      &self.scratch.path().join("workspace"),
+      Contexts::outside_project(Some(root), &[]),
       &EvalSection::default(),
       &[],
       None,
@@ -283,14 +284,12 @@ fn heavy_runs_never_overlap() {
 fn stale_diagnostics_are_not_reported() {
   let fake = Fake::new();
   let (session, events) = fake.session();
-  let root = session.workspace().root.clone();
+  let root = session.workspace().root.clone().unwrap_or_default();
   let file = root.join("default.nix");
   let target = Target::new(session.workspace(), Configuration {
-    output: None,
+    origin: Origin::Configured,
     name:   "default.nix".to_owned(),
-    system: System::Custom,
   });
-  let entry = entry_file(session.workspace(), &target);
 
   // Cache a rebuild error mentioning `default.nix`.
   fake.set("answer", "");
@@ -310,7 +309,8 @@ fn stale_diagnostics_are_not_reported() {
     event.map(|event| (event.kind, event.error)),
     Some((DiagnosticsQuery::KIND, None))
   );
-  let mut evaluation = EvalSnapshot::new("test", false, cached(&session, &target), &root, &entry);
+  let mut evaluation =
+    EvalSnapshot::for_target(session.workspace(), &target, cached(&session, &target));
   assert!(
     evaluation
       .problems(&file)
@@ -331,7 +331,7 @@ fn stale_diagnostics_are_not_reported() {
         .as_ref()
         .is_some_and(|d| d.fresh)
     );
-    let fresh_eval = EvalSnapshot::new("test", false, restarted_cached, &root, &entry);
+    let fresh_eval = EvalSnapshot::for_target(session.workspace(), &target, restarted_cached);
     assert!(
       fresh_eval
         .problems(&file)
@@ -348,7 +348,7 @@ fn stale_diagnostics_are_not_reported() {
   session.invalidate();
   let stale = cached(&session, &target);
   assert!(stale.diagnostics.as_ref().is_some_and(|d| !d.fresh));
-  evaluation.update(stale, &root, &entry);
+  evaluation.update(stale);
   assert_eq!(evaluation.problems(&file), Vec::new());
 
   // A failed refresh keeps the previous cached answer as stale and must not
@@ -367,7 +367,7 @@ fn stale_diagnostics_are_not_reported() {
       .is_some_and(|event| event.kind == DiagnosticsQuery::KIND && event.error.is_some()),
     "{failed:?}"
   );
-  evaluation.update(cached(&session, &target), &root, &entry);
+  evaluation.update(cached(&session, &target));
   assert_eq!(evaluation.problems(&file), Vec::new());
 
   // A restarted session loads the stale diagnostics from disk and withholds
@@ -376,6 +376,6 @@ fn stale_diagnostics_are_not_reported() {
   let (restarted, _events) = fake.session();
   let from_disk = cached(&restarted, &target);
   assert!(from_disk.diagnostics.as_ref().is_some_and(|d| !d.fresh));
-  let restarted_eval = EvalSnapshot::new("test", false, from_disk, &root, &entry);
+  let restarted_eval = EvalSnapshot::for_target(restarted.workspace(), &target, from_disk);
   assert_eq!(restarted_eval.problems(&file), Vec::new());
 }

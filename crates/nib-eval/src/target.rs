@@ -1,12 +1,17 @@
 //! Configuration discovery and selection.
 //!
-//! Flake discovery forces the names under [`OUTPUTS`] without evaluating
+//! Flake discovery forces the names under each [`Output`] without evaluating
 //! individual configurations. Outside a flake, `[eval] configuration` names
 //! a file or supplies a Nix expression.
 
-use std::{fs, path::Path};
+use std::{
+  fmt,
+  fs,
+  path::{Path, PathBuf},
+};
 
 use nib_analysis::syntax::quote;
+use nib_config::{CONTEXT_NAME, Layer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,18 +19,47 @@ use crate::{
   EvalError,
   NixCli,
   Run,
+  bindings::loader,
   eval::json_literal,
   workspace::{Workspace, WorkspaceKind},
 };
 
-/// The flake outputs configurations are found under, in order of
-/// preference.
-pub const OUTPUTS: &[&str] = &[
-  "nixosConfigurations",
-  "darwinConfigurations",
-  "homeConfigurations",
-  "finixConfigurations",
-];
+/// A flake output configurations are found under.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Output {
+  NixosConfigurations,
+  DarwinConfigurations,
+  HomeConfigurations,
+  FinixConfigurations,
+}
+
+impl Output {
+  /// All of them, in order of preference.
+  pub const ALL: [Self; 4] = [
+    Self::NixosConfigurations,
+    Self::DarwinConfigurations,
+    Self::HomeConfigurations,
+    Self::FinixConfigurations,
+  ];
+
+  /// Returns the attribute name of the output.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::NixosConfigurations => "nixosConfigurations",
+      Self::DarwinConfigurations => "darwinConfigurations",
+      Self::HomeConfigurations => "homeConfigurations",
+      Self::FinixConfigurations => "finixConfigurations",
+    }
+  }
+}
+
+impl fmt::Display for Output {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.as_str())
+  }
+}
 
 /// Lists the configurations of a flake.
 pub const CONFIGURATIONS_NIX: &str = include_str!("nix/configurations.nix");
@@ -33,53 +67,86 @@ pub const CONFIGURATIONS_NIX: &str = include_str!("nix/configurations.nix");
 /// Normalises a configuration to a target.
 pub const TARGET_NIX: &str = include_str!("nix/target.nix");
 
-/// Module system inferred from the flake output or explicit configuration.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+/// Where a configuration comes from.
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum System {
-  /// NixOS, or finix under `nixosConfigurations`.
-  Nixos,
-  /// nix-darwin.
-  Darwin,
-  /// home-manager.
-  Home,
-  /// finix.
-  Finix,
-  /// Named by `[eval] configuration` outside a flake.
-  Custom,
+pub enum Origin {
+  /// An output of the workspace's flake.
+  Flake { output: Output },
+  /// `[eval] configuration` outside a flake.
+  Configured,
+  /// An entry of a `context.nix`.
+  Context { file: PathBuf, layer: Layer },
+}
+
+impl Origin {
+  /// Whether this configuration acts as the fallback for files with no other
+  /// context. Context-file entries apply only to the paths they name.
+  #[must_use]
+  pub const fn is_ambient(&self) -> bool {
+    match self {
+      Self::Flake { .. } | Self::Configured => true,
+      Self::Context { .. } => false,
+    }
+  }
 }
 
 /// One configuration of a workspace.
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub struct Configuration {
-  /// The flake output it is under, or `None` outside a flake.
-  pub output: Option<String>,
-  /// Its attribute name, or the configured file or expression.
+  pub origin: Origin,
+  /// Its attribute name, the configured file or expression, or the name of the
+  /// entry.
   pub name:   String,
-  /// Its module system.
-  pub system: System,
 }
 
 impl Configuration {
-  /// Configuration identifier accepted by `[eval] configuration`.
-  ///
-  /// Uses `output.name` for flakes and the configured text otherwise.
+  /// Names the configuration to users. `[eval] configuration` accepts the name
+  /// of a flake output and the configured text.
   #[must_use]
   pub fn id(&self) -> String {
-    self.output.as_ref().map_or_else(
-      || self.name.clone(),
-      |output| format!("{output}.{}", self.name),
-    )
+    let name = &self.name;
+    match &self.origin {
+      Origin::Flake { output } => format!("{output}.{name}"),
+      Origin::Configured => name.clone(),
+      Origin::Context { layer, .. } => {
+        let owner = match layer {
+          Layer::User => "user's ",
+          Layer::Project => "",
+        };
+        format!("{} of the {owner}{CONTEXT_NAME}", quote(name))
+      },
+    }
+  }
+
+  /// Returns the fallback file (such as `flake.nix` or `context.nix`) used
+  /// for diagnostics that have no specific source location.
+  #[must_use]
+  pub fn entry_file(&self, root: Option<&Path>) -> Option<PathBuf> {
+    match &self.origin {
+      Origin::Flake { .. } => Some(root?.join("flake.nix")),
+      Origin::Configured => {
+        let file = root?.join(&self.name);
+        Some(if file.is_file() {
+          file
+        } else {
+          root?.join("default.nix")
+        })
+      },
+      Origin::Context { file, .. } => Some(file.clone()),
+    }
   }
 }
 
 /// Every configuration of a workspace, and the chosen one.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Configurations {
-  /// All of them, by output in the order of [`OUTPUTS`], then by name.
-  pub all:    Vec<Configuration>,
+  /// All of them, by output in the order of [`Output::ALL`], then by name.
+  pub all:     Vec<Configuration>,
   /// The index of the chosen one in [`Configurations::all`].
-  pub chosen: Option<usize>,
+  pub chosen:  Option<usize>,
+  /// What `[eval] configuration` names when no configuration matches.
+  pub missing: Option<String>,
 }
 
 impl Configurations {
@@ -92,7 +159,8 @@ impl Configurations {
 
 /// Lists workspace configurations and selects one with [`choose`].
 ///
-/// Outside a flake, only an explicit configuration is listed.
+/// Outside a flake, only an explicit configuration is listed, and without a
+/// root there is none.
 ///
 /// # Errors
 ///
@@ -105,32 +173,35 @@ pub fn configurations(
   user: Option<&str>,
   run: &Run,
 ) -> Result<Configurations, EvalError> {
+  if workspace.root.is_none() {
+    return Ok(Configurations::default());
+  }
   let WorkspaceKind::Flake(flake) = &workspace.kind else {
     let all = configured.map_or_default(|name| {
       vec![Configuration {
-        output: None,
+        origin: Origin::Configured,
         name:   name.to_owned(),
-        system: System::Custom,
       }]
     });
-    let chosen = (!all.is_empty()).then_some(0);
-    return Ok(Configurations { all, chosen });
+    return Ok(choose(all, configured, host, user));
   };
-  let expression = format!("({CONFIGURATIONS_NIX}) {flake} {}", json_literal(&OUTPUTS));
+  let expression = format!(
+    "({CONFIGURATIONS_NIX}) {flake} {}",
+    json_literal(&Output::ALL)
+  );
   let answer = backend.eval(&expression, &workspace.context, run)?;
-  let all = OUTPUTS
-    .iter()
+  let all = Output::ALL
+    .into_iter()
     .flat_map(|output| {
       let names = answer
-        .get(*output)
+        .get(output.as_str())
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
       names.into_iter().filter_map(move |name| {
         Some(Configuration {
-          output: Some((*output).to_owned()),
+          origin: Origin::Flake { output },
           name:   name.as_str()?.to_owned(),
-          system: system_of(output),
         })
       })
     })
@@ -138,16 +209,7 @@ pub fn configurations(
   Ok(choose(all, configured, host, user))
 }
 
-fn system_of(output: &str) -> System {
-  match output {
-    "darwinConfigurations" => System::Darwin,
-    "homeConfigurations" => System::Home,
-    "finixConfigurations" => System::Finix,
-    _ => System::Nixos,
-  }
-}
-
-/// Selects an explicit identifier or name, leaving an unmatched request unset.
+/// Selects an explicit identifier or name, or reports it as missing.
 ///
 /// Without a request, takes the first host match, then falls back to the
 /// first configuration. With a known host, Home Manager also matches
@@ -168,14 +230,20 @@ pub fn choose(
           .iter()
           .position(|configuration| configuration.name == configured)
       });
-    return Configurations { all, chosen };
+    let missing = chosen.is_none().then(|| configured.to_owned());
+    return Configurations {
+      all,
+      chosen,
+      missing,
+    };
   }
   let matches = |configuration: &Configuration| {
     let Some(host) = host else { return false };
     if configuration.name == host {
       return true;
     }
-    configuration.system == System::Home
+    let output = Output::HomeConfigurations;
+    configuration.origin == Origin::Flake { output }
       && user.is_some_and(|user| {
         configuration.name == format!("{user}@{host}") || configuration.name == user
       })
@@ -184,7 +252,11 @@ pub fn choose(
     .iter()
     .position(matches)
     .or_else(|| (!all.is_empty()).then_some(0));
-  Configurations { all, chosen }
+  Configurations {
+    all,
+    chosen,
+    missing: None,
+  }
 }
 
 /// Reads the host name from the Linux kernel, `/etc/hostname` or `HOSTNAME`,
@@ -239,22 +311,29 @@ pub struct Target {
 impl Target {
   /// Builds a query target without evaluating the configuration.
   ///
-  /// Outside a flake, a whitespace-free name pointing to a file imports
-  /// that file as an evaluated configuration or a NixOS module. Other
-  /// names are used directly as Nix expressions.
+  /// A [configured](Origin::Configured) name without whitespace pointing to a
+  /// file imports that file as an evaluated configuration or a NixOS module.
+  /// Other configured names are used directly as Nix expressions.
   #[must_use]
   pub fn new(workspace: &Workspace, configuration: Configuration) -> Self {
-    let value = match (&workspace.kind, &configuration.output) {
-      (WorkspaceKind::Flake(flake), Some(output)) => {
-        format!("{flake}.{}.{}", quote(output), quote(&configuration.name))
+    let name = &configuration.name;
+    let value = match &configuration.origin {
+      Origin::Flake { output } => {
+        format!(
+          "{}.{output}.{}",
+          workspace.flake().unwrap_or("null"),
+          quote(name)
+        )
       },
-      _ => custom(&workspace.root, &configuration.name),
+      Origin::Configured => custom(workspace.root.as_deref(), name),
+      Origin::Context { file, .. } => {
+        format!("({}.module {})", loader(workspace, file), quote(name))
+      },
     };
-    let expression = format!("(({TARGET_NIX}).of ({value}))");
     Self {
       configuration,
       instances: Vec::new(),
-      expression,
+      expression: format!("(({TARGET_NIX}).of ({value}))"),
     }
   }
 
@@ -295,13 +374,16 @@ impl Target {
   }
 }
 
-fn custom(root: &Path, name: &str) -> String {
-  let file = root.join(name);
-  if !name.contains(char::is_whitespace) && file.is_file() {
+fn custom(root: Option<&Path>, name: &str) -> String {
+  let file = root
+    .filter(|_| !name.contains(char::is_whitespace))
+    .map(|root| root.join(name))
+    .filter(|file| file.is_file());
+  if let Some(file) = file {
     let file = quote(&file.display().to_string());
     return format!(
-      "(let file = {file}; value = import file; in if builtins.isAttrs value && value ? options \
-       && value ? config then value else import <nixpkgs/nixos> {{ configuration = file; }})"
+      "(let file = {file}; value = import file; in if ({TARGET_NIX}).isConfiguration value then \
+       value else import <nixpkgs/nixos> {{ configuration = file; }})"
     );
   }
   format!("({name})")
@@ -311,20 +393,19 @@ fn custom(root: &Path, name: &str) -> String {
 mod tests {
   use super::*;
 
-  fn configuration(output: &str, name: &str) -> Configuration {
+  fn configuration(output: Output, name: &str) -> Configuration {
     Configuration {
-      output: Some(output.to_owned()),
+      origin: Origin::Flake { output },
       name:   name.to_owned(),
-      system: system_of(output),
     }
   }
 
   #[test]
   fn chooses_in_order() {
     let all = vec![
-      configuration("nixosConfigurations", "a"),
-      configuration("nixosConfigurations", "b"),
-      configuration("homeConfigurations", "me@c"),
+      configuration(Output::NixosConfigurations, "a"),
+      configuration(Output::NixosConfigurations, "b"),
+      configuration(Output::HomeConfigurations, "me@c"),
     ];
     let chosen = |configured, host| {
       let found = choose(all.clone(), configured, host, Some("me"));

@@ -125,6 +125,15 @@ pub fn hash_key(key: &impl Hash) -> Digest {
   hasher.0.finalize()
 }
 
+/// Returns the first eight bytes of [`hash_key`], as an identifier within a
+/// process.
+pub(crate) fn short_hash(key: &impl Hash) -> u64 {
+  hash_key(key)
+    .iter()
+    .take(8)
+    .fold(0, |id, byte| id << 8 | u64::from(*byte))
+}
+
 /// Builtins and probe results for one backend.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Cached {

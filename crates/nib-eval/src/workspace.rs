@@ -9,7 +9,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use nib_config::EvalSection;
+use nib_config::{Contexts, EvalSection};
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -24,13 +24,16 @@ pub const FLAKE_NIX: &str = include_str!("nix/flake.nix");
 /// A workspace ready to be evaluated.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Workspace {
-  pub root:       PathBuf,
+  /// The canonical root, or `None` when no directory is open.
+  pub root:       Option<PathBuf>,
   /// How evaluation sees it.
   pub kind:       WorkspaceKind,
   /// What every evaluation in it reads besides its expression.
   pub context:    Context,
   /// Hash of the lock file for flakes, or the ordered lookup path otherwise.
   pub inputs_key: String,
+  /// Context files applying to this workspace.
+  pub contexts:   Contexts,
 }
 
 /// How a workspace is evaluated.
@@ -43,44 +46,77 @@ pub enum WorkspaceKind {
 }
 
 impl Workspace {
-  /// Prepares `root` with the same input snapshot used by analysis.
-  /// Plain directories use `lookup_path` instead.
+  /// Prepares the root of `contexts` with the same input snapshot used by
+  /// analysis. Plain directories use `lookup_path` instead of `flake`.
   #[must_use]
   pub fn open(
-    root: &Path,
+    contexts: Contexts,
     section: &EvalSection,
     lookup_path: &[LookupEntry],
     flake: Option<&flake::Snapshot>,
   ) -> Self {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
-    let mut context = Context {
-      dir:                    Some(root.clone()),
-      lookup_path:            Vec::new(),
+    let root = contexts
+      .root
+      .as_ref()
+      .map(|root| root.canonicalize().unwrap_or_else(|_| root.clone()));
+    let flake = root.as_deref().zip(flake);
+    let (kind, inputs_key) = flake.map_or_else(
+      || {
+        let entries = lookup_path
+          .iter()
+          .map(|entry| format!("{}={}", entry.prefix, entry.path.display()))
+          .collect::<Vec<_>>();
+        (WorkspaceKind::Plain, format!("plain {}", entries.join(":")))
+      },
+      |(root, flake)| {
+        (
+          WorkspaceKind::Flake(flake_expression(root, flake)),
+          format!("flake {:016x}", flake.key),
+        )
+      },
+    );
+    let context = Context {
+      dir:                    root.clone(),
+      lookup_path:            if flake.is_some() {
+        Vec::new()
+      } else {
+        lookup_path.to_vec()
+      },
       import_from_derivation: section.import_from_derivation,
     };
-    if let Some(flake) = flake {
-      let expression = flake_expression(&root, flake);
-      let inputs_key = format!("flake {:016x}", flake.key);
-      return Self {
-        root,
-        kind: WorkspaceKind::Flake(expression),
-        context,
-        inputs_key,
-      };
-    }
-    context.lookup_path = lookup_path.to_vec();
-    let inputs_key = lookup_path
-      .iter()
-      .map(|entry| format!("{}={}", entry.prefix, entry.path.display()))
-      .collect::<Vec<_>>()
-      .join(":");
     Self {
       root,
-      kind: WorkspaceKind::Plain,
+      kind,
       context,
-      inputs_key: format!("plain {inputs_key}"),
+      inputs_key,
+      contexts,
     }
   }
+
+  /// Returns the Nix expression for the flake's outputs, if this workspace is a
+  /// flake.
+  #[must_use]
+  pub const fn flake(&self) -> Option<&str> {
+    match &self.kind {
+      WorkspaceKind::Flake(expression) => Some(expression.as_str()),
+      WorkspaceKind::Plain => None,
+    }
+  }
+
+  /// Whether a context entry for `path` can apply to a file in this workspace.
+  /// Without a root, any file can be opened.
+  #[must_use]
+  pub fn meets(&self, path: &Path) -> bool {
+    self
+      .root
+      .as_deref()
+      .is_none_or(|root| path.starts_with(root) || root.starts_with(path))
+  }
+}
+
+/// Whether `file` lies under `root`, or `true` when `root` is `None`.
+pub(crate) fn holds(root: Option<&Path>, file: &Path) -> bool {
+  root.is_none_or(|root| file.starts_with(root))
 }
 
 /// Calls the flake with no external inputs if the lock is missing or invalid.

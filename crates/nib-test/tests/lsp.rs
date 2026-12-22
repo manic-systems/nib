@@ -407,21 +407,28 @@ fn user_config_watcher_anchors_at_existing_dir() {
 
   let missing = scratch.path().join("missing/nib/nib.toml");
   let watchers = user_watchers(&scratch, vec![missing]);
-  assert_eq!(watchers.len(), 1, "{watchers:?}");
+  assert_eq!(watchers.len(), 2, "{watchers:?}");
 
-  // A missing parent directory anchors the watcher at the nearest existing
+  // A missing parent directory anchors each watcher at the nearest existing
   // ancestor.
   let (base, pattern) = &watchers[0];
   assert!(base.is_dir(), "watch base {} must exist", base.display());
   assert_eq!(pattern, "missing/nib/nib.toml");
+  let (ctx_base, ctx_pattern) = &watchers[1];
+  assert_eq!(ctx_base, base);
+  assert_eq!(ctx_pattern, "missing/nib/context.nix");
 
   // An existing parent directory is the base, leaving only the file name.
   let existing = scratch.path().join("present");
   fs::create_dir_all(existing.join("nib")).unwrap_or_else(|error| panic!("{error}"));
   let watchers = user_watchers(&scratch, vec![existing.join("nib/nib.toml")]);
+  assert_eq!(watchers.len(), 2, "{watchers:?}");
   let (base, pattern) = &watchers[0];
   assert_eq!(base, &existing.join("nib"));
   assert_eq!(pattern, "nib.toml");
+  let (ctx_base, ctx_pattern) = &watchers[1];
+  assert_eq!(ctx_base, &existing.join("nib"));
+  assert_eq!(ctx_pattern, "context.nix");
 }
 
 #[test]

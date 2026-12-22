@@ -8,6 +8,11 @@ let
       content = false;
     };
   };
+  # Whether a value is a module system's evaluated configuration.
+  isConfiguration =
+    value:
+    builtins.isAttrs value
+    && ((value._type or null) == "configuration" || (value ? options && value ? config));
   of =
     given:
     let
@@ -59,5 +64,5 @@ let
       });
 in
 {
-  inherit of child;
+  inherit of child isConfiguration;
 }

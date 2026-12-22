@@ -21,6 +21,7 @@ use crate::{
   SourceFile,
   resolve::{imports, normalise, resolve_import, unparenthesise},
   syntax::{component_range, is_recursive_set, literal_string, trimmed_range},
+  workspace::is_ignored,
 };
 
 /// Returns whether `path` is a `flake.nix`.
@@ -296,6 +297,10 @@ pub fn enclosing_flakes(db: &dyn Db, path: &Path) -> Vec<SourceFile> {
 
 /// Follows static imports and module lists within [`source_root`].
 /// A path alone can refer to data, even when its name ends in `.nix`.
+///
+/// Excludes files the flake cannot see, such as Git-ignored files and files
+/// under `.nib/` (which nib evaluates directly), along with anything they
+/// import.
 #[salsa::tracked(returns(clone))]
 pub fn flake_code(db: &dyn Db, flake: SourceFile) -> Arc<BTreeSet<PathBuf>> {
   let mut seen = BTreeSet::new();
@@ -311,12 +316,20 @@ pub fn flake_code(db: &dyn Db, flake: SourceFile) -> Arc<BTreeSet<PathBuf>> {
     for import in imports(db, file).iter() {
       if import.path.starts_with(&root)
         && let Some(target) = resolve_import(db, &import.path)
+        && !is_invisible(db, &root, target.path(db))
       {
         pending.push(target);
       }
     }
   }
   Arc::new(seen)
+}
+
+fn is_invisible(db: &dyn Db, root: &Path, path: &Path) -> bool {
+  path
+    .strip_prefix(root)
+    .is_ok_and(|path| path.components().any(|part| part.as_os_str() == ".nib"))
+    || is_ignored(db, root, path, false)
 }
 
 /// Returns the nearest enclosing flake that reaches `file` via [`flake_code`].

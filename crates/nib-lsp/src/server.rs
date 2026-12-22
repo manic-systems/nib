@@ -794,7 +794,6 @@ impl Server {
     } else if method == lsp::DidChangeConfigurationNotification::METHOD.as_str() {
       extract::<lsp::DidChangeConfigurationNotification>(notification).map(|params| {
         if self.apply_settings(params.settings) {
-          self.sync_config_watchers();
           self.reload(false);
         }
       })
@@ -945,7 +944,6 @@ impl Server {
         .filter_map(|folder| uri_to_path(&folder.uri)),
     );
     self.configs.set_folders(folders);
-    self.sync_config_watchers();
     self.reload(true);
     self.walk();
   }
@@ -955,6 +953,7 @@ impl Server {
   fn watched(&mut self, changes: &[lsp::FileEvent]) {
     let mut walk = false;
     let mut rediscover = false;
+    let mut reload = false;
     let mut inputs = Vec::new();
     for change in changes {
       let Some(path) = uri_to_path(&change.uri) else {
@@ -968,8 +967,11 @@ impl Server {
       rediscover |= affects_inputs(&path);
       walk |= path.extension().is_some_and(|extension| extension == "nix")
         && change.kind != lsp::FileChangeType::Changed;
+      // A `.nib/` that appears or disappears can change which project a file is
+      // in.
+      reload |= self.is_config(&change.uri)
+        || (change.kind != lsp::FileChangeType::Changed && config::is_context(&path));
     }
-    let reload = changes.iter().any(|change| self.is_config(&change.uri));
     if reload {
       self.reload(rediscover);
     } else if rediscover {
@@ -1028,6 +1030,7 @@ impl Server {
   /// documents. Set `rediscover` to refresh inputs too.
   fn reload(&mut self, rediscover: bool) {
     self.configs.reload();
+    self.sync_config_watchers();
     self.sync_jobs(rediscover);
     self.relint(true);
     if self.client.inlay_hint_refresh {
@@ -1084,7 +1087,12 @@ impl Server {
 
   fn discover(&mut self, force: bool) {
     let update = self.inputs.sync(
-      self.configs.folders().to_vec(),
+      self
+        .configs
+        .contexts()
+        .into_iter()
+        .filter_map(|contexts| contexts.root)
+        .collect(),
       &self.configs.eval_section(),
       force,
       &self.sender,
@@ -1117,7 +1125,7 @@ impl Server {
 
   fn sync_evaluations(&mut self) {
     let update = self.evaluations.sync(
-      self.configs.folders(),
+      self.configs.contexts(),
       &self.inputs.found(),
       &self.configs.eval_section(),
       &self.sender,
@@ -1193,7 +1201,7 @@ impl Server {
   /// or the file named in the editor settings.
   fn is_config(&self, uri: &lsp::Uri) -> bool {
     uri_to_path(uri).is_some_and(|path| {
-      path.ends_with(config::PROJECT_FILE) || self.configs.outside_files().contains(&path)
+      path.ends_with(config::PROJECT_FILE) || self.configs.settings_files().contains(&path)
     })
   }
 
