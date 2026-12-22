@@ -24,7 +24,7 @@ use crate::{
   cache::{Digest, hash_key},
   eval::json_literal,
   session::Query,
-  target::Target,
+  target::{Instance, Target},
   workspace::Workspace,
 };
 
@@ -349,7 +349,10 @@ script_query! {
   ModuleArgumentsQuery = "module-arguments", nib_analysis::types::ModuleArguments {}
 
   /// The configurations of other module systems inside this one.
-  InstancesQuery = "instances", Vec<crate::target::Instance> {}
+  InstancesQuery = "instances", Vec<Instance> {
+    /// Leave out options that failed before.
+    excluded: Vec<String>,
+  }
 }
 
 target_query! {

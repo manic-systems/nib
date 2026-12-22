@@ -1,13 +1,14 @@
 //! Infer missing parameters from call sites, package scopes and module
 //! arguments. Keep `perSystem` arguments local to that module, including
 //! its own `_module.args`. Without evaluation, offer `pkgs` and `modulesPath`
-//! for configuration modules.
+//! for configuration modules, and recorded flake-parts arguments for flake
+//! modules.
 
 use std::collections::BTreeSet;
 
 use gen_lsp_types as lsp;
 use nib_analysis::{
-  module::{ARGUMENTS, default_arguments, first_name, is_module, module_set, scopes_of},
+  module::{ARGUMENTS, default_arguments, first_name, is_module, mk_flake, module_set, scopes_of},
   nixon::{
     Element,
     Node,
@@ -24,11 +25,12 @@ use super::{Input, Item, MAX_MEMBERS, given_names, matches, parameter_item};
 use crate::ide;
 
 enum Module<'a> {
+  /// A module of an evaluated scope, or a file shaped like one.
   File,
-  /// A flake-parts module and its enclosing `mkFlake` call, if any.
-  Flake {
-    call: Option<Apply<'a, 'a>>,
-  },
+  /// An unevaluated flake-parts module and its enclosing `mkFlake` call, if
+  /// any.
+  Flake { call: Option<Apply<'a, 'a>> },
+  /// An unevaluated `perSystem` module.
   PerSystem,
 }
 
@@ -214,12 +216,7 @@ fn module<'a>(input: &Input<'_>, lambda: Lambda<'a, 'a>) -> Option<Module<'a>> {
     && apply
       .argument()
       .is_some_and(|argument| argument.syntax() == node)
-    && let Some(call) = apply
-      .function()
-      .and_then(|function| Apply::cast(unparenthesise(function.syntax())))
-    && call.function().is_some_and(|function| {
-      nib_analysis::syntax::last_name(function.syntax()).as_deref() == Some("mkFlake")
-    })
+    && let Some(call) = mk_flake(apply)
   {
     return Some(if has_arguments(input, lambda) {
       Module::File

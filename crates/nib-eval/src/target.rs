@@ -2,9 +2,12 @@
 //!
 //! Flake discovery forces the names under each [`Output`] without evaluating
 //! individual configurations. Outside a flake, `[eval] configurations` names
-//! a file or supplies a Nix expression.
+//! files or supplies Nix expressions. A flake that uses flake-parts has that
+//! module system too, and a Nixpkgs checkout falls back to the base NixOS
+//! module system.
 
 use std::{
+  collections::HashMap,
   fmt,
   fs,
   path::{Path, PathBuf},
@@ -13,7 +16,6 @@ use std::{
 use nib_analysis::syntax::quote;
 use nib_config::{CONTEXT_NAME, Layer};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::{
   EvalError,
@@ -21,6 +23,7 @@ use crate::{
   Run,
   bindings::loader,
   eval::json_literal,
+  query::decode,
   workspace::{Workspace, WorkspaceKind},
 };
 
@@ -73,6 +76,11 @@ pub const TARGET_NIX: &str = include_str!("nix/target.nix");
 pub enum Origin {
   /// An output of the workspace's flake.
   Flake { output: Output },
+  /// The flake's own modules, evaluated by flake-parts.
+  FlakeParts,
+  /// Base NixOS module system in a Nixpkgs checkout
+  /// (`nixos/lib/eval-config.nix` with `modules = [ ]`).
+  Nixpkgs,
   /// `[eval] configurations` outside a flake.
   Configured,
   /// An entry of a `context.nix`.
@@ -81,12 +89,12 @@ pub enum Origin {
 
 impl Origin {
   /// Whether this configuration acts as the fallback for files with no other
-  /// context. Context-file entries apply only to the paths they name.
+  /// context. Flake-parts modules and context-file entries are not fallbacks.
   #[must_use]
   pub const fn is_ambient(&self) -> bool {
     match self {
-      Self::Flake { .. } | Self::Configured => true,
-      Self::Context { .. } => false,
+      Self::Flake { .. } | Self::Nixpkgs | Self::Configured => true,
+      Self::FlakeParts | Self::Context { .. } => false,
     }
   }
 }
@@ -108,7 +116,7 @@ impl Configuration {
     let name = &self.name;
     match &self.origin {
       Origin::Flake { output } => format!("{output}.{name}"),
-      Origin::Configured => name.clone(),
+      Origin::FlakeParts | Origin::Nixpkgs | Origin::Configured => name.clone(),
       Origin::Context { layer, .. } => {
         let owner = match layer {
           Layer::User => "user's ",
@@ -124,7 +132,7 @@ impl Configuration {
   #[must_use]
   pub fn entry_file(&self, root: Option<&Path>) -> Option<PathBuf> {
     match &self.origin {
-      Origin::Flake { .. } => Some(root?.join("flake.nix")),
+      Origin::Flake { .. } | Origin::FlakeParts | Origin::Nixpkgs => Some(root?.join("flake.nix")),
       Origin::Configured => {
         let file = root?.join(&self.name);
         Some(if file.is_file() {
@@ -150,7 +158,8 @@ pub struct Configurations {
 /// Lists workspace configurations and selects from them with [`choose`].
 ///
 /// Outside a flake, only explicit configurations are listed, and without a
-/// root there are none.
+/// root there are none. A Nixpkgs checkout falls back to the base NixOS module
+/// system.
 ///
 /// # Errors
 ///
@@ -163,11 +172,11 @@ pub fn configurations(
   user: Option<&str>,
   run: &Run,
 ) -> Result<Configurations, EvalError> {
-  if workspace.root.is_none() {
+  let Some(root) = &workspace.root else {
     return Ok(Configurations::default());
-  }
+  };
   let WorkspaceKind::Flake(flake) = &workspace.kind else {
-    let all = configured
+    let mut all = configured
       .iter()
       .map(|name| {
         Configuration {
@@ -176,30 +185,66 @@ pub fn configurations(
         }
       })
       .collect::<Vec<_>>();
+    if all.is_empty() {
+      all.extend(nixpkgs(root));
+    }
     return Ok(choose(&all, configured, host, user));
   };
   let expression = format!(
-    "({CONFIGURATIONS_NIX}) {flake} {}",
+    "(({CONFIGURATIONS_NIX}) {flake} ({TARGET_NIX}).unchecked).list {}",
     json_literal(&Output::ALL)
   );
   let answer = backend.eval(&expression, &workspace.context, run)?;
-  let all = Output::ALL
+  let Listed {
+    mut names,
+    flake_parts,
+  } = decode(answer)?;
+  let mut all = Output::ALL
     .into_iter()
     .flat_map(|output| {
-      let names = answer
-        .get(output.as_str())
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-      names.into_iter().filter_map(move |name| {
-        Some(Configuration {
+      let names = names.remove(&output).unwrap_or_default();
+      names.into_iter().map(move |name| {
+        Configuration {
           origin: Origin::Flake { output },
-          name:   name.as_str()?.to_owned(),
-        })
+          name,
+        }
       })
     })
     .collect::<Vec<_>>();
+  if flake_parts {
+    all.push(Configuration {
+      origin: Origin::FlakeParts,
+      name:   "flake-parts".to_owned(),
+    });
+  }
+  if all.is_empty() {
+    all.extend(nixpkgs(root));
+  }
   Ok(choose(&all, configured, host, user))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+  names:       HashMap<Output, Vec<String>>,
+  /// Whether the flake's own modules are evaluated by flake-parts.
+  flake_parts: bool,
+}
+
+const EVAL_CONFIG: &str = "nixos/lib/eval-config.nix";
+
+// Base NixOS module system (`eval-config.nix { modules = [ ]; }`) for a
+// Nixpkgs checkout.
+fn nixpkgs(root: &Path) -> Option<Configuration> {
+  let is_checkout = [EVAL_CONFIG, "pkgs/top-level/all-packages.nix"]
+    .iter()
+    .all(|file| root.join(file).is_file());
+  is_checkout.then(|| {
+    Configuration {
+      origin: Origin::Nixpkgs,
+      name:   "nixos".to_owned(),
+    }
+  })
 }
 
 /// Selects explicit identifiers or names in the order requested, or reports
@@ -208,6 +253,9 @@ pub fn configurations(
 /// Without a request, takes the first host match, then falls back to the
 /// first configuration. With a known host, Home Manager also matches
 /// `user@host` and `user`.
+///
+/// The flake's [own modules](Origin::FlakeParts) are always added, since those
+/// are separate from any host configuration.
 #[must_use]
 pub fn choose(
   all: &[Configuration],
@@ -228,9 +276,11 @@ pub fn choose(
           configuration.name == format!("{user}@{host}") || configuration.name == user
         })
     };
-    let chosen = all.iter().find(matches).or_else(|| all.first());
+    let mut hosts = all
+      .iter()
+      .filter(|configuration| configuration.origin.is_ambient());
+    let chosen = hosts.clone().find(matches).or_else(|| hosts.next());
     found.chosen.extend(chosen.cloned());
-    return found;
   }
   for wanted in configured {
     let configuration = all
@@ -247,6 +297,11 @@ pub fn choose(
       None => found.missing.push(wanted.clone()),
     }
   }
+  let own = all
+    .iter()
+    .find(|configuration| configuration.origin == Origin::FlakeParts)
+    .filter(|own| !found.chosen.contains(own));
+  found.chosen.extend(own.cloned());
   found
 }
 
@@ -315,6 +370,17 @@ impl Target {
           workspace.flake().unwrap_or("null"),
           quote(name)
         )
+      },
+      Origin::FlakeParts => {
+        format!(
+          "(({CONFIGURATIONS_NIX}) {} ({TARGET_NIX}).unchecked).flakeParts",
+          workspace.flake().unwrap_or("null")
+        )
+      },
+      Origin::Nixpkgs => {
+        let root = workspace.root.as_deref().unwrap_or_else(|| Path::new("/"));
+        let file = quote(&root.join(EVAL_CONFIG).display().to_string());
+        format!("(import {file} {{ modules = [ ]; }}) // {{ checked = false; }}")
       },
       Origin::Configured => custom(workspace.root.as_deref(), name),
       Origin::Context { file, .. } => {

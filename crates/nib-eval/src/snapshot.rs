@@ -25,6 +25,7 @@ use nib_analysis::{
     ScopeRoot,
     Submodule,
     Type,
+    source_hash,
   },
 };
 
@@ -41,7 +42,7 @@ use crate::{
     packages::PackageNames,
   },
   session::Cached,
-  target::{Configuration, Instance, Target},
+  target::{Configuration, Instance, Origin, Target},
   workspace::Workspace,
 };
 
@@ -282,7 +283,7 @@ fn flatten(
     let instances = [instances, std::slice::from_ref(instance)].concat();
     flatten(
       answers,
-      ScopeId(nib_analysis::types::source_hash(key.as_bytes())),
+      ScopeId(source_hash(key.as_bytes())),
       &parents,
       &instances,
       old,
@@ -358,7 +359,8 @@ impl View {
           return Step::Unchecked;
         }
         open = any_submodule(&info.shape, |freeform, _| freeform);
-        foreign |= any_submodule(&info.shape, |_, class| class);
+        foreign |= any_submodule(&info.shape, |_, class| class)
+          || matches!(value_shape(&info.shape), TypeShape::DeferredModule);
       }
       match node.child(segment) {
         Some(child) => node = child,
@@ -457,7 +459,10 @@ impl View {
         )
       },
       TypeShape::Submodule { .. } => self.set_type(path, node),
-      TypeShape::Function | TypeShape::Anything | TypeShape::Unknown { .. } => Type::Unknown,
+      TypeShape::DeferredModule
+      | TypeShape::Function
+      | TypeShape::Anything
+      | TypeShape::Unknown { .. } => Type::Unknown,
     }
   }
 
@@ -605,6 +610,11 @@ impl EvalSnapshot {
           shorthand_only: *shorthand_only,
         })
       },
+      TypeShape::DeferredModule => {
+        Some(Submodule {
+          shorthand_only: false,
+        })
+      },
       _ => None,
     }
   }
@@ -681,6 +691,16 @@ impl EvalSnapshot {
       return false;
     };
     same_file(file, |file| graph.has_inline(file).then_some(())).is_none()
+  }
+
+  // The scope of the flake's own modules, if one of them is written inside
+  // `file`, as in a call of `mkFlake`.
+  fn called(&self, file: &Path) -> Option<ScopeId> {
+    let graph = self
+      .root()
+      .graph()
+      .filter(|_| self.configuration.origin == Origin::FlakeParts)?;
+    same_file(file, |file| graph.has_inline(file).then(|| self.scope_id()))
   }
 
   // The first scope with packages, or else that of the configuration itself.
@@ -767,10 +787,7 @@ pub fn option_doc(info: &OptionInfo) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::{
-    query::diagnostics::{Check, Diagnostics, Toplevel},
-    target::Origin,
-  };
+  use crate::query::diagnostics::{Check, Diagnostics, Toplevel};
 
   fn sample_diagnostics(file: &Path) -> Arc<Diagnostics> {
     Arc::new(Diagnostics {

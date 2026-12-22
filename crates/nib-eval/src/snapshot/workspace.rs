@@ -29,6 +29,7 @@ use nib_analysis::{
 use super::{EvalSnapshot, problems::unread};
 use crate::{
   bindings::{Binding, Bindings, Given},
+  target::Origin,
   values::ContextValues,
 };
 
@@ -119,6 +120,10 @@ impl WorkspaceEvaluation {
       .filter(|target| target.configuration().origin.is_ambient())
   }
 
+  fn called(&self, file: &Path) -> Option<ScopeId> {
+    self.targets.iter().find_map(|target| target.called(file))
+  }
+
   fn claim(&self, file: &Path) -> Claim<'_> {
     // Context files name paths without symbolic links.
     let canonical = file.canonicalize().ok();
@@ -200,6 +205,7 @@ impl Evaluation for WorkspaceEvaluation {
       },
       Claim::Imported { modules, inline } => {
         FileScopes {
+          called: self.called(file),
           member: (!modules.is_empty()).then_some(true),
           modules: modules.into(),
           inline: inline.into(),
@@ -219,6 +225,7 @@ impl Evaluation for WorkspaceEvaluation {
       Claim::Directory(_) | Claim::Ambient => {
         let is_outside = ambient.peek().is_some() && ambient.all(|target| target.excludes(file));
         FileScopes {
+          called: self.called(file),
           member: is_outside.then_some(false),
           ..scopes
         }
@@ -234,7 +241,12 @@ impl Evaluation for WorkspaceEvaluation {
       | Claim::Directory(Entry {
         scope: Some(scope), ..
       }) => self.of(ScopeRoot::Options(scope)),
-      _ => self.ambient().next(),
+      _ => {
+        self.ambient().next().or_else(|| {
+          let mut targets = self.targets.iter().map(|target| &**target);
+          targets.find(|target| target.configuration().origin == Origin::FlakeParts)
+        })
+      },
     };
     Some(target?.packages())
   }

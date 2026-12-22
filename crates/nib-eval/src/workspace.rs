@@ -16,6 +16,7 @@ use crate::{
   Context,
   eval::json_literal,
   inputs::{Location, LookupEntry, flake, within},
+  target::TARGET_NIX,
 };
 
 /// nib's `call-flake.nix`.
@@ -141,7 +142,7 @@ fn flake_expression(root: &Path, flake: &flake::Snapshot) -> String {
     },
   );
   format!(
-    "(({FLAKE_NIX}) {{ lock = {}; sources = {}; }})",
+    "(({FLAKE_NIX}) {{ lock = {}; sources = {}; unchecked = ({TARGET_NIX}).unchecked; }})",
     json_literal(&lock_json),
     json_literal(&Value::Object(sources))
   )
