@@ -42,6 +42,7 @@ use crate::{
   Parsed,
   SourceFile,
   flake::{declarations, enclosing_flakes, is_flake, outputs_function},
+  module,
   parse,
   resolve::{
     ImportKind,
@@ -894,9 +895,9 @@ fn parameter_bound(db: &dyn Db, lambda: Expr, id: DefinitionId) -> Type {
     return pattern_type(db, lambda).unwrap_or_default();
   }
   if definition.kind == DefinitionKind::NamedParameter
-    && let Some(root) = eval_root(db, lambda, &definition.name)
+    && let Some((root, path)) = eval_root(db, lambda, &definition.name)
   {
-    let evaluated = Lazy::Eval(root, Arc::new([])).force(db);
+    let evaluated = Lazy::Eval(root, path).force(db);
     if !evaluated.is_unknown() {
       return evaluated;
     }
@@ -1018,25 +1019,16 @@ fn flake_outputs(db: &dyn Db, flake: SourceFile) -> Option<Lazy> {
   ))))
 }
 
-// Only a module's top-level config parameter denotes the configuration.
-// pkgs can occur anywhere. Infer lib separately from Nixpkgs source.
-fn eval_root(db: &dyn Db, lambda: Expr, name: &str) -> Option<Root> {
-  match name {
-    "pkgs" => Some(Root::Packages),
-    "config"
-      if root_expr(db, lambda.file).is_some_and(|root| {
-        let parsed = parse(db, lambda.file);
-        parsed
-          .document()
-          .element(root.node)
-          .and_then(Element::as_node)
-          .is_some_and(|node| unparenthesise(node).id() == lambda.node)
-      }) =>
-    {
-      Some(Root::Config)
-    },
-    _ => None,
-  }
+// The arguments of a module are those of its scope. `pkgs` can occur anywhere.
+// Infer lib separately from Nixpkgs source.
+fn eval_root(db: &dyn Db, lambda: Expr, name: &str) -> Option<(Root, Arc<[String]>)> {
+  let argument = module::arguments(db, lambda.file, lambda.node, name)
+    .into_iter()
+    .next();
+  argument.or_else(|| {
+    let packages = (name == "pkgs").then(|| super::eval::packages(db, lambda.file))??;
+    Some((Root::Packages(packages), Arc::default()))
+  })
 }
 
 // Prefer the nearest flake's nixpkgs input to <nixpkgs>.

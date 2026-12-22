@@ -2,10 +2,13 @@
 # module system's own: those of `_module.args`, which modules set, and
 # those of the `specialArgs` given to `evalModules`, recorded in
 # `_module.specialArgs`, outside `config`. Only the names are forced, no
-# value.
+# value. `parentArgs` names the arguments of the configuration around it.
 { target, ... }:
 let
-  inherit (builtins) attrNames tryEval;
+  inherit (builtins)
+    attrNames
+    tryEval
+    ;
   names =
     set:
     let
@@ -17,4 +20,5 @@ in
 {
   args = names (module.args or { });
   special = names (module.specialArgs or { });
+  parentArgs = target.parentArgs;
 }

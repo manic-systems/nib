@@ -14,7 +14,6 @@ use std::{
   time::{Duration, Instant},
 };
 
-use nib_analysis::types::Evaluation as _;
 use nib_config::EvalSection;
 use nib_eval::{
   Cache,
@@ -311,7 +310,7 @@ fn stale_diagnostics_are_not_reported() {
     event.map(|event| (event.kind, event.error)),
     Some((DiagnosticsQuery::KIND, None))
   );
-  let mut evaluation = EvalSnapshot::new(cached(&session, &target), &root, &entry);
+  let mut evaluation = EvalSnapshot::new("test", false, cached(&session, &target), &root, &entry);
   assert!(
     evaluation
       .problems(&file)
@@ -332,7 +331,7 @@ fn stale_diagnostics_are_not_reported() {
         .as_ref()
         .is_some_and(|d| d.fresh)
     );
-    let fresh_eval = EvalSnapshot::new(restarted_cached, &root, &entry);
+    let fresh_eval = EvalSnapshot::new("test", false, restarted_cached, &root, &entry);
     assert!(
       fresh_eval
         .problems(&file)
@@ -377,6 +376,6 @@ fn stale_diagnostics_are_not_reported() {
   let (restarted, _events) = fake.session();
   let from_disk = cached(&restarted, &target);
   assert!(from_disk.diagnostics.as_ref().is_some_and(|d| !d.fresh));
-  let restarted_eval = EvalSnapshot::new(from_disk, &root, &entry);
+  let restarted_eval = EvalSnapshot::new("test", false, from_disk, &root, &entry);
   assert_eq!(restarted_eval.problems(&file), Vec::new());
 }

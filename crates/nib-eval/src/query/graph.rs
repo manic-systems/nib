@@ -6,10 +6,8 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-use super::{ModuleGraphQuery, Script, decode};
-use crate::EvalError;
+use super::{ModuleGraphQuery, Script};
 
 /// The module graph query.
 pub const GRAPH_NIX: &str = include_str!("../nix/graph.nix");
@@ -42,37 +40,21 @@ impl ModuleGraph {
           .is_some_and(|directory| paths.contains(directory)))
   }
 
-  /// Returns `None` when only the file's syntax can establish membership.
+  /// Returns whether `file` itself is one of the modules.
   #[must_use]
-  pub fn membership(&self, file: &Path) -> Option<bool> {
-    let Self::Available { files, anonymous } = self else {
-      return None;
-    };
-    // A direct import takes precedence over an anonymous location, even
-    // when the editor opened the file through a symlink.
-    let canonical = std::cell::LazyCell::new(|| file.canonicalize().ok());
-    let matches = |paths: &BTreeSet<PathBuf>| {
-      Self::contains(paths, file)
-        || canonical
-          .as_ref()
-          .is_some_and(|path| Self::contains(paths, path))
-    };
-    if matches(files) {
-      Some(true)
-    } else if matches(anonymous) {
-      None
-    } else {
-      Some(false)
-    }
+  pub fn has_file(&self, file: &Path) -> bool {
+    matches!(self, Self::Available { files, .. } if Self::contains(files, file))
+  }
+
+  /// Returns whether a module written inside `file` is one of the modules.
+  #[must_use]
+  pub fn has_inline(&self, file: &Path) -> bool {
+    matches!(self, Self::Available { anonymous, .. } if Self::contains(anonymous, file))
   }
 }
 
 impl Script for ModuleGraphQuery {
   const SOURCE: &'static str = GRAPH_NIX;
-
-  fn decode(&self, value: Value) -> Result<ModuleGraph, EvalError> {
-    decode(value)
-  }
 }
 
 #[cfg(test)]
@@ -90,11 +72,8 @@ mod tests {
   #[test]
   fn imported_files_are_members() {
     let graph = graph(&["/module/file.nix"], &[]);
-    assert_eq!(graph.membership(Path::new("/module/file.nix")), Some(true));
-    assert_eq!(
-      graph.membership(Path::new("/module/other.nix")),
-      Some(false)
-    );
+    assert!(graph.has_file(Path::new("/module/file.nix")));
+    assert!(!graph.has_file(Path::new("/module/other.nix")));
   }
 
   #[test]
@@ -102,33 +81,23 @@ mod tests {
     // `imports = [ ./dir ]` is recorded as `dir`, but the editor opens
     // `dir/default.nix`.
     let graph = graph(&["/module/dir"], &[]);
-    assert_eq!(
-      graph.membership(Path::new("/module/dir/default.nix")),
-      Some(true)
-    );
-    assert_eq!(
-      graph.membership(Path::new("/module/dir/other.nix")),
-      Some(false)
-    );
-    assert_eq!(graph.membership(Path::new("/module/dir.nix")), Some(false));
-    assert_eq!(
-      graph.membership(Path::new("/module/other/default.nix")),
-      Some(false)
-    );
+    assert!(graph.has_file(Path::new("/module/dir/default.nix")));
+    assert!(!graph.has_file(Path::new("/module/dir/other.nix")));
+    assert!(!graph.has_file(Path::new("/module/dir.nix")));
+    assert!(!graph.has_file(Path::new("/module/other/default.nix")));
   }
 
   #[test]
-  fn anonymous_directories_stay_undecided() {
+  fn anonymous_directories_match_inline_modules() {
     let graph = graph(&[], &["/module/dir"]);
-    assert_eq!(graph.membership(Path::new("/module/dir/default.nix")), None);
+    assert!(graph.has_inline(Path::new("/module/dir/default.nix")));
+    assert!(!graph.has_file(Path::new("/module/dir/default.nix")));
   }
 
   #[test]
-  fn imported_directories_win_over_anonymous_locations() {
+  fn imported_directories_differ_from_anonymous_locations() {
     let graph = graph(&["/module/dir"], &["/module/dir/default.nix"]);
-    assert_eq!(
-      graph.membership(Path::new("/module/dir/default.nix")),
-      Some(true)
-    );
+    assert!(graph.has_file(Path::new("/module/dir/default.nix")));
+    assert!(graph.has_inline(Path::new("/module/dir/default.nix")));
   }
 }

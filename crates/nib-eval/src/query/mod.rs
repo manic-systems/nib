@@ -341,7 +341,7 @@ script_query! {
   ModuleGraphQuery = "module-files", graph::ModuleGraph {}
 
   /// The names a configuration passes its modules.
-  ModuleArgumentsQuery = "module-arguments", arguments::ModuleArguments {}
+  ModuleArgumentsQuery = "module-arguments", nib_analysis::types::ModuleArguments {}
 }
 
 target_query! {

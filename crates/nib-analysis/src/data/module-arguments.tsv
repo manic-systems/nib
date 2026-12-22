@@ -1,3 +1,2 @@
 flake	flake-parts-lib getSystem getSystemIgnoreWarning inputs moduleLocation moduleWithSystem self withSystem
-module	config extendModules lib moduleType options specialArgs
 system	inputs' pkgs self' system

@@ -27,7 +27,6 @@ let
   outer = exposed result._module.args;
 in
 {
-  module = base;
   flake = lib.subtractLists base outer;
   system = lib.subtractLists outer (
     exposed (result.config.perSystem builtins.currentSystem).debug._module.args

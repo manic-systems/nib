@@ -6,28 +6,32 @@ use std::{fmt::Write as _, sync::Arc};
 use nib_analysis::{
   Database,
   SourceFile,
-  module::{definitions, is_module},
+  module::{Segment, definitions, is_module},
   nixon::{
     Element,
+    ElementId,
     TextRange,
     TokenNode,
     ast::{AstNode as _, AttributePath, Inherit, Select},
   },
   scope::{Reference, Resolution},
   syntax::{component_range, inherit_source},
-  types::{Field, Name, Root, eval, type_of},
+  types::{Field, Name, Root, ScopeId, eval, type_of},
 };
 use nib_eval::query::{
-  options::{OptionDetail, OptionInfo},
+  options::{OptionDetail, OptionInfo, is_placeholder},
   packages::PackageDetail,
 };
 
 use crate::{
-  evaluation::Evaluated,
+  Snapshot,
   ide::{cursor::Analysis, with_namespace},
 };
 
 const MAX_DEFINITIONS: usize = 8;
+
+/// The package set and path of an evaluated package.
+type Package = (Root, Arc<[String]>);
 
 /// Returns the field `token` names, after `.` in a selection or `?`, or in
 /// `inherit (source) ...;`, when the type of the value it is selected from
@@ -58,7 +62,7 @@ pub(crate) fn packages_in(
   file: SourceFile,
   analysis: &Analysis,
   range: TextRange,
-) -> Vec<(TextRange, Arc<[String]>)> {
+) -> Vec<(TextRange, Package)> {
   let mut found = analysis
     .map
     .references_in(range)
@@ -85,7 +89,7 @@ fn with_package(
   file: SourceFile,
   analysis: &Analysis,
   reference: &Reference,
-) -> Option<(TextRange, Arc<[String]>)> {
+) -> Option<(TextRange, Package)> {
   let Resolution::With(withs) = &reference.resolution else {
     return None;
   };
@@ -116,7 +120,7 @@ fn select_package(
   file: SourceFile,
   select: Select<'_, '_>,
   range: TextRange,
-) -> Option<(TextRange, Arc<[String]>)> {
+) -> Option<(TextRange, Package)> {
   let path = select.path()?;
   let target = path.components().last()?.range();
   if !range.contains_range(target) {
@@ -131,7 +135,7 @@ fn inherit_packages(
   file: SourceFile,
   inherit: Inherit<'_, '_>,
   range: TextRange,
-  out: &mut Vec<(TextRange, Arc<[String]>)>,
+  out: &mut Vec<(TextRange, Package)>,
 ) {
   let Some(source) = inherit_source(inherit) else {
     return;
@@ -148,27 +152,75 @@ fn inherit_packages(
 }
 
 /// Returns the option a key of a module's definitions names, with the
-/// key's range, when it names an option.
+/// key's range, in the first scope where it names one.
 #[must_use]
 pub(crate) fn option_key(
   db: &Database,
   file: SourceFile,
   token: TokenNode<'_, '_>,
-) -> Option<(TextRange, Arc<[String]>)> {
-  let found = definitions(db, file);
-  let key = found
-    .keys
-    .iter()
-    .find(|key| key.range.contains_range(token.range()))?;
+) -> Option<(TextRange, Root, Arc<[String]>)> {
   if !is_module(db, file) {
     return None;
   }
-  let path = eval::resolve(db, Root::Config, Arc::clone(&key.path))?;
-  matches!(
-    eval::name(db, Root::Config, Arc::clone(&path)),
-    Some(Name::Option { .. } | Name::Namespace)
-  )
-  .then_some((key.range, path))
+  let found = definitions(db, file);
+  // Ranges of names never overlap.
+  found
+    .keys
+    .iter()
+    .filter(|key| key.range.contains_range(token.range()))
+    .filter_map(|key| {
+      let path = eval::resolve(db, key.scope, Arc::clone(&key.path))?;
+      Some((key.range, Root::Options(key.scope), path))
+    })
+    .find(|(_, root, path)| {
+      matches!(
+        eval::name(db, *root, Arc::clone(path)),
+        Some(Name::Option { .. } | Name::Namespace)
+      )
+    })
+}
+
+/// Returns the scope and option path the bindings of the set `node` in a
+/// module start at.
+#[must_use]
+pub(crate) fn option_set(
+  db: &Database,
+  file: SourceFile,
+  node: ElementId,
+) -> Option<(ScopeId, Arc<[Segment]>)> {
+  if !is_module(db, file) {
+    return None;
+  }
+  let found = definitions(db, file);
+  let place = found.set(node)?;
+  Some((place.scope, Arc::clone(&place.path)))
+}
+
+/// Returns the key that defines the option at `path` below `root` in `file`.
+///
+/// Placeholders of the option match any name, as names with interpolations
+/// do.
+#[must_use]
+pub(crate) fn definition_key(
+  db: &Database,
+  file: SourceFile,
+  root: Root,
+  path: &[String],
+) -> Option<TextRange> {
+  let same = |defined: &[Segment]| {
+    defined.len() == path.len()
+      && defined.iter().zip(path).all(|(defined, option)| {
+        is_placeholder(option)
+          || matches!(defined, Segment::Dynamic(_))
+          || defined.name() == Some(option)
+      })
+  };
+  let found = definitions(db, file);
+  found
+    .keys
+    .iter()
+    .find(|key| (!found.known || Root::Options(key.scope) == root) && same(&key.path))
+    .map(|key| key.range)
 }
 
 #[must_use]
@@ -179,42 +231,49 @@ pub(crate) fn subject_at(
 ) -> Option<(Root, Arc<[String]>)> {
   selected_field(db, file, token)
     .and_then(|field| field.eval_path(db))
-    .or_else(|| option_key(db, file, token).map(|(_, path)| (Root::Config, path)))
+    .or_else(|| option_key(db, file, token).map(|(_, root, path)| (root, path)))
 }
 
 #[must_use]
 pub(crate) fn hover_lines(
-  db: &Database,
-  view: &Evaluated,
+  snapshot: &Snapshot,
+  file: SourceFile,
   root: Root,
   path: &[String],
 ) -> Vec<String> {
+  let db = &snapshot.db;
   match root {
-    Root::Config => {
-      if view.option(path).is_none() {
+    Root::Options(_) => {
+      let Some(view) = snapshot.evaluated(root) else {
+        return Vec::new();
+      };
+      if view.option(root, path).is_none() {
         return Vec::new();
       }
       view
-        .option_detail(path)
+        .option_detail(root, path)
         .map_or_else(pending, |detail| option_lines(&detail.value))
     },
-    Root::Packages => {
+    Root::Packages(_) => {
       let mut lines = Vec::new();
       if let Some(Name::Package {
         alias: true,
         alias_of,
-      }) = eval::name(db, Root::Packages, path.into())
+      }) = eval::name(db, root, path.into())
       {
         lines.push(alias_of.map_or_else(
           || "**alias**".to_owned(),
           |of| format!("**alias** of `{of}`"),
         ));
       }
-      lines.extend(
-        view
-          .package_detail(path)
-          .map_or_else(pending, |detail| package_lines(&detail.value)),
-      );
+      if let Some(view) = snapshot.evaluated(root) {
+        lines.extend(
+          view
+            .package_detail(root, path)
+            .map_or_else(pending, |detail| package_lines(&detail.value)),
+        );
+      }
+      let _ = file;
       lines
     },
   }

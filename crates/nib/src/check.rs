@@ -233,15 +233,17 @@ fn evaluate(root: &Path, eval: &EvalSection, discovery: &nib_eval::Discovery) ->
     eprintln!("nib: evaluating {error}");
   }
   let entry = nib_eval::snapshot::entry_file(session.workspace(), &target);
-  let snapshot: Arc<dyn Evaluation> = Arc::new(nib_eval::snapshot::EvalSnapshot::new(
-    answers,
-    &session.workspace().root,
-    &entry,
-  ));
+  let root = &session.workspace().root;
+  let snapshot =
+    nib_eval::snapshot::EvalSnapshot::new(target.configuration.id(), false, answers, root, &entry);
+  let evaluation: Arc<dyn Evaluation> = Arc::new(nib_eval::snapshot::WorkspaceEvaluation {
+    root:    root.clone(),
+    targets: vec![Arc::new(snapshot)],
+  });
   if errors.is_empty() {
-    Evaluated::Complete(snapshot)
+    Evaluated::Complete(evaluation)
   } else {
-    Evaluated::Partial(snapshot)
+    Evaluated::Partial(evaluation)
   }
 }
 

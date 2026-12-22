@@ -304,11 +304,13 @@ impl Snapshot {
     )
   }
 
-  /// Returns what evaluation answered for the folder holding `path`, else
-  /// for the first folder.
+  /// Returns the evaluation `root` is part of.
   #[must_use]
-  pub(crate) fn evaluation(&self, path: &std::path::Path) -> Option<&crate::evaluation::Evaluated> {
-    crate::evaluation::view_for(&self.evaluations, path)
+  pub(crate) fn evaluated(
+    &self,
+    root: nib_analysis::types::Root,
+  ) -> Option<&crate::evaluation::Evaluated> {
+    crate::evaluation::view_of(&self.evaluations, root)
   }
 
   /// Returns no diagnostics for documents excluded from analysis.

@@ -12,7 +12,7 @@ use std::{
 use crossbeam_channel::Sender;
 use nib_analysis::{
   module::Segment,
-  types::{Evaluation, ModuleArguments, Name, Problem, Root, Submodule, Type},
+  types::{Evaluation, FileScopes, Name, Problem, Root, Scope, ScopeId, Submodule, Type},
 };
 use nib_config::EvalSection;
 use nib_eval::{
@@ -26,7 +26,7 @@ use nib_eval::{
     packages::PackageDetail,
   },
   session::{Cached, Event, Query, Session},
-  snapshot::{Answers, EvalSnapshot, entry_file},
+  snapshot::{Answers, EvalSnapshot, WorkspaceEvaluation, entry_file},
   target::Target,
 };
 
@@ -81,7 +81,6 @@ enum Source {
 
 #[derive(Clone)]
 pub(crate) struct Evaluated {
-  root:       PathBuf,
   entry:      PathBuf,
   source:     Source,
   evaluation: Arc<EvalSnapshot>,
@@ -99,17 +98,17 @@ impl Evaluated {
   }
 
   #[must_use]
-  pub(crate) fn option(&self, path: &[String]) -> Option<&OptionInfo> {
-    self.evaluation.option(path)
+  pub(crate) fn option(&self, root: Root, path: &[String]) -> Option<&OptionInfo> {
+    self.evaluation.option(root, path)
   }
 
-  /// Returns the stored detail of the option at `path`, asking for a fresh
-  /// one in the background when it is missing or stale.
+  /// Returns the stored detail of the option at `path` below `root`, asking
+  /// for a fresh one in the background when it is missing or stale.
   #[must_use]
-  pub(crate) fn option_detail(&self, path: &[String]) -> Option<Cached<OptionDetail>> {
+  pub(crate) fn option_detail(&self, root: Root, path: &[String]) -> Option<Cached<OptionDetail>> {
     let template_path = self
       .evaluation
-      .option(path)
+      .option(root, path)
       .map_or_else(|| path.to_vec(), |info| info.path.clone());
     // An attribute literally called `"*"` is a name where the template has
     // another placeholder, such as `<name>`.
@@ -121,6 +120,7 @@ impl Evaluated {
     let key = path.join(".");
     let template_key = template_path.join(".");
     self.detail(
+      root,
       true,
       |target| {
         OptionDetailQuery {
@@ -138,20 +138,26 @@ impl Evaluated {
     )
   }
 
-  /// Returns the stored detail of the package at `path`, asking for a
-  /// fresh one in the background when it is missing or stale.
+  /// Returns the stored detail of the package at `path` of the set `root`,
+  /// asking for a fresh one in the background when it is missing or stale.
   #[must_use]
-  pub(crate) fn package_detail(&self, path: &[String]) -> Option<Cached<PackageDetail>> {
-    self.lookup_package(path, true)
+  pub(crate) fn package_detail(
+    &self,
+    root: Root,
+    path: &[String],
+  ) -> Option<Cached<PackageDetail>> {
+    self.lookup_package(root, path, true)
   }
 
   /// Completion must never enqueue a query for every candidate.
   pub(crate) fn lookup_package(
     &self,
+    root: Root,
     path: &[String],
     refresh: bool,
   ) -> Option<Cached<PackageDetail>> {
     self.detail(
+      root,
       refresh,
       |target| {
         PackageDetailQuery {
@@ -164,7 +170,11 @@ impl Evaluated {
   }
 
   #[must_use]
-  pub(crate) fn package_versions(&self, paths: &[Arc<[String]>]) -> Vec<Option<String>> {
+  pub(crate) fn package_versions(
+    &self,
+    _root: Root,
+    paths: &[Arc<[String]>],
+  ) -> Vec<Option<String>> {
     match &self.source {
       Source::Session { session, target } => {
         let queries = paths
@@ -199,11 +209,12 @@ impl Evaluated {
     }
   }
 
-  /// Returns the stored answer to the query `ask` makes for the
-  /// configuration, asking for a fresh one in the background when it is
-  /// missing or stale, or the prepared one `given` picks.
+  /// Returns the cached answer for `ask` on `root`'s configuration, queueing a
+  /// background refresh when missing or stale (or returning fixture data via
+  /// `given`).
   fn detail<Q: Query>(
     &self,
+    _root: Root,
     refresh: bool,
     ask: impl FnOnce(Target) -> Q,
     given: impl FnOnce(&GivenEvaluation) -> Option<&Q::Output>,
@@ -263,6 +274,20 @@ impl Folder {
       answers.graph_failed();
     }
     Arc::make_mut(&mut view.evaluation).update(answers, &session.workspace().root, &view.entry);
+  }
+
+  fn evaluation(&self) -> WorkspaceEvaluation {
+    WorkspaceEvaluation {
+      root:    match &self.session {
+        SessionState::Ready(session) => session.workspace().root.clone(),
+        _ => self.root.clone(),
+      },
+      targets: self
+        .view
+        .iter()
+        .map(|view| Arc::clone(&view.evaluation))
+        .collect(),
+    }
   }
 
   /// Stop the session and any worker still selecting its target.
@@ -330,18 +355,24 @@ impl Evaluations {
       EvaluationSource::Given(given) => {
         if self.current.is_empty() {
           let root = folders.first().cloned().unwrap_or_default();
+          let entry = root.join("flake.nix");
           let evaluation = Arc::new(EvalSnapshot::new(
+            root.display().to_string(),
+            false,
             given.answers.clone(),
             &root,
-            &root.join("flake.nix"),
+            &entry,
           ));
           let view = Evaluated {
-            entry: root.join("flake.nix"),
-            root,
+            entry,
             source: Source::Given(Arc::clone(given)),
-            evaluation,
+            evaluation: Arc::clone(&evaluation),
           };
-          self.set_current(Arc::from([view]));
+          self.current = Arc::from([view]);
+          self.set_evaluation(vec![(root.clone(), WorkspaceEvaluation {
+            root,
+            targets: vec![evaluation],
+          })]);
           update.changed = true;
           update.hints = true;
         }
@@ -478,10 +509,17 @@ impl Evaluations {
               },
             }
             folder.view = opened.target.ok().flatten().map(|target| {
+              let entry = entry_file(opened.session.workspace(), &target);
+              let evaluation = Arc::new(EvalSnapshot::new(
+                target.configuration.id(),
+                false,
+                Answers::default(),
+                &opened.session.workspace().root,
+                &entry,
+              ));
               Evaluated {
-                root,
-                entry: entry_file(opened.session.workspace(), &target),
-                evaluation: Arc::default(),
+                entry,
+                evaluation,
                 source: Source::Session {
                   session: Arc::clone(&opened.session),
                   target:  Arc::new(target),
@@ -586,63 +624,90 @@ impl Evaluations {
   }
 
   fn set_current(&mut self, current: Arc<[Evaluated]>) {
-    self.evaluation =
-      (!current.is_empty()).then(|| Arc::new(Folders(Arc::clone(&current))) as Arc<dyn Evaluation>);
+    let evaluations = self
+      .folders
+      .iter()
+      .filter(|folder| matches!(folder.session, SessionState::Ready(_)) && folder.view.is_some())
+      .map(|folder| (folder.root.clone(), folder.evaluation()))
+      .collect();
+    self.set_evaluation(evaluations);
     self.current = current;
   }
 
+  fn set_evaluation(&mut self, folders: Vec<(PathBuf, WorkspaceEvaluation)>) {
+    self.evaluation =
+      (!folders.is_empty()).then(|| Arc::new(Folders(folders)) as Arc<dyn Evaluation>);
+  }
+
   fn rebuild(&mut self) {
-    self.set_current(
-      self
-        .folders
-        .iter()
-        .filter_map(|folder| folder.view.clone())
-        .collect(),
-    );
+    let current = self
+      .folders
+      .iter()
+      .filter_map(|folder| folder.view.clone())
+      .collect();
+    self.set_current(current);
   }
 }
 
-/// Use the containing folder for module membership, arguments and
-/// problems. The first folder supplies shared types and names.
-struct Folders(Arc<[Evaluated]>);
+/// Files belong to the scopes of the folder holding them. Outside modules,
+/// files in no folder share the first folder's packages.
+struct Folders(Vec<(PathBuf, WorkspaceEvaluation)>);
 
 impl Folders {
-  fn first(&self) -> Option<&EvalSnapshot> {
-    self.0.first().map(|view| &*view.evaluation)
+  fn of(&self, root: Root) -> Option<&WorkspaceEvaluation> {
+    self
+      .0
+      .iter()
+      .map(|(_, evaluation)| evaluation)
+      .find(|evaluation| evaluation.has(root))
   }
 
-  fn holding(&self, file: &Path) -> Option<&EvalSnapshot> {
-    innermost(self.0.iter(), |view| &view.root, file).map(|view| &*view.evaluation)
+  fn holding(&self, file: &Path) -> Option<&WorkspaceEvaluation> {
+    innermost(self.0.iter(), |(root, _)| root, file).map(|(_, evaluation)| evaluation)
+  }
+
+  fn assumed(&self, file: &Path) -> Option<&WorkspaceEvaluation> {
+    self
+      .holding(file)
+      .or_else(|| self.0.first().map(|(_, evaluation)| evaluation))
   }
 }
 
 impl Evaluation for Folders {
   fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
-    self.first()?.type_at(root, path)
+    self.of(root)?.type_at(root, path)
   }
 
   fn name(&self, root: Root, path: &[String]) -> Option<Name> {
-    self.first()?.name(root, path)
+    self.of(root)?.name(root, path)
   }
 
   fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
-    self.first()?.names(root, path)
+    self.of(root)?.names(root, path)
   }
 
   fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
-    self.first()?.submodule(root, path)
+    self.of(root)?.submodule(root, path)
   }
 
-  fn resolve(&self, root: Root, path: &[Segment]) -> Option<Arc<[String]>> {
-    self.first()?.resolve(root, path)
+  fn resolve(&self, scope: ScopeId, path: &[Segment]) -> Option<Arc<[String]>> {
+    self.of(Root::Options(scope))?.resolve(scope, path)
   }
 
-  fn in_module_graph(&self, file: &Path) -> Option<bool> {
-    self.holding(file)?.in_module_graph(file)
+  fn scope(&self, id: ScopeId) -> Option<Scope> {
+    self.of(Root::Options(id))?.scope(id)
   }
 
-  fn module_arguments(&self, file: &Path) -> Option<ModuleArguments> {
-    self.holding(file)?.module_arguments(file)
+  fn file_scopes(&self, file: &Path) -> FileScopes {
+    self
+      .holding(file)
+      .map_or_else(FileScopes::default, |evaluation| {
+        evaluation.file_scopes(file)
+      })
+  }
+
+  fn packages(&self, file: &Path) -> Option<ScopeId> {
+    self.assumed(file)?.packages(file)
   }
 
   fn problems(&self, file: &Path) -> Vec<Problem> {
@@ -652,10 +717,10 @@ impl Evaluation for Folders {
   }
 }
 
-/// Returns the view of the folder holding `path`, else the first.
+/// Returns the view `root` is part of.
 #[must_use]
-pub(crate) fn view_for<'a>(views: &'a [Evaluated], path: &Path) -> Option<&'a Evaluated> {
-  innermost(views, |view| &view.root, path).or_else(|| views.first())
+pub(crate) fn view_of(views: &[Evaluated], root: Root) -> Option<&Evaluated> {
+  views.iter().find(|view| view.evaluation.has(root))
 }
 
 /// Select the configured target, falling back to hostname and then the
@@ -722,7 +787,7 @@ mod tests {
     }
   }
 
-  fn folder(root: &str) -> Evaluated {
+  fn folder(root: &str) -> (PathBuf, WorkspaceEvaluation) {
     let root = PathBuf::from(root);
     let module = root.join("module.nix");
     let answers = Answers {
@@ -744,20 +809,20 @@ mod tests {
       ..Answers::default()
     };
     let entry = root.join("flake.nix");
-    Evaluated {
-      evaluation: Arc::new(EvalSnapshot::new(answers, &root, &entry)),
-      source: Source::Given(Arc::default()),
+    let evaluation = EvalSnapshot::new(root.display().to_string(), false, answers, &root, &entry);
+    (root.clone(), WorkspaceEvaluation {
       root,
-      entry,
-    }
+      targets: vec![Arc::new(evaluation)],
+    })
   }
 
   #[test]
   fn files_are_answered_by_their_folder() {
-    let folders = Folders(Arc::from([folder("/one"), folder("/two")]));
+    let folders = Folders(vec![folder("/one"), folder("/two")]);
     for root in ["/one", "/two"] {
       let module = Path::new(root).join("module.nix");
-      assert_eq!(folders.in_module_graph(&module), Some(true));
+      let scopes = folders.file_scopes(&module);
+      assert_eq!((scopes.member, scopes.modules.len()), (Some(true), 1));
       let problems = folders.problems(&module);
       assert_eq!(
         problems
@@ -768,12 +833,12 @@ mod tests {
       );
     }
     assert_eq!(
-      folders.in_module_graph(Path::new("/two/other.nix")),
+      folders.file_scopes(Path::new("/two/other.nix")).member,
       Some(false)
     );
     assert_eq!(
-      folders.in_module_graph(Path::new("/three/module.nix")),
-      None
+      folders.file_scopes(Path::new("/three/module.nix")),
+      FileScopes::default()
     );
     assert_eq!(folders.problems(Path::new("/three/module.nix")), []);
   }

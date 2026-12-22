@@ -919,7 +919,7 @@ special-args = ["modulesPath", "inputs"]
 //- expected.snap
 -- configuration.nix:1:11-1:12 completion
 replace 1:11-1:11
-- extendModules [Variable] module argument
+- extendModules [Variable] module argument, `_module.args`
     filter: extendModules
     => { config, extendModules, ... }:
 - inputs [Variable] module argument, `specialArgs`
@@ -928,7 +928,7 @@ replace 1:11-1:11
 - lib [Variable] module argument
     filter: lib
     => { config, lib, ... }:
-- moduleType [Variable] module argument
+- moduleType [Variable] module argument, `_module.args`
     filter: moduleType
     => { config, moduleType, ... }:
 - modulesPath [Variable] module argument, `specialArgs`

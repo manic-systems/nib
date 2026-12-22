@@ -7,11 +7,9 @@ use gen_lsp_types as lsp;
 use nib_analysis::{
   Db as _,
   SourceFile,
-  module::Segment,
   nixon::{TextRange, TextSize},
   types::Root,
 };
-use nib_eval::query::options::is_placeholder;
 
 use crate::{
   Client,
@@ -174,13 +172,13 @@ fn definitions(
   else {
     return Vec::new();
   };
-  let Some((Root::Config, path)) = evaluated::subject_at(db, file, token) else {
+  let Some((root @ Root::Options(_), path)) = evaluated::subject_at(db, file, token) else {
     return Vec::new();
   };
-  let Some(detail) = snapshot
-    .evaluation(file.path(db))
-    .and_then(|view| view.option_detail(&path))
-  else {
+  let Some(view) = snapshot.evaluated(root) else {
+    return Vec::new();
+  };
+  let Some(detail) = view.option_detail(root, &path) else {
     return Vec::new();
   };
   let Ok(found) = &detail.value.definitions else {
@@ -190,26 +188,11 @@ fn definitions(
     .iter()
     .map(|definition| {
       let module = db.load(&definition.file);
-      let key = nib_analysis::module::definitions(db, module)
-        .keys
-        .iter()
-        .find(|key| same_option(&key.path, &path))
-        .map_or_else(TextRange::default, |key| key.range);
+      let key = crate::ide::evaluated::definition_key(db, module, root, &path).unwrap_or_default();
       lsp::Location {
         uri:   snapshot.uri_of(module),
         range: snapshot.lines_of(module).range(key),
       }
     })
     .collect()
-}
-
-/// Returns whether a defined path names the option `option`, whose
-/// placeholders match any name, as names with interpolations do.
-fn same_option(defined: &[Segment], option: &[String]) -> bool {
-  defined.len() == option.len()
-    && defined.iter().zip(option).all(|(defined, option)| {
-      is_placeholder(option)
-        || matches!(defined, Segment::Dynamic(_))
-        || defined.name() == Some(option)
-    })
 }

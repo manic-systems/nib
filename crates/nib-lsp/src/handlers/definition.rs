@@ -248,18 +248,21 @@ fn evaluated_links(
 ) -> Vec<lsp::LocationLink> {
   let db = &snapshot.db;
   let (document, lines) = (at.document, &at.lines);
-  let Some(view) = snapshot.evaluation(document.file.path(db)) else {
+  let Some((root, path)) = evaluated::subject_at(db, document.file, token) else {
     return Vec::new();
   };
-  let targets = match evaluated::subject_at(db, document.file, token) {
-    Some((Root::Config, path)) => {
+  let Some(view) = snapshot.evaluated(root) else {
+    return Vec::new();
+  };
+  let targets = match root {
+    Root::Options(_) => {
       view
-        .option(&path)
+        .option(root, &path)
         .map_or_else(Vec::new, evaluated::declarations)
     },
-    Some((Root::Packages, path)) => {
+    Root::Packages(_) => {
       view
-        .package_detail(&path)
+        .package_detail(root, &path)
         .and_then(|detail| {
           let info = detail.value.value.as_ref().ok()?;
           let position = info
@@ -270,7 +273,6 @@ fn evaluated_links(
         })
         .unwrap_or_default()
     },
-    None => Vec::new(),
   };
   targets
     .into_iter()

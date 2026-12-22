@@ -21,10 +21,14 @@ pub mod text;
 pub use apply::{apply, parameter_of, result_of};
 pub use eval::{
   Evaluation,
+  FileScopes,
+  Inline,
   ModuleArguments,
   Name,
   Problem,
   Root,
+  Scope,
+  ScopeId,
   Severity,
   Submodule,
   source_hash,
