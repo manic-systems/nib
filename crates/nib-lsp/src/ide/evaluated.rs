@@ -154,7 +154,7 @@ pub(crate) fn option_key(
   db: &Database,
   file: SourceFile,
   token: TokenNode<'_, '_>,
-) -> Option<(TextRange, Vec<String>)> {
+) -> Option<(TextRange, Arc<[String]>)> {
   let found = definitions(db, file);
   let key = found
     .keys
@@ -163,9 +163,9 @@ pub(crate) fn option_key(
   if !is_module(db, file) {
     return None;
   }
-  let path = key.path.to_vec();
+  let path = eval::resolve(db, Root::Config, Arc::clone(&key.path))?;
   matches!(
-    eval::name(db, Root::Config, &path),
+    eval::name(db, Root::Config, Arc::clone(&path)),
     Some(Name::Option { .. } | Name::Namespace)
   )
   .then_some((key.range, path))
@@ -179,7 +179,7 @@ pub(crate) fn subject_at(
 ) -> Option<(Root, Arc<[String]>)> {
   selected_field(db, file, token)
     .and_then(|field| field.eval_path(db))
-    .or_else(|| option_key(db, file, token).map(|(_, path)| (Root::Config, Arc::from(path))))
+    .or_else(|| option_key(db, file, token).map(|(_, path)| (Root::Config, path)))
 }
 
 #[must_use]
@@ -203,7 +203,7 @@ pub(crate) fn hover_lines(
       if let Some(Name::Package {
         alias: true,
         alias_of,
-      }) = eval::name(db, Root::Packages, path)
+      }) = eval::name(db, Root::Packages, path.into())
       {
         lines.push(alias_of.map_or_else(
           || "**alias**".to_owned(),

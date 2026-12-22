@@ -7,6 +7,7 @@ use gen_lsp_types as lsp;
 use nib_analysis::{
   Db as _,
   SourceFile,
+  module::Segment,
   nixon::{TextRange, TextSize},
   types::Root,
 };
@@ -203,11 +204,12 @@ fn definitions(
 }
 
 /// Returns whether a defined path names the option `option`, whose
-/// placeholders match any name.
-fn same_option(defined: &[String], option: &[String]) -> bool {
+/// placeholders match any name, as names with interpolations do.
+fn same_option(defined: &[Segment], option: &[String]) -> bool {
   defined.len() == option.len()
-    && defined
-      .iter()
-      .zip(option)
-      .all(|(defined, option)| defined == option || is_placeholder(option))
+    && defined.iter().zip(option).all(|(defined, option)| {
+      is_placeholder(option)
+        || matches!(defined, Segment::Dynamic(_))
+        || defined.name() == Some(option)
+    })
 }

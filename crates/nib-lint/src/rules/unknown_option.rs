@@ -1,7 +1,7 @@
-use std::{fmt::Write as _, sync::Arc};
+use std::{collections::BTreeMap, fmt::Write as _, sync::Arc};
 
 use nib_analysis::{
-  module::{OptionKey, definitions, is_module},
+  module::{OptionKey, definitions, dotted, is_module},
   types::{Name, Root, eval},
 };
 
@@ -20,58 +20,120 @@ fn check(context: &mut Context<'_>) {
   let db = context.db();
   let file = context.file();
   // Cheap first: without options nothing is known.
-  if eval::name(db, Root::Config, &[]).is_none() || !is_module(db, file) {
+  if eval::name(db, Root::Config, Arc::default()).is_none() || !is_module(db, file) {
     return;
   }
   let found = definitions(db, file);
-  let mut reported: Vec<Arc<[String]>> = Vec::new();
+  // One name can be an option of several scopes, by its place in the file.
+  let mut names = BTreeMap::<_, Vec<&OptionKey>>::new();
   for key in &found.keys {
-    if reported.iter().any(|path| key.path.starts_with(path)) {
-      continue;
-    }
-    let message = match eval::name(db, Root::Config, &key.path) {
-      Some(Name::Missing) => missing(context, key),
-      Some(Name::Option {
-        renamed_to: Some(to),
-        ..
-      }) => {
-        let fix = rename(key, &to).map(|edit| Fix::unsafe_(format!("Use `{to}`"), vec![edit]));
-        context
-          .report(
-            key.range,
-            format!("`{}` was renamed to `{to}`", key.path.join(".")),
-          )
-          .maybe_fix(fix);
-        None
-      },
-      Some(Name::Option {
-        removed: Some(message),
-        ..
-      }) => {
-        Some(format!(
-          "`{}` was removed: {}",
-          key.path.join("."),
-          message.trim()
-        ))
-      },
-      _ => continue,
-    };
-    if let Some(message) = message {
-      context.report(key.range, message);
-    }
-    reported.push(Arc::clone(&key.path));
+    names
+      .entry((key.range.start(), key.range.end()))
+      .or_default()
+      .push(key);
+  }
+  let mut reported: Vec<&OptionKey> = Vec::new();
+  for keys in names.into_values() {
+    let scopes = keys.len();
+    let known = keys
+      .into_iter()
+      .filter(|key| {
+        !reported
+          .iter()
+          .any(|outer| key.path.starts_with(&outer.path))
+      })
+      .filter_map(|key| {
+        let path = eval::resolve(db, Root::Config, Arc::clone(&key.path))?;
+        Some((key, eval::name(db, Root::Config, path)?))
+      })
+      .collect::<Vec<_>>();
+    reported.extend(report(context, &known, scopes));
   }
 }
 
-fn missing(context: &Context<'_>, key: &OptionKey) -> Option<String> {
-  let (name, parent) = key.path.split_last()?;
-  let mut message = format!("unknown option `{}`", key.path.join("."));
-  let suggestion = eval::names(context.db(), Root::Config, parent)
-    .and_then(|names| closest(name, names.iter().map(String::as_str)).map(str::to_owned));
+enum Wrong<'a> {
+  Missing,
+  Renamed(&'a str),
+  Removed(&'a str),
+}
+
+fn wrong(name: &Name) -> Option<Wrong<'_>> {
+  match name {
+    Name::Missing => Some(Wrong::Missing),
+    Name::Option {
+      renamed_to: Some(to),
+      ..
+    } => Some(Wrong::Renamed(to)),
+    Name::Option {
+      removed: Some(message),
+      ..
+    } => Some(Wrong::Removed(message)),
+    _ => None,
+  }
+}
+
+// Reports the worst that is known about one name, which is in `scopes` scopes,
+// and returns the wrong keys to suppress their nested definitions.
+fn report<'a>(
+  context: &mut Context<'_>,
+  known: &[(&'a OptionKey, Name)],
+  scopes: usize,
+) -> Vec<&'a OptionKey> {
+  let wrong = known
+    .iter()
+    .filter_map(|(key, name)| Some((*key, wrong(name)?)))
+    .collect::<Vec<_>>();
+  if wrong.is_empty() {
+    return Vec::new();
+  }
+  if let Some((key, _)) = wrong
+    .iter()
+    .find(|(_, wrong)| matches!(wrong, Wrong::Missing))
+  {
+    let message = missing(context, key);
+    context.report(key.range, message);
+  } else if let Some((key, to)) = wrong.iter().find_map(|(key, wrong)| {
+    match wrong {
+      Wrong::Renamed(to) => Some((key, to)),
+      _ => None,
+    }
+  }) {
+    // The new name has to be right wherever the file is a module.
+    let agreed = wrong
+      .iter()
+      .filter(|(_, other)| matches!(other, Wrong::Renamed(other) if other == to))
+      .count();
+    let fix = (agreed == scopes)
+      .then(|| rename(key, to))
+      .flatten()
+      .map(|edit| Fix::unsafe_(format!("Use `{to}`"), vec![edit]));
+    context
+      .report(
+        key.range,
+        format!("`{}` was renamed to `{to}`", dotted(&key.path)),
+      )
+      .maybe_fix(fix);
+  } else if let Some((key, Wrong::Removed(message))) = wrong.first() {
+    context.report(
+      key.range,
+      format!("`{}` was removed: {}", dotted(&key.path), message.trim()),
+    );
+  }
+  wrong.into_iter().map(|(key, _)| key).collect()
+}
+
+fn missing(context: &Context<'_>, key: &OptionKey) -> String {
+  let mut message = format!("unknown option `{}`", dotted(&key.path));
+  let db = context.db();
+  let suggestion = eval::resolve(db, Root::Config, Arc::clone(&key.path)).and_then(|path| {
+    let (name, parent) = path.split_last()?;
+    let names = eval::names(db, Root::Config, parent.into())?;
+    closest(name, names.iter().map(String::as_str)).map(str::to_owned)
+  });
   if let Some(suggestion) = suggestion {
     let _ = write!(message, ". Did you mean `{suggestion}`?");
   }
-  Some(message)
+  message
 }
 
 // Replace only a complete key whose new path fits the enclosing sets
@@ -89,7 +151,10 @@ fn rename(key: &OptionKey, to: &str) -> Option<TextEdit> {
   };
   if key.range.end() != key.names.end()
     || new.len() <= key.first
-    || new[..key.first] != key.path[..key.first]
+    || !new
+      .iter()
+      .zip(&key.path[..key.first])
+      .all(|(new, old)| old.name() == Some(new))
     || !new[key.first..].iter().all(plain)
   {
     return None;

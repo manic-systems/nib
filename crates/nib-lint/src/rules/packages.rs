@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use std::{fmt::Write as _, sync::Arc};
 
 use nib_analysis::{
   module::is_module,
@@ -35,13 +35,13 @@ fn unknown_package<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
   if eval::name(
     context.db(),
     Root::Packages,
-    std::slice::from_ref(&package.name),
+    Arc::from([package.name.clone()]),
   ) != Some(Name::Missing)
   {
     return;
   }
   let mut message = format!("unknown package `pkgs.{}`", package.name);
-  let suggestion = eval::names(context.db(), Root::Packages, &[])
+  let suggestion = eval::names(context.db(), Root::Packages, Arc::default())
     .and_then(|names| closest(&package.name, names.iter().map(String::as_str)).map(str::to_owned));
   if let Some(suggestion) = suggestion {
     let _ = write!(message, ". Did you mean `pkgs.{suggestion}`?");
@@ -59,7 +59,7 @@ fn package_alias<'a>(context: &mut Context<'a>, node: Node<'a, 'a>) {
   }) = eval::name(
     context.db(),
     Root::Packages,
-    std::slice::from_ref(&package.name),
+    Arc::from([package.name.clone()]),
   )
   else {
     return;

@@ -10,7 +10,10 @@ use std::{
 };
 
 use crossbeam_channel::Sender;
-use nib_analysis::types::{Evaluation, ModuleArguments, Name, Problem, Root, Type};
+use nib_analysis::{
+  module::Segment,
+  types::{Evaluation, ModuleArguments, Name, Problem, Root, Submodule, Type},
+};
 use nib_config::EvalSection;
 use nib_eval::{
   Cancel,
@@ -19,7 +22,7 @@ use nib_eval::{
     OptionDetailQuery,
     PackageDetailQuery,
     PackageVersionQuery,
-    options::{OptionDetail, OptionInfo},
+    options::{OptionDetail, OptionInfo, is_placeholder},
     packages::PackageDetail,
   },
   session::{Cached, Event, Query, Session},
@@ -108,12 +111,13 @@ impl Evaluated {
       .evaluation
       .option(path)
       .map_or_else(|| path.to_vec(), |info| info.path.clone());
-    // Unlike in `is_placeholder`, `*` counts as a name here: configurations
-    // do have attributes literally called `"*"`.
-    let instance_path = (!path
+    // An attribute literally called `"*"` is a name where the template has
+    // another placeholder, such as `<name>`.
+    let is_instance = !path
       .iter()
-      .any(|segment| segment.starts_with('<') && segment.ends_with('>')))
-    .then(|| path.to_vec());
+      .zip(&template_path)
+      .any(|(segment, template)| segment == template && is_placeholder(template));
+    let instance_path = is_instance.then(|| path.to_vec());
     let key = path.join(".");
     let template_key = template_path.join(".");
     self.detail(
@@ -623,6 +627,14 @@ impl Evaluation for Folders {
 
   fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
     self.first()?.names(root, path)
+  }
+
+  fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
+    self.first()?.submodule(root, path)
+  }
+
+  fn resolve(&self, root: Root, path: &[Segment]) -> Option<Arc<[String]>> {
+    self.first()?.resolve(root, path)
   }
 
   fn in_module_graph(&self, file: &Path) -> Option<bool> {

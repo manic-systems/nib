@@ -9,7 +9,7 @@
 use std::{fmt, path::Path, sync::Arc};
 
 use super::model::Type;
-use crate::Db;
+use crate::{Db, module::Segment};
 
 /// Where an evaluated path starts.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -55,6 +55,14 @@ pub struct ModuleArguments {
   pub special: Arc<[String]>,
 }
 
+/// The submodule an option's value or element is ([`Evaluation::submodule`]).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct Submodule {
+  /// Whether a set defining it holds option values only. Otherwise it is a
+  /// module, in which `config`, `options` and `imports` are special.
+  pub shorthand_only: bool,
+}
+
 /// Severity of an evaluation diagnostic.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Severity {
@@ -96,6 +104,21 @@ pub trait Evaluation: Send + Sync {
 
   /// Returns direct child names, or `None` if unknown.
   fn names(&self, _root: Root, _path: &[String]) -> Option<Arc<[String]>> {
+    None
+  }
+
+  /// Returns the submodule the value at `path` below `root` is, or `None`
+  /// when it is something else or unknown.
+  fn submodule(&self, _root: Root, _path: &[String]) -> Option<Submodule> {
+    None
+  }
+
+  /// Returns the option path below `root` that `path`, as written in a
+  /// module, stands for.
+  ///
+  /// Dynamic names and list elements become the placeholders of the options
+  /// there. Returns `None` where the options have no such placeholder.
+  fn resolve(&self, _root: Root, _path: &[Segment]) -> Option<Arc<[String]>> {
     None
   }
 
@@ -173,47 +196,79 @@ fn provider(db: &dyn Db) -> Option<Arc<dyn Evaluation>> {
   EvalInput::try_get(db).and_then(|input| input.provider(db).0.clone())
 }
 
-/// Returns what the installed evaluation says about `path` below `root`;
-/// unknown without one.
-#[must_use]
-pub fn type_at(db: &dyn Db, root: Root, path: &[String]) -> Type {
-  provider(db)
-    .and_then(|evaluation| evaluation.type_at(root, path))
-    .unwrap_or_default()
-}
+pub use queries::{
+  in_module_graph,
+  module_arguments,
+  name,
+  names,
+  problems,
+  resolve,
+  submodule,
+  type_at,
+};
 
-/// Returns what the installed evaluation knows about the name at `path`
-/// below `root` ([`Evaluation::name`]).
-#[must_use]
-pub fn name(db: &dyn Db, root: Root, path: &[String]) -> Option<Name> {
-  provider(db)?.name(root, path)
-}
+// Tracked so a new evaluation only invalidates queries whose answers change.
+#[expect(clippy::needless_pass_by_value, reason = "salsa owns the keys")]
+mod queries {
+  use std::sync::Arc;
 
-/// Returns the names below `path` ([`Evaluation::names`]).
-#[must_use]
-pub fn names(db: &dyn Db, root: Root, path: &[String]) -> Option<Arc<[String]>> {
-  provider(db)?.names(root, path)
-}
+  use super::{ModuleArguments, Name, Problem, Root, Submodule, provider};
+  use crate::{Db, SourceFile, module::Segment, types::Type};
 
-/// Returns whether `file` is in the evaluated module graph
-/// ([`Evaluation::in_module_graph`]).
-#[must_use]
-pub fn in_module_graph(db: &dyn Db, file: &Path) -> Option<bool> {
-  provider(db)?.in_module_graph(file)
-}
+  /// Returns the evaluated type at `path` below `root`, or [`Type::Unknown`]
+  /// if no evaluation is installed or the path is unknown.
+  #[salsa::tracked(returns(clone))]
+  pub fn type_at(db: &dyn Db, root: Root, path: Arc<[String]>) -> Type {
+    provider(db)
+      .and_then(|evaluation| evaluation.type_at(root, &path))
+      .unwrap_or_default()
+  }
 
-/// Returns the names the evaluated configuration holding `file` passes its
-/// modules ([`Evaluation::module_arguments`]).
-#[must_use]
-pub fn module_arguments(db: &dyn Db, file: &Path) -> Option<ModuleArguments> {
-  provider(db)?.module_arguments(file)
-}
+  /// Returns what the installed evaluation knows about the name at `path`
+  /// below `root` ([`Evaluation::name`]).
+  #[salsa::tracked(returns(clone))]
+  pub fn name(db: &dyn Db, root: Root, path: Arc<[String]>) -> Option<Name> {
+    provider(db)?.name(root, &path)
+  }
 
-/// Returns what the last evaluation reported in `file`
-/// ([`Evaluation::problems`]).
-#[must_use]
-pub fn problems(db: &dyn Db, file: &Path) -> Vec<Problem> {
-  provider(db).map_or_else(Vec::new, |evaluation| evaluation.problems(file))
+  /// Returns the names below `path` ([`Evaluation::names`]).
+  #[salsa::tracked(returns(clone))]
+  pub fn names(db: &dyn Db, root: Root, path: Arc<[String]>) -> Option<Arc<[String]>> {
+    provider(db)?.names(root, &path)
+  }
+
+  /// Returns the submodule at `path` ([`Evaluation::submodule`]).
+  #[salsa::tracked(returns(copy))]
+  pub fn submodule(db: &dyn Db, root: Root, path: Arc<[String]>) -> Option<Submodule> {
+    provider(db)?.submodule(root, &path)
+  }
+
+  /// Returns the option path `path` stands for ([`Evaluation::resolve`]).
+  #[salsa::tracked(returns(clone))]
+  pub fn resolve(db: &dyn Db, root: Root, path: Arc<[Segment]>) -> Option<Arc<[String]>> {
+    provider(db)?.resolve(root, &path)
+  }
+
+  /// Returns whether `file` is in the evaluated module graph
+  /// ([`Evaluation::in_module_graph`]).
+  #[salsa::tracked(returns(copy))]
+  pub fn in_module_graph(db: &dyn Db, file: SourceFile) -> Option<bool> {
+    provider(db)?.in_module_graph(file.path(db))
+  }
+
+  /// Returns the names the evaluated configuration holding `file` passes its
+  /// modules ([`Evaluation::module_arguments`]).
+  #[salsa::tracked(returns(clone))]
+  pub fn module_arguments(db: &dyn Db, file: SourceFile) -> Option<ModuleArguments> {
+    provider(db)?.module_arguments(file.path(db))
+  }
+
+  /// Returns what the last evaluation reported in `file`
+  /// ([`Evaluation::problems`]).
+  #[salsa::tracked(returns(clone))]
+  pub fn problems(db: &dyn Db, file: SourceFile) -> Vec<Problem> {
+    provider(db).map_or_else(Vec::new, |evaluation| evaluation.problems(file.path(db)))
+  }
 }
 
 #[cfg(test)]

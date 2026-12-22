@@ -54,8 +54,16 @@ pub enum TypeShape {
   },
   /// A submodule with options nested under this path.
   Submodule {
-    /// The type of attributes it does not declare, when it allows them.
-    freeform: Option<Box<Self>>,
+    /// Whether it allows attributes it does not declare.
+    #[serde(default)]
+    freeform:       bool,
+    /// The module system its modules are written for, such as `homeManager`.
+    #[serde(default)]
+    class:          Option<String>,
+    /// Whether a set defining it holds option values only, so that `config`,
+    /// `options` and `imports` have no special meaning.
+    #[serde(default)]
+    shorthand_only: bool,
   },
   Function,
   Anything,
@@ -68,13 +76,17 @@ pub enum TypeShape {
 #[derive(Clone, Debug, Default, Deserialize)]
 struct RawType {
   #[serde(default)]
-  name:        Option<String>,
+  name:           Option<String>,
   #[serde(default)]
-  constructor: Option<String>,
+  constructor:    Option<String>,
   #[serde(default)]
-  values:      Option<Vec<Value>>,
+  values:         Option<Vec<Value>>,
   #[serde(default)]
-  nested:      std::collections::BTreeMap<String, Option<Self>>,
+  nested:         std::collections::BTreeMap<String, Option<Self>>,
+  #[serde(default)]
+  class:          Option<String>,
+  #[serde(default, rename = "shorthandOnly")]
+  shorthand_only: bool,
 }
 
 impl RawType {
@@ -136,11 +148,9 @@ impl RawType {
       },
       "submodule" => {
         TypeShape::Submodule {
-          freeform: self
-            .nested
-            .get("freeformType")
-            .and_then(Option::as_ref)
-            .map(|freeform| Box::new(freeform.shape())),
+          freeform:       self.nested.contains_key("freeformType"),
+          class:          self.class.clone(),
+          shorthand_only: self.shorthand_only,
         }
       },
       "functionTo" => TypeShape::Function,
