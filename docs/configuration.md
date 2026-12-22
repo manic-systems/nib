@@ -16,7 +16,7 @@ paths = ["generated/**"]
 ignore = ["all"]
 
 [eval]
-configuration = "nixosConfigurations.laptop"
+configurations = ["nixosConfigurations.laptop"]
 ```
 
 ## File order
@@ -115,40 +115,54 @@ write the formatted file to stdout within 10 seconds.
 nib supports Nixpkgs 26.11+ with Nix 2.35+ or Lix. Configure evaluation
 under `[eval]`.
 
-| Key                      | Default                      | Effect                                                     |
-| ------------------------ | ---------------------------- | ---------------------------------------------------------- |
-| `binary`                 | `"nix"`                      | Executable name or path.                                   |
-| `configuration`          | Automatic in flakes          | Flake output, or a file or Nix expression outside a flake. |
-| `timeout-seconds`        | 30, or 120 for heavy queries | Limit each evaluation.                                     |
-| `max-memory-mb`          | 2048                         | Memory limit per evaluation in MiB.                        |
-| `import-from-derivation` | `false`                      | Allow builds during evaluation to import their outputs.    |
-| `pipe-operators`         | Ask the binary               | Accept experimental pipe operators.                        |
+| Key                      | Default                      | Effect                                                  |
+| ------------------------ | ---------------------------- | ------------------------------------------------------- |
+| `binary`                 | `"nix"`                      | Executable name or path.                                |
+| `configurations`         | Automatic in flakes          | Flake outputs, or files or Nix expressions elsewhere.   |
+| `timeout-seconds`        | 30, or 120 for heavy queries | Limit each evaluation.                                  |
+| `max-memory-mb`          | 2048                         | Memory limit per evaluation in MiB.                     |
+| `import-from-derivation` | `false`                      | Allow builds during evaluation to import their outputs. |
+| `pipe-operators`         | Ask the binary               | Accept experimental pipe operators.                     |
 
 `NIB_EVAL=0` disables Nix queries. You can still complete builtins without Nix.
 Set `pipe-operators` to override automatic detection of `|>` and `<|`.
 
-### Choosing a configuration
+### Choosing configurations
 
-To choose a flake output, set `configuration` to its full name
-(`homeConfigurations.alice@laptop`) or short name (`alice@laptop`).
-If the name doesn't match, nib skips configuration queries.
-Outside a flake, specify a file or Nix expression.
+To choose flake outputs, list their full names
+(`homeConfigurations.alice@laptop`) or short names (`alice@laptop`) in
+`configurations`.
+To the weirdos who don't use flakes: you can also list files or Nix expressions.
+I'm too lazy to properly document this and if you hate flakes enough to bear
+with the shitty nix2 cli, you're probably smart enough to figure this out yourself.
+<!--TODO: document properly-->
+
+```toml
+[eval]
+configurations = ["laptop", "server", "alice@laptop"]
+```
+
+nib then evaluates all of them in order and checks a module against
+each configuration that imports it. When their values of an option differ,
+hovering it shows each.
 
 Without an explicit choice, nib prefers a host match, including `user@host` or `user` for
 Home Manager. It falls back to the first configuration in
 `nixosConfigurations`, `darwinConfigurations`, `homeConfigurations`,
 then `finixConfigurations`.
 
-Each workspace folder supplies its own module membership and diagnostics.
-All folders share option names, package names and types from the first
-evaluated configuration.
+nib also evaluates the module systems inside a configuration, such as each
+user of the Home Manager or hjem module for NixOS. Their modules are checked
+against their own options, whether imported or written in place.
 
 ### Custom completions
 
-Take a file that starts with `{ lib, stdenv, ... }:`. Nothing in it says what
-`lib` and `stdenv` are; that depends on who calls it. For modules your
-configuration imports, nib already knows. For other files, such as packages,
-helpers and unused modules, you can tell it in `.nib/context.nix`:
+Let's assume you have some file that starts with `{ lib, stdenv, ... }:`.
+Nothing in it says what `lib` and `stdenv` are; that depends on who calls said
+file. For modules your configurations import, nib already knows this
+automatigally. For other files, such as packages, helpers and unused modules,
+you can give it more context in `.nib/context.nix` (wow, what convenient
+naming!):
 
 ```nix
 { flake, ... }:
@@ -194,7 +208,7 @@ nib uses the first that applies:
 2. The configurations that import the file.
 3. An entry for the closest above around it, unless the file has its own
    [type comment](#type-annotations-rfc-145).
-4. The [chosen configuration](#choosing-a-configuration), as a guess.
+4. The first [chosen configuration](#choosing-configurations).
 
 I.e. `"modules" = laptop;` only affects modules that no configuration imports.
 

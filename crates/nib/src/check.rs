@@ -235,7 +235,8 @@ struct Evaluated {
   failed:     bool,
 }
 
-/// Evaluates the selected configuration for `--eval` and prints any failures.
+/// Evaluates the selected configurations for `--eval` and prints any
+/// failures.
 fn evaluate(
   root: &Path,
   eval: &EvalSection,

@@ -34,7 +34,7 @@ use nib_eval::{
     PackageNamesQuery,
     diagnostics::{Toplevel, diagnostics},
     graph::ModuleGraph,
-    options::{Status, TypeShape, option_detail},
+    options::{OptionInfo, OptionTree, Status, TypeShape, is_placeholder, option_detail},
     packages::package_detail,
   },
   resolve_builtins,
@@ -78,12 +78,31 @@ fn target_named(
   workspace: &Workspace,
   name: &str,
 ) -> Result<Target, Box<dyn Error>> {
-  let found = configurations(backend, workspace, Some(name), None, None, &Run::default())?;
+  let found = configurations(
+    backend,
+    workspace,
+    &[name.to_owned()],
+    None,
+    None,
+    &Run::default(),
+  )?;
   let configuration = found
-    .chosen()
+    .chosen
+    .first()
     .cloned()
     .ok_or_else(|| format!("missing configuration {name}"))?;
   Ok(Target::new(workspace, configuration))
+}
+
+fn find<'a>(tree: &'a OptionTree, path: &[&str]) -> Option<&'a OptionInfo> {
+  tree.options.iter().find(|option| {
+    option.path.len() == path.len()
+      && option
+        .path
+        .iter()
+        .zip(path)
+        .all(|(own, wanted)| own == wanted || is_placeholder(own))
+  })
 }
 
 #[test]
@@ -221,17 +240,33 @@ fn queries_eval_fixture() -> TestResult {
   let run = Run::default();
 
   // Configurations.
-  let found = configurations(&backend, &workspace, None, Some("machine"), None, &run)?;
-  let ids = found.all.iter().map(Configuration::id).collect::<Vec<_>>();
+  let found = configurations(&backend, &workspace, &[], Some("machine"), None, &run)?;
+  assert_eq!(
+    found.chosen.first().map(Configuration::id).as_deref(),
+    Some("nixosConfigurations.machine")
+  );
+  let listed = configurations(
+    &backend,
+    &workspace,
+    &[
+      "machine".to_owned(),
+      "unbuildable".to_owned(),
+      "user@machine".to_owned(),
+    ],
+    None,
+    None,
+    &run,
+  )?;
+  let ids = listed
+    .chosen
+    .iter()
+    .map(Configuration::id)
+    .collect::<Vec<_>>();
   assert_eq!(ids, [
     "nixosConfigurations.machine",
     "nixosConfigurations.unbuildable",
     "homeConfigurations.user@machine",
   ]);
-  assert_eq!(
-    found.chosen().map(Configuration::id).as_deref(),
-    Some("nixosConfigurations.machine")
-  );
   let machine = target_named(&backend, &workspace, "machine")?;
   let unbuildable = target_named(&backend, &workspace, "unbuildable")?;
   let home = target_named(&backend, &workspace, "user@machine")?;
@@ -239,14 +274,8 @@ fn queries_eval_fixture() -> TestResult {
   // Option tree.
   let tree = OptionTreeQuery::from(machine.clone()).evaluate(&backend, &workspace, &run)?;
   assert!(tree.excluded.is_empty(), "{:?}", tree.excluded);
-  assert!(
-    tree
-      .find(&["services", "web", "fragile"])
-      .is_some_and(|o| !o.incomplete)
-  );
-  let port = tree
-    .find(&["services", "web", "port"])
-    .ok_or("missing port")?;
+  assert!(find(&tree, &["services", "web", "fragile"]).is_some_and(|o| !o.incomplete));
+  let port = find(&tree, &["services", "web", "port"]).ok_or("missing port")?;
   assert_eq!(port.shape, TypeShape::Int);
   assert_eq!(port.description.as_deref(), Some("The port."));
   assert_eq!(
@@ -254,14 +283,14 @@ fn queries_eval_fixture() -> TestResult {
     Some(dir.join("system.nix"))
   );
   assert_eq!(
-    tree.find(&["services", "web", "mode"]).map(|o| &o.shape),
+    find(&tree, &["services", "web", "mode"]).map(|o| &o.shape),
     Some(&TypeShape::Enum {
       values: vec!["quiet".into(), "loud".into()],
     })
   );
-  assert!(tree.find(&["services", "web", "secret"]).is_some());
+  assert!(find(&tree, &["services", "web", "secret"]).is_some());
   assert_eq!(
-    tree.find(&["services", "web", "users"]).map(|o| &o.shape),
+    find(&tree, &["services", "web", "users"]).map(|o| &o.shape),
     Some(&TypeShape::AttrsOf {
       element: Box::new(TypeShape::Submodule {
         freeform:       false,
@@ -271,27 +300,25 @@ fn queries_eval_fixture() -> TestResult {
     })
   );
   assert_eq!(
-    tree
-      .find(&["services", "web", "users", "alice", "groups"])
+    find(&tree, &["services", "web", "users", "alice", "groups"])
       .map(|o| o.path.join("."))
       .as_deref(),
     Some("services.web.users.<name>.groups")
   );
   assert!(
-    tree
-      .find(&["services", "web", "users", "<name>", "_module", "args"])
-      .is_none()
+    find(&tree, &[
+      "services", "web", "users", "<name>", "_module", "args"
+    ])
+    .is_none()
   );
   assert_eq!(
-    tree
-      .find(&["services", "web", "oldPort"])
-      .map(|o| &o.status),
+    find(&tree, &["services", "web", "oldPort"]).map(|o| &o.status),
     Some(&Status::Renamed {
       to: "services.web.port".to_owned(),
     })
   );
   assert_eq!(
-    tree.find(&["services", "web", "gone"]).map(|o| &o.status),
+    find(&tree, &["services", "web", "gone"]).map(|o| &o.status),
     Some(&Status::Removed {
       message: "Set services.web.port instead.".to_owned(),
     })

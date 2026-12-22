@@ -15,7 +15,7 @@ use crate::{
 /// What we can evaluate in a workspace.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Selection {
-  /// The configuration [`crate::target::choose`] selects, then those of the
+  /// The configurations [`crate::target::choose`] selects, then those of the
   /// context files.
   pub targets:  Vec<Target>,
   pub bindings: Arc<Bindings>,
@@ -28,7 +28,7 @@ pub enum SelectionProblem {
   Failed(EvalError),
   /// One entry of a context file cannot be read.
   Unread(Unread),
-  /// `[eval] configuration` names no configuration of the workspace.
+  /// `[eval] configurations` names no configuration of the workspace.
   Missing(String),
   /// The workspace has neither a configuration nor a context file entry.
   Nothing,
@@ -57,11 +57,11 @@ impl fmt::Display for SelectionProblem {
       Self::Missing(name) => {
         write!(
           formatter,
-          "no configuration `{name}`, which `[eval] configuration` names"
+          "no configuration `{name}`, which `[eval] configurations` names"
         )
       },
       Self::Nothing => {
-        formatter.write_str("no configuration found; set `[eval] configuration` to choose one")
+        formatter.write_str("no configuration found; set `[eval] configurations` to choose some")
       },
     }
   }
@@ -85,13 +85,15 @@ impl Selected {
     let workspace = session.workspace();
     let is_complete = found.is_some() && bindings.is_some() && workspace.root.is_some();
     let bindings = bindings.unwrap_or_default();
-    let chosen = found.and_then(Configurations::chosen).cloned();
+    let (chosen, missing) = found.map_or((&[][..], &[][..]), |found| {
+      (found.chosen.as_slice(), found.missing.as_slice())
+    });
     let targets = chosen
-      .into_iter()
+      .iter()
+      .cloned()
       .chain(bindings.configurations(workspace))
       .map(|configuration| Target::new(workspace, configuration))
       .collect::<Vec<_>>();
-    let missing = found.and_then(|found| found.missing.clone());
     let mut problems = failures
       .into_iter()
       .map(SelectionProblem::Failed)
@@ -102,7 +104,7 @@ impl Selected {
           .cloned()
           .map(SelectionProblem::Unread),
       )
-      .chain(missing.map(SelectionProblem::Missing))
+      .chain(missing.iter().cloned().map(SelectionProblem::Missing))
       .collect::<Vec<_>>();
     if is_complete && problems.is_empty() && targets.is_empty() && bindings.entries.is_empty() {
       problems.push(SelectionProblem::Nothing);
@@ -116,7 +118,7 @@ impl Selected {
 
 fn configurations_query(section: &EvalSection) -> ConfigurationsQuery {
   ConfigurationsQuery {
-    configured: section.configuration.clone(),
+    configured: section.configurations.clone(),
     host:       host_name(),
     user:       std::env::var("USER").ok(),
   }

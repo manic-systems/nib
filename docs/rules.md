@@ -78,7 +78,7 @@ diagnostics. `--stdin-filename` sets the path for reports and overrides.
 ## Evaluation
 
 `nib check --eval` checks option and package names against the
-[selected configuration](configuration.md#evaluation). Use `--select` to keep
+[selected configurations](configuration.md#choosing-configurations). Use `--select` to keep
 the project's evaluation settings. The editor also reports failed
 assertions, errors and warnings on save.
 

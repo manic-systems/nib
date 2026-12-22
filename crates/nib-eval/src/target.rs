@@ -1,7 +1,7 @@
 //! Configuration discovery and selection.
 //!
 //! Flake discovery forces the names under each [`Output`] without evaluating
-//! individual configurations. Outside a flake, `[eval] configuration` names
+//! individual configurations. Outside a flake, `[eval] configurations` names
 //! a file or supplies a Nix expression.
 
 use std::{
@@ -73,7 +73,7 @@ pub const TARGET_NIX: &str = include_str!("nix/target.nix");
 pub enum Origin {
   /// An output of the workspace's flake.
   Flake { output: Output },
-  /// `[eval] configuration` outside a flake.
+  /// `[eval] configurations` outside a flake.
   Configured,
   /// An entry of a `context.nix`.
   Context { file: PathBuf, layer: Layer },
@@ -101,7 +101,7 @@ pub struct Configuration {
 }
 
 impl Configuration {
-  /// Names the configuration to users. `[eval] configuration` accepts the name
+  /// Names the configuration to users. `[eval] configurations` accepts the name
   /// of a flake output and the configured text.
   #[must_use]
   pub fn id(&self) -> String {
@@ -138,29 +138,19 @@ impl Configuration {
   }
 }
 
-/// Every configuration of a workspace, and the chosen one.
+/// The chosen configurations of a workspace.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Configurations {
-  /// All of them, by output in the order of [`Output::ALL`], then by name.
-  pub all:     Vec<Configuration>,
-  /// The index of the chosen one in [`Configurations::all`].
-  pub chosen:  Option<usize>,
-  /// What `[eval] configuration` names when no configuration matches.
-  pub missing: Option<String>,
+  /// In the order requested, without repeats.
+  pub chosen:  Vec<Configuration>,
+  /// Missing configurations from `[eval] configurations`.
+  pub missing: Vec<String>,
 }
 
-impl Configurations {
-  /// Returns the chosen configuration.
-  #[must_use]
-  pub fn chosen(&self) -> Option<&Configuration> {
-    self.all.get(self.chosen?)
-  }
-}
-
-/// Lists workspace configurations and selects one with [`choose`].
+/// Lists workspace configurations and selects from them with [`choose`].
 ///
-/// Outside a flake, only an explicit configuration is listed, and without a
-/// root there is none.
+/// Outside a flake, only explicit configurations are listed, and without a
+/// root there are none.
 ///
 /// # Errors
 ///
@@ -168,7 +158,7 @@ impl Configurations {
 pub fn configurations(
   backend: &NixCli,
   workspace: &Workspace,
-  configured: Option<&str>,
+  configured: &[String],
   host: Option<&str>,
   user: Option<&str>,
   run: &Run,
@@ -177,13 +167,16 @@ pub fn configurations(
     return Ok(Configurations::default());
   }
   let WorkspaceKind::Flake(flake) = &workspace.kind else {
-    let all = configured.map_or_default(|name| {
-      vec![Configuration {
-        origin: Origin::Configured,
-        name:   name.to_owned(),
-      }]
-    });
-    return Ok(choose(all, configured, host, user));
+    let all = configured
+      .iter()
+      .map(|name| {
+        Configuration {
+          origin: Origin::Configured,
+          name:   name.clone(),
+        }
+      })
+      .collect::<Vec<_>>();
+    return Ok(choose(&all, configured, host, user));
   };
   let expression = format!(
     "({CONFIGURATIONS_NIX}) {flake} {}",
@@ -206,57 +199,55 @@ pub fn configurations(
       })
     })
     .collect::<Vec<_>>();
-  Ok(choose(all, configured, host, user))
+  Ok(choose(&all, configured, host, user))
 }
 
-/// Selects an explicit identifier or name, or reports it as missing.
+/// Selects explicit identifiers or names in the order requested, or reports
+/// them as missing.
 ///
 /// Without a request, takes the first host match, then falls back to the
 /// first configuration. With a known host, Home Manager also matches
 /// `user@host` and `user`.
 #[must_use]
 pub fn choose(
-  all: Vec<Configuration>,
-  configured: Option<&str>,
+  all: &[Configuration],
+  configured: &[String],
   host: Option<&str>,
   user: Option<&str>,
 ) -> Configurations {
-  if let Some(configured) = configured {
-    let chosen = all
+  let mut found = Configurations::default();
+  if configured.is_empty() {
+    let matches = |configuration: &&Configuration| {
+      let Some(host) = host else { return false };
+      if configuration.name == host {
+        return true;
+      }
+      let output = Output::HomeConfigurations;
+      configuration.origin == Origin::Flake { output }
+        && user.is_some_and(|user| {
+          configuration.name == format!("{user}@{host}") || configuration.name == user
+        })
+    };
+    let chosen = all.iter().find(matches).or_else(|| all.first());
+    found.chosen.extend(chosen.cloned());
+    return found;
+  }
+  for wanted in configured {
+    let configuration = all
       .iter()
-      .position(|configuration| configuration.id() == configured)
+      .find(|configuration| configuration.id() == *wanted)
       .or_else(|| {
         all
           .iter()
-          .position(|configuration| configuration.name == configured)
+          .find(|configuration| configuration.name == *wanted)
       });
-    let missing = chosen.is_none().then(|| configured.to_owned());
-    return Configurations {
-      all,
-      chosen,
-      missing,
-    };
-  }
-  let matches = |configuration: &Configuration| {
-    let Some(host) = host else { return false };
-    if configuration.name == host {
-      return true;
+    match configuration {
+      Some(configuration) if found.chosen.contains(configuration) => {},
+      Some(configuration) => found.chosen.push(configuration.clone()),
+      None => found.missing.push(wanted.clone()),
     }
-    let output = Output::HomeConfigurations;
-    configuration.origin == Origin::Flake { output }
-      && user.is_some_and(|user| {
-        configuration.name == format!("{user}@{host}") || configuration.name == user
-      })
-  };
-  let chosen = all
-    .iter()
-    .position(matches)
-    .or_else(|| (!all.is_empty()).then_some(0));
-  Configurations {
-    all,
-    chosen,
-    missing: None,
   }
+  found
 }
 
 /// Reads the host name from the Linux kernel, `/etc/hostname` or `HOSTNAME`,
@@ -407,9 +398,10 @@ mod tests {
       configuration(Output::NixosConfigurations, "b"),
       configuration(Output::HomeConfigurations, "me@c"),
     ];
-    let chosen = |configured, host| {
-      let found = choose(all.clone(), configured, host, Some("me"));
-      found.chosen().map(Configuration::id)
+    let chosen = |configured: Option<&str>, host| {
+      let configured = configured.map(str::to_owned);
+      let found = choose(&all, configured.as_slice(), host, Some("me"));
+      found.chosen.first().map(Configuration::id)
     };
     assert_eq!(
       chosen(Some("homeConfigurations.me@c"), Some("b")),

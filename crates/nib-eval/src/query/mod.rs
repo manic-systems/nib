@@ -190,8 +190,8 @@ pub fn cap(text: String) -> String {
 /// The configurations of the workspace ([`crate::target::configurations`]).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ConfigurationsQuery {
-  /// `[eval] configuration`.
-  pub configured: Option<String>,
+  /// `[eval] configurations`.
+  pub configured: Vec<String>,
   /// The host name ([`crate::target::host_name`]).
   pub host:       Option<String>,
   pub user:       Option<String>,
@@ -221,7 +221,7 @@ impl Query for ConfigurationsQuery {
     crate::target::configurations(
       backend,
       workspace,
-      self.configured.as_deref(),
+      &self.configured,
       self.host.as_deref(),
       self.user.as_deref(),
       run,

@@ -1,7 +1,7 @@
 //! Resolve selections such as `config.services.web.enable` through evaluated
 //! types. Recognise bare option keys only in module definitions.
 
-use std::{fmt::Write as _, sync::Arc};
+use std::{collections::HashSet, fmt::Write as _, sync::Arc};
 
 use nib_analysis::{
   Database,
@@ -18,18 +18,25 @@ use nib_analysis::{
   syntax::{component_range, inherit_source},
   types::{Field, Name, Root, ScopeId, ScopeRoot, eval, type_of, value_of, value_of_definition},
 };
-use nib_eval::query::{
-  options::{OptionDetail, OptionInfo, is_placeholder},
-  packages::PackageDetail,
-  values::ValueDetail,
+use nib_eval::{
+  query::{
+    options::{OptionDetail, OptionInfo, is_placeholder},
+    packages::PackageDetail,
+    values::ValueDetail,
+  },
+  session::Cached,
 };
 
 use crate::{
   Snapshot,
+  evaluation::{Evaluated, peers},
   ide::{cursor::Analysis, with_namespace},
 };
 
 const MAX_DEFINITIONS: usize = 8;
+
+// Each takes a process of its own.
+const MAX_CONFIGURATIONS: usize = 8;
 
 /// The package set and path of an evaluated package.
 type Package = (Root, Arc<[String]>);
@@ -313,15 +320,11 @@ pub(crate) fn hover_lines(
   let db = &snapshot.db;
   match root {
     ScopeRoot::Options(_) => {
-      let Some(view) = snapshot.evaluated(root) else {
-        return Vec::new();
-      };
-      if view.option(root, path).is_none() {
-        return Vec::new();
-      }
-      view
-        .option_detail(root, path)
-        .map_or_else(pending, |detail| option_lines(&detail.value))
+      let peers = peers(&snapshot.evaluations, &eval::file_scopes(db, file), root)
+        .into_iter()
+        .filter(|(view, root)| view.evaluation.option(*root, path).is_some())
+        .collect::<Vec<_>>();
+      option_lines(&peers, path)
     },
     ScopeRoot::Packages(_) => {
       let mut lines = Vec::new();
@@ -342,32 +345,48 @@ pub(crate) fn hover_lines(
             .map_or_else(pending, |detail| package_lines(&detail.value)),
         );
       }
-      let _ = file;
       lines
     },
   }
 }
 
+const PENDING: &str = "*being evaluated*";
+
 fn pending() -> Vec<String> {
-  vec!["*being evaluated*".to_owned()]
+  vec![PENDING.to_owned()]
 }
 
-fn option_lines(detail: &OptionDetail) -> Vec<String> {
+// Format option metadata and evaluated values across configurations,
+// collapsing identical values into one entry.
+fn option_lines(peers: &[(&Evaluated, ScopeRoot)], path: &[String]) -> Vec<String> {
+  let asked = peers.iter().take(MAX_CONFIGURATIONS);
+  let details = asked
+    .map(|(view, root)| view.option_detail(*root, path))
+    .collect::<Vec<_>>();
+  let known = || details.iter().flatten().map(|detail| &*detail.value);
+  if known().next().is_none() {
+    return if peers.is_empty() {
+      Vec::new()
+    } else {
+      pending()
+    };
+  }
   let mut lines = Vec::new();
-  if let Some(default) = &detail.default {
+  if let Some(default) = known().find_map(|detail| detail.default.as_ref()) {
     lines.push(format!("default: `{default}`"));
   }
-  if let Some(example) = &detail.example {
+  if let Some(example) = known().find_map(|detail| detail.example.as_ref()) {
     lines.push(format!("example: `{example}`"));
   }
-  match &detail.value {
-    Some(Ok(value)) => lines.push(format!("value: `{value}`")),
-    Some(Err(failure)) => lines.push(format!("value unavailable: {failure}")),
-    None => {},
+  lines.extend(values(peers, &details));
+  let mut definitions = Vec::new();
+  for definition in known().flat_map(|detail| detail.definitions.iter().flatten()) {
+    // Declaration locations in a shared module are identical across configurations.
+    if !definitions.contains(&definition) {
+      definitions.push(definition);
+    }
   }
-  if let Ok(definitions) = &detail.definitions
-    && !definitions.is_empty()
-  {
+  if !definitions.is_empty() {
     let mut text = String::from("defined in:");
     for definition in definitions.iter().take(MAX_DEFINITIONS) {
       let _ = write!(
@@ -420,6 +439,68 @@ fn package_lines(detail: &PackageDetail) -> Vec<String> {
     lines.push(description.clone());
   }
   lines
+}
+
+fn values(
+  peers: &[(&Evaluated, ScopeRoot)],
+  details: &[Option<Cached<OptionDetail>>],
+) -> Option<String> {
+  // Group peer configurations that evaluate to the same value, preserving
+  // first-seen order.
+  let mut values = Vec::<(Option<&Result<String, _>>, Vec<usize>)>::new();
+  for (index, detail) in details.iter().enumerate() {
+    let value = match detail {
+      // Option templates such as `users.users.<name>` have no single evaluated
+      // value.
+      Some(detail) if detail.value.value.is_none() => continue,
+      Some(detail) => detail.value.value.as_ref(),
+      None => None,
+    };
+    match values.iter_mut().find(|(known, _)| *known == value) {
+      Some((_, indices)) => indices.push(index),
+      None => values.push((value, vec![index])),
+    }
+  }
+  let hidden = peers.len() - details.len();
+  if let [(Some(value), indices)] = values.as_slice()
+    && indices.len() == peers.len()
+  {
+    return Some(match value {
+      Ok(value) => format!("value: `{value}`"),
+      Err(failure) => format!("value unavailable: {failure}"),
+    });
+  }
+  if values.is_empty() {
+    return None;
+  }
+  let labels = |full| {
+    peers
+      .iter()
+      .map(|(view, root)| view.label(*root, full))
+      .collect::<Vec<_>>()
+  };
+  let mut names = labels(false);
+  let unique = names.iter().collect::<HashSet<_>>().len();
+  if unique < names.len() {
+    names = labels(true);
+  }
+  let mut text = String::from("value:");
+  for (value, indices) in values {
+    let names = indices
+      .iter()
+      .map(|index| format!("`{}`", names[*index]))
+      .collect::<Vec<_>>()
+      .join(", ");
+    let _ = match value {
+      Some(Ok(value)) => write!(text, "\n- {names}: `{value}`"),
+      Some(Err(failure)) => write!(text, "\n- {names}: unavailable: {failure}"),
+      None => write!(text, "\n- {names}: {PENDING}"),
+    };
+  }
+  if hidden > 0 {
+    let _ = write!(text, "\n- and {hidden} more");
+  }
+  Some(text)
 }
 
 /// Returns the declarations of an option as files and lines from 1.
