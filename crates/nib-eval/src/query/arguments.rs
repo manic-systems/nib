@@ -23,6 +23,8 @@ use crate::{
 /// The module arguments query.
 pub const ARGUMENTS_NIX: &str = include_str!("../nix/arguments.nix");
 
+pub(crate) const FUNCTION_ARGS_NIX: &str = include_str!("../nix/function-args.nix");
+
 /// Additional module arguments from `_module.args` and `specialArgs`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ModuleArguments {
@@ -65,10 +67,9 @@ pub(crate) fn function_args(
   path: &[String],
   run: &Run,
 ) -> Option<Parameters> {
-  const QUERY: &str = include_str!("../nix/function-args.nix");
   let root = root.canonicalize().ok()?;
   let expression = format!(
-    "({QUERY}) (import {} {{ config = {{}}; overlays = []; }}) {}",
+    "({FUNCTION_ARGS_NIX}) (import {} {{ config = {{}}; overlays = []; }}) {}",
     nib_analysis::syntax::quote(root.to_str()?),
     json_literal(&path)
   );

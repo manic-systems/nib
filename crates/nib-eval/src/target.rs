@@ -221,7 +221,7 @@ impl Target {
       },
       _ => custom(&workspace.root, &configuration.name),
     };
-    let expression = format!("(({TARGET_NIX}) ({value}))");
+    let expression = format!("(({TARGET_NIX}).of ({value}))");
     Self {
       configuration,
       expression,

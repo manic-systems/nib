@@ -27,6 +27,7 @@ use crate::{
   lock,
   query::{
     PackageVersionQuery,
+    SCRIPTS,
     arguments::{PARAMETERS, function_args, in_store},
     packages,
   },
@@ -572,6 +573,7 @@ impl Shared {
     *lock(&self.revision).get_or_insert_with(|| {
       hash_key(&(
         self.backend.cache_key(),
+        *SCRIPTS,
         &self.workspace.inputs_key,
         self.workspace.context.import_from_derivation,
         fingerprint(std::slice::from_ref(&self.workspace.root)),

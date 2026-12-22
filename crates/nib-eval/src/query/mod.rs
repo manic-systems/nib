@@ -9,6 +9,8 @@ pub mod graph;
 pub mod options;
 pub mod packages;
 
+use std::sync::LazyLock;
+
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
@@ -24,6 +26,28 @@ use crate::{
 
 /// The bounded printer every query may use.
 pub const RENDER_NIX: &str = include_str!("../nix/render.nix");
+
+/// Digest of every embedded Nix script. Cached answers depend on it, so an
+/// edited script never serves the answers of its previous version.
+pub(crate) static SCRIPTS: LazyLock<Digest> = LazyLock::new(|| {
+  hash_key(&[
+    RENDER_NIX,
+    arguments::ARGUMENTS_NIX,
+    arguments::FUNCTION_ARGS_NIX,
+    diagnostics::CHECKS_NIX,
+    diagnostics::TOPLEVEL_NIX,
+    graph::GRAPH_NIX,
+    options::OPTIONS_NIX,
+    options::OPTION_NIX,
+    packages::PACKAGES_NIX,
+    packages::PACKAGE_NIX,
+    packages::VERSIONS_NIX,
+    crate::environment::ENVIRONMENT_NIX,
+    crate::target::CONFIGURATIONS_NIX,
+    crate::target::TARGET_NIX,
+    crate::workspace::FLAKE_NIX,
+  ])
+});
 
 /// Maximum number of rendered characters retained before the ellipsis.
 pub const MAX_RENDERED: usize = 4096;

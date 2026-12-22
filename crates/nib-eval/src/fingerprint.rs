@@ -14,6 +14,9 @@ use crate::key::{fnv1a, size_and_time};
 /// The most files a fingerprint looks at.
 pub const MAX_FILES: usize = 20_000;
 
+// Hidden directories at a root that hold pinned inputs.
+const PINS: &[&str] = &[".nib", ".tack"];
+
 const SKIPPED: &[&str] = &["node_modules", "target"];
 
 /// File extensions tracked by the fingerprint and editor watchers.
@@ -31,8 +34,8 @@ pub fn is_input(path: &Path) -> bool {
 /// Hashes paths, sizes and modification times under `roots`.
 ///
 /// Skips symlinks, unreadable entries, `target`, `node_modules` and hidden
-/// directories except each root's `.tack`. Marks the result `truncated`
-/// when more than [`MAX_FILES`] matching files are found.
+/// directories except each root's `.nib` and `.tack`. Marks the result
+/// `truncated` when more than [`MAX_FILES`] matching files are found.
 #[must_use]
 pub fn fingerprint(roots: &[PathBuf]) -> String {
   let mut entries = Vec::new();
@@ -72,7 +75,7 @@ fn walk(root: &Path, dir: &Path, entries: &mut Vec<String>) {
     let name = name.to_string_lossy();
     let path = entry.path();
     if kind.is_dir() {
-      let pins = dir == root && name == ".tack";
+      let pins = dir == root && PINS.contains(&name.as_ref());
       if pins || (!name.starts_with('.') && !SKIPPED.contains(&name.as_ref())) {
         walk(root, &path, entries);
       }

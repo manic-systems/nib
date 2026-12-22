@@ -11,6 +11,8 @@ use nib_analysis::packages::Environment;
 
 use crate::{Cancel, Context, EvalError, NixCli, Run, store};
 
+pub(crate) const ENVIRONMENT_NIX: &str = include_str!("nix/environment.nix");
+
 #[derive(serde::Deserialize)]
 struct Evaluated {
   position:  Option<String>,
@@ -50,8 +52,7 @@ pub fn inspect(
   file: &Path,
   run: &Run,
 ) -> Result<Environment, EvalError> {
-  let query = include_str!("nix/environment.nix");
-  let value = backend.eval(&format!("({query}) ({package})"), context, run)?;
+  let value = backend.eval(&format!("({ENVIRONMENT_NIX}) ({package})"), context, run)?;
   let input: Evaluated = serde_json::from_value(value).map_err(|cause| {
     EvalError::Output {
       command: "inspect build inputs".into(),

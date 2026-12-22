@@ -38,6 +38,7 @@ use crate::{
     diagnostics::{Check, Diagnostics, mentioned},
     graph::ModuleGraph,
     options::{OptionInfo, Status, TypeShape, is_placeholder},
+    packages::PackageNames,
   },
   session::{Cached, Event, Query, Session},
   target::{Target, host_name},
@@ -320,7 +321,7 @@ impl EvalSnapshot {
       }));
     }
     if !unchanged(self.answers.packages.as_ref(), answers.packages.as_ref()) {
-      let names = answers.packages.as_ref().map(|packages| {
+      let names = package_set(&answers).map(|packages| {
         packages
           .value
           .names
@@ -477,7 +478,7 @@ impl EvalSnapshot {
   }
 
   fn package(&self, name: &str) -> Option<&crate::query::packages::PackageName> {
-    let packages = &self.answers.packages.as_ref()?.value.names;
+    let packages = &package_set(&self.answers)?.value.names;
     let index = packages
       .binary_search_by(|package| package.name.as_str().cmp(name))
       .ok()?;
@@ -537,7 +538,7 @@ impl Evaluation for EvalSnapshot {
         }
       },
       Root::Packages => {
-        let packages = self.answers.packages.as_ref()?;
+        let packages = package_set(&self.answers)?;
         match path {
           [] => Some(Name::Namespace),
           [name] => {
@@ -593,6 +594,14 @@ impl Evaluation for EvalSnapshot {
   fn problems(&self, file: &Path) -> Vec<Problem> {
     same_file(file, |file| self.problems.get(file).cloned()).unwrap_or_default()
   }
+}
+
+// A target without `pkgs` has an empty list, which says nothing about names.
+fn package_set(answers: &Answers) -> Option<&Cached<PackageNames>> {
+  answers
+    .packages
+    .as_ref()
+    .filter(|packages| !packages.value.names.is_empty())
 }
 
 // Editors may open a symlink while Nix reports the canonical path.
