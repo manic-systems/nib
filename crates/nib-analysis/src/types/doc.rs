@@ -10,17 +10,28 @@ use nixon::{
 use super::{model::Type, text::parse_signature};
 use crate::{Db, SourceFile, parse, syntax::leading_comment};
 
-/// Returns the declared type of the binding whose value is `node`.
+/// Returns the declared type of the binding whose value is `node`, or of the
+/// file when `node` is its root.
 #[must_use]
 pub fn declared_type(db: &dyn Db, file: SourceFile, node: ElementId) -> Option<Type> {
   let parsed = parse(db, file);
   let value = parsed.document().element(node)?.as_node()?;
-  let binding = value.parent().filter(|parent| {
+  let parent = value.parent()?;
+  if parent == parsed.root() {
+    return file_signature(value);
+  }
+  let binding = Some(parent).filter(|parent| {
     Binding::cast(*parent)
       .and_then(Binding::value)
       .is_some_and(|bound| bound.syntax() == value)
   })?;
   binding_signature(binding)
+}
+
+// RFC 145 documents a file by the comment before its expression. A legacy
+// comment there can be about anything, such as the licence.
+fn file_signature(root: Node<'_, '_>) -> Option<Type> {
+  signature_in(leading_comment(root, false)?.text(), false)
 }
 
 /// Returns the type the doc comment of `binding` declares.
