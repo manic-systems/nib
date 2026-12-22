@@ -36,6 +36,7 @@ use super::{
   builtins::builtin_type,
   doc::declared_type,
   model::{Attrs, Closure, Env, Expr, Field, Function, Lazy, Rest, Site, Type},
+  values::{declared_parameter, given},
 };
 use crate::{
   Db,
@@ -864,6 +865,21 @@ pub(super) fn literal_source(db: &dyn Db, value: &Lazy, hops: u32) -> Option<Laz
 fn parameter_bound(db: &dyn Db, lambda: Expr, id: DefinitionId) -> Type {
   let map = scopes(db, lambda.file);
   let definition = map.definition(id);
+  let given = given(db, lambda, definition);
+  if let Some((root, path)) = &given {
+    let evaluated = super::eval::type_at(db, *root, Arc::clone(path));
+    // The source of the library has the types of its functions.
+    if definition.kind == DefinitionKind::NamedParameter
+      && &*definition.name == "lib"
+      && matches!(evaluated, Type::Attrs(_))
+      && let Some(lib) = nixpkgs_lib(db, lambda.file)
+    {
+      return with_uses(lib_type(db, *lib), &evaluated);
+    }
+    if !evaluated.is_unknown() {
+      return evaluated;
+    }
+  }
   if let Some(inputs) = flake_inputs(db, lambda.file, lambda.node) {
     match definition.kind {
       DefinitionKind::NamedParameter => {
@@ -895,12 +911,16 @@ fn parameter_bound(db: &dyn Db, lambda: Expr, id: DefinitionId) -> Type {
     return pattern_type(db, lambda).unwrap_or_default();
   }
   if definition.kind == DefinitionKind::NamedParameter
+    && given.is_none()
     && let Some((root, path)) = eval_root(db, lambda, &definition.name)
   {
     let evaluated = Lazy::Eval(root, path).force(db);
     if !evaluated.is_unknown() {
       return evaluated;
     }
+  }
+  if let Some(declared) = declared_parameter(db, lambda, definition) {
+    return declared;
   }
   let uses = parameter_uses(db, lambda.file)
     .get(&id)

@@ -12,15 +12,16 @@ use nib_analysis::{
     ElementId,
     TextRange,
     TokenNode,
-    ast::{AstNode as _, AttributePath, Inherit, Select},
+    ast::{AstNode as _, AttributePath, HasAttribute, Inherit, Select},
   },
-  scope::{Reference, Resolution},
+  scope::{Reference, Resolution, ScopeMap},
   syntax::{component_range, inherit_source},
-  types::{Field, Name, Root, ScopeId, eval, type_of},
+  types::{Field, Name, Root, ScopeId, ScopeRoot, eval, type_of, value_of, value_of_definition},
 };
 use nib_eval::query::{
   options::{OptionDetail, OptionInfo, is_placeholder},
   packages::PackageDetail,
+  values::ValueDetail,
 };
 
 use crate::{
@@ -234,16 +235,84 @@ pub(crate) fn subject_at(
     .or_else(|| option_key(db, file, token).map(|(_, root, path)| (root, path)))
 }
 
+/// Returns the `context.nix` value `token` refers to in a selection, `inherit`,
+/// reference or definition.
+#[must_use]
+pub(crate) fn value_at(
+  db: &Database,
+  file: SourceFile,
+  map: &ScopeMap,
+  token: TokenNode<'_, '_>,
+) -> Option<(Root, Arc<[String]>)> {
+  let range = token.range();
+  if let Some(path) = AttributePath::cast(token.parent()) {
+    let holder = path.syntax().parent()?;
+    let base = Select::cast(holder)
+      .and_then(Select::value)
+      .or_else(|| HasAttribute::cast(holder).and_then(HasAttribute::value))?;
+    let (root, start) = value_of(db, file, base.syntax().id())?;
+    let mut names = start.to_vec();
+    for component in path.components() {
+      names.push(component.static_name()?.into_owned());
+      if component.range().contains_range(range) {
+        return Some((root, names.into()));
+      }
+    }
+    return None;
+  }
+  let inherit =
+    Inherit::cast(token.parent()).or_else(|| token.parent().parent().and_then(Inherit::cast));
+  if let Some((inherit, source)) =
+    inherit.and_then(|inherit| Some((inherit, inherit_source(inherit)?)))
+    && let Some(name) = inherit
+      .attributes()
+      .find(|component| component_range(*component).contains_range(range))
+      .and_then(|component| Some(component.static_name()?.into_owned()))
+  {
+    let (root, start) = value_of(db, file, source.id())?;
+    return Some((root, start.iter().cloned().chain([name]).collect()));
+  }
+  if let Some(reference) = map
+    .reference_at(range.start())
+    .filter(|reference| reference.range == range)
+  {
+    return value_of(db, file, reference.element);
+  }
+  let definition = map
+    .definition_at(range.start())
+    .filter(|definition| definition.sites.iter().any(|site| site.name_range == range))?;
+  value_of_definition(db, file, definition.id)
+}
+
+/// Formats hover lines for a probed value from [`value_at`], or empty if the
+/// path does not exist or is a function.
+#[must_use]
+pub(crate) fn value_lines(detail: Option<&ValueDetail>) -> Vec<String> {
+  match detail {
+    None => pending(),
+    // Its type and documentation say more.
+    Some(Ok(info)) if info.kind == "lambda" => Vec::new(),
+    Some(Ok(info)) => {
+      info
+        .text
+        .iter()
+        .map(|text| format!("value: `{text}`"))
+        .collect()
+    },
+    Some(Err(failure)) => vec![format!("value unavailable: {failure}")],
+  }
+}
+
 #[must_use]
 pub(crate) fn hover_lines(
   snapshot: &Snapshot,
   file: SourceFile,
-  root: Root,
+  root: ScopeRoot,
   path: &[String],
 ) -> Vec<String> {
   let db = &snapshot.db;
   match root {
-    Root::Options(_) => {
+    ScopeRoot::Options(_) => {
       let Some(view) = snapshot.evaluated(root) else {
         return Vec::new();
       };
@@ -254,12 +323,12 @@ pub(crate) fn hover_lines(
         .option_detail(root, path)
         .map_or_else(pending, |detail| option_lines(&detail.value))
     },
-    Root::Packages(_) => {
+    ScopeRoot::Packages(_) => {
       let mut lines = Vec::new();
       if let Some(Name::Package {
         alias: true,
         alias_of,
-      }) = eval::name(db, root, path.into())
+      }) = eval::name(db, root.into(), path.into())
       {
         lines.push(alias_of.map_or_else(
           || "**alias**".to_owned(),

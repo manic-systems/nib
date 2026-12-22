@@ -161,6 +161,7 @@ pub fn evaluation(dir: &Path) -> Result<Option<Arc<dyn Evaluation>>, String> {
     Arc::new(WorkspaceEvaluation::new(
       vec![Arc::new(evaluation)],
       Arc::default(),
+      None,
     )) as Arc<dyn Evaluation>
   }))
 }

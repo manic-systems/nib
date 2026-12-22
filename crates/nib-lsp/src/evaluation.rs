@@ -6,13 +6,10 @@
 mod folder;
 mod folders;
 
-use std::{
-  path::{Path, PathBuf},
-  sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
 
 use crossbeam_channel::Sender;
-use nib_analysis::types::{Evaluation, Root};
+use nib_analysis::types::{Evaluation, ScopeRoot};
 use nib_config::{Contexts, EvalSection};
 use nib_eval::{
   Cancel,
@@ -22,11 +19,13 @@ use nib_eval::{
     PackageVersionQuery,
     options::{OptionDetail, OptionInfo, is_placeholder},
     packages::PackageDetail,
+    values::ValueQuery,
   },
   selection::SelectionProblem,
   session::{Cached, Event, Query, Session},
   snapshot::{Answers, EvalSnapshot, WorkspaceEvaluation},
   target::{Configuration, Instance, Origin, Output, Target},
+  values::ContextValues,
 };
 
 use self::{
@@ -85,22 +84,12 @@ pub(crate) struct Evaluated {
 
 impl Evaluated {
   #[must_use]
-  pub(crate) fn entry(&self) -> Option<&Path> {
-    self.evaluation.entry()
-  }
-
-  /// Workspace symbols use the same answers as the evaluation.
-  pub(crate) fn answers(&self) -> &Answers {
-    self.evaluation.answers()
-  }
-
-  #[must_use]
-  pub(crate) fn option(&self, root: Root, path: &[String]) -> Option<&OptionInfo> {
+  pub(crate) fn option(&self, root: ScopeRoot, path: &[String]) -> Option<&OptionInfo> {
     self.evaluation.option(root, path)
   }
 
   // The configuration `root` belongs to, which can be nested in `target`.
-  fn target(&self, target: &Target, root: Root) -> Target {
+  fn target(&self, target: &Target, root: ScopeRoot) -> Target {
     self
       .evaluation
       .instances(root)
@@ -111,7 +100,11 @@ impl Evaluated {
   /// Returns the stored detail of the option at `path` below `root`, asking
   /// for a fresh one in the background when it is missing or stale.
   #[must_use]
-  pub(crate) fn option_detail(&self, root: Root, path: &[String]) -> Option<Cached<OptionDetail>> {
+  pub(crate) fn option_detail(
+    &self,
+    root: ScopeRoot,
+    path: &[String],
+  ) -> Option<Cached<OptionDetail>> {
     let template_path = self
       .evaluation
       .option(root, path)
@@ -155,7 +148,7 @@ impl Evaluated {
   #[must_use]
   pub(crate) fn package_detail(
     &self,
-    root: Root,
+    root: ScopeRoot,
     path: &[String],
   ) -> Option<Cached<PackageDetail>> {
     self.lookup_package(root, path, true)
@@ -164,7 +157,7 @@ impl Evaluated {
   /// Completion must never enqueue a query for every candidate.
   pub(crate) fn lookup_package(
     &self,
-    root: Root,
+    root: ScopeRoot,
     path: &[String],
     refresh: bool,
   ) -> Option<Cached<PackageDetail>> {
@@ -184,7 +177,7 @@ impl Evaluated {
   #[must_use]
   pub(crate) fn package_versions(
     &self,
-    root: Root,
+    root: ScopeRoot,
     paths: &[Arc<[String]>],
   ) -> Vec<Option<String>> {
     match &self.source {
@@ -227,7 +220,7 @@ impl Evaluated {
   /// `given`).
   fn detail<Q: Query>(
     &self,
-    root: Root,
+    root: ScopeRoot,
     refresh: bool,
     ask: impl FnOnce(Target) -> Q,
     given: impl FnOnce(&GivenEvaluation) -> Option<&Q::Output>,
@@ -266,6 +259,7 @@ pub(crate) struct Evaluations {
   generation: u64,
   folders:    Vec<Folder>,
   current:    Arc<[Evaluated]>,
+  values:     Arc<[ContextValues]>,
   /// Reuse the database view of `current` to avoid invalidating unchanged
   /// inputs.
   evaluation: Option<Arc<dyn Evaluation>>,
@@ -279,8 +273,15 @@ impl Evaluations {
       generation: 0,
       folders: Vec::new(),
       current: Arc::default(),
+      values: Arc::default(),
       evaluation: None,
     }
+  }
+
+  /// The values the context files of each folder give.
+  #[must_use]
+  pub(crate) fn values(&self) -> Arc<[ContextValues]> {
+    Arc::clone(&self.values)
   }
 
   #[must_use]
@@ -338,7 +339,7 @@ impl Evaluations {
           self.current = Arc::from([view]);
           self.set_evaluation(vec![(
             root,
-            WorkspaceEvaluation::new(vec![evaluation], Arc::default()),
+            WorkspaceEvaluation::new(vec![evaluation], Arc::default(), None),
           )]);
           update.changed = true;
           update.hints = true;
@@ -486,6 +487,12 @@ impl Evaluations {
       update.changed = true;
       update.hints = true;
     }
+    // Type inference depends on probed values, so a newly resolved value may
+    // change inferred types. Partial answers before a failure count too.
+    if event.kind == ValueQuery::KIND {
+      self.rebuild();
+      update.changed = true;
+    }
     if event.kind == PackageVersionQuery::KIND && event.error.is_none() {
       update.hints = true;
     }
@@ -550,11 +557,15 @@ impl Evaluations {
         }
       })
     };
+    let values = active()
+      .map(|(_, active)| active.values().clone())
+      .collect();
     let current = active().flat_map(|(_, active)| active.views()).collect();
     let evaluations = active()
       .map(|(spec, active)| (spec.root().cloned(), active.evaluation()))
       .collect();
     self.current = current;
+    self.values = values;
     self.set_evaluation(evaluations);
   }
 }
@@ -567,6 +578,6 @@ fn messages(place: &str, problems: &[SelectionProblem]) -> impl Iterator<Item = 
 
 /// Returns the view `root` is part of.
 #[must_use]
-pub(crate) fn view_of(views: &[Evaluated], root: Root) -> Option<&Evaluated> {
+pub(crate) fn view_of(views: &[Evaluated], root: ScopeRoot) -> Option<&Evaluated> {
   views.iter().find(|view| view.evaluation.has(root))
 }

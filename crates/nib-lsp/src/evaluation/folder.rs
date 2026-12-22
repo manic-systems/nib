@@ -13,10 +13,12 @@ use nib_eval::{
   Cancel,
   Discovery,
   LookupEntry,
+  bindings::Bindings,
   selection::{self, Selected, Selection, SelectionProblem},
   session::{Event, Session},
   snapshot::{self, Answers, EvalSnapshot, WorkspaceEvaluation},
   target::Target,
+  values::ContextValues,
 };
 
 use super::{Evaluated, Report, Source};
@@ -131,6 +133,7 @@ impl Folder {
       selection::refresh(&session, &self.spec.section);
     }
     let mut active = Active {
+      values: ContextValues::new(Arc::clone(&session), &Bindings::default()),
       session,
       selection: Selection::default(),
       views: Vec::new(),
@@ -160,11 +163,17 @@ pub(super) struct Active {
   selection: Selection,
   // One for each target of the selection.
   views:     Vec<View>,
+  // Lazy value prober for `context.nix` arguments in this selection.
+  values:    ContextValues,
 }
 
 impl Active {
   pub(super) const fn session(&self) -> &Arc<Session> {
     &self.session
+  }
+
+  pub(super) const fn values(&self) -> &ContextValues {
+    &self.values
   }
 
   // Reads the stored answers of each target `wanted` picks.
@@ -194,6 +203,7 @@ impl Active {
         )),
       });
     }
+    self.values = ContextValues::new(Arc::clone(&self.session), &selection.bindings);
     self.selection = selection;
     self.read(|_| true);
   }
@@ -255,7 +265,11 @@ impl Active {
 
   pub(super) fn evaluation(&self) -> WorkspaceEvaluation {
     let targets = self.views.iter().map(|view| Arc::clone(&view.evaluation));
-    WorkspaceEvaluation::new(targets.collect(), Arc::clone(&self.selection.bindings))
+    WorkspaceEvaluation::new(
+      targets.collect(),
+      Arc::clone(&self.selection.bindings),
+      Some(self.values.clone()),
+    )
   }
 }
 

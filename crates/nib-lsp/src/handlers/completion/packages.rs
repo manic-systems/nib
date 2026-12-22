@@ -288,9 +288,10 @@ fn describe(input: &Input<'_>, root: Option<&Path>, source: Scope, item: &mut It
   } else {
     vec![name.clone()]
   };
-  if let Some(root) = eval::packages(db, input.file).map(Root::Packages)
-    && let Some(view) = input.snapshot.evaluated(root)
-    && let Some(answer) = view.lookup_package(root, &path, false)
+  if let Some(packages) =
+    eval::packages(db, input.file).map(nib_analysis::types::ScopeRoot::Packages)
+    && let Some(view) = input.snapshot.evaluated(packages)
+    && let Some(answer) = view.lookup_package(packages, &path, false)
     && let Ok(info) = &answer.value.value
   {
     item.documentation.clone_from(&info.description);

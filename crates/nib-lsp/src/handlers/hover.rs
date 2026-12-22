@@ -19,7 +19,7 @@ use nib_analysis::{
   resolve::resolve_literal,
   scope::{Definition, Resolution, SiteKind},
   syntax::trimmed_range,
-  types::{Field, definition_type, eval, type_of},
+  types::{Doc, Field, definition_type, eval, type_of},
 };
 use nib_eval::{Builtin, Builtins};
 use nib_lint::hooks::{self, Kind};
@@ -312,6 +312,13 @@ impl Text {
     self
   }
 
+  fn has_markdown(&self, markdown: &str) -> bool {
+    self
+      .parts
+      .iter()
+      .any(|part| matches!(part, Part::Markdown(known) if known == markdown))
+  }
+
   /// Keep a single type annotation above the documentation.
   fn set_type(&mut self, ty: String) {
     if let Some(part) = self
@@ -354,6 +361,39 @@ impl Text {
 }
 
 fn name_hover(input: &Input<'_>, token: TokenNode<'_, '_>) -> Option<Found> {
+  let known = known_name(input, token);
+  let Some((root, path)) = evaluated::value_at(input.db, input.file, input.map, token) else {
+    return known;
+  };
+  let detail = input.snapshot.value(root, &path);
+  let lines = evaluated::value_lines(detail.as_ref().map(|detail| &*detail.value));
+  let site = eval::value_site(input.db, root, path);
+  let doc = site.and_then(|site| site.doc_comment(input.db));
+  if lines.is_empty() && doc.is_none() {
+    return known;
+  }
+  // Without knowing the type of the enclosing set, we can't type the attribute
+  // itself. :(
+  let mut found = known.unwrap_or_else(|| {
+    let mut text = Text::default();
+    text.line(format!("attribute `{}`", token.text()));
+    Found {
+      range: token.range(),
+      text,
+    }
+  });
+  if let Some(Doc::Text(doc)) = doc
+    && !found.text.has_markdown(&doc)
+  {
+    found.text.markdown(&*doc);
+  }
+  for line in lines {
+    found.text.markdown(line);
+  }
+  Some(found)
+}
+
+fn known_name(input: &Input<'_>, token: TokenNode<'_, '_>) -> Option<Found> {
   let range = token.range();
   let map = input.map;
   if let Some(reference) = map
@@ -544,7 +584,9 @@ fn field_text(input: &Input<'_>, name: &str, field: &Field) -> Text {
   if let Some(doc) = info.doc {
     text.markdown(doc);
   }
-  if let Some((root, path)) = field.eval_path(input.db) {
+  if let Some((root, path)) = field.eval_path(input.db)
+    && let Some(root) = root.scope()
+  {
     for line in evaluated::hover_lines(input.snapshot, input.file, root, &path) {
       text.markdown(line);
     }

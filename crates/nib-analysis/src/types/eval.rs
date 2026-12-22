@@ -9,8 +9,17 @@
 //! A workspace can hold several module systems at once: NixOS, and inside it
 //! one Home Manager configuration per user. Each is a [`Scope`] with options,
 //! arguments and packages of its own, and a file can be a module of several.
+//!
+//! `context.nix` can name the arguments of any other file ([`FileArguments`]).
+//! These are [values](Root::Value), probed lazily on demand, with source
+//! locations linking each attribute back to its definition.
 
-use std::{collections::BTreeMap, fmt, path::Path, sync::Arc};
+use std::{
+  collections::BTreeMap,
+  fmt,
+  path::{Path, PathBuf},
+  sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +30,10 @@ use crate::{Db, module::Segment};
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ScopeId(pub u64);
 
+/// Identifies another evaluated value, the same across evaluations.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ValueId(pub u64);
+
 /// Where an evaluated path starts.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Root {
@@ -29,6 +42,62 @@ pub enum Root {
   Options(ScopeId),
   /// A package set, `pkgs`.
   Packages(ScopeId),
+  /// Any other value, such as an argument `context.nix` gives a file.
+  Value(ValueId),
+}
+
+/// A [`Root`] that belongs to one evaluated configuration.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ScopeRoot {
+  /// The options of a scope.
+  Options(ScopeId),
+  /// A package set.
+  Packages(ScopeId),
+}
+
+impl Root {
+  /// Returns the scope root, or `None` for a value ([`Root::Value`]).
+  #[must_use]
+  pub const fn scope(self) -> Option<ScopeRoot> {
+    match self {
+      Self::Options(id) => Some(ScopeRoot::Options(id)),
+      Self::Packages(id) => Some(ScopeRoot::Packages(id)),
+      Self::Value(_) => None,
+    }
+  }
+}
+
+impl From<ScopeRoot> for Root {
+  fn from(root: ScopeRoot) -> Self {
+    match root {
+      ScopeRoot::Options(id) => Self::Options(id),
+      ScopeRoot::Packages(id) => Self::Packages(id),
+    }
+  }
+}
+
+/// Arguments supplied to a file's top-level function
+/// ([`Evaluation::arguments`]).
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+pub struct FileArguments {
+  /// Roots for each positional argument of a curried function, in parameter
+  /// order.
+  pub values:    Arc<[Root]>,
+  /// Whether the arguments come from a directory entry rather than an entry
+  /// naming the file itself.
+  pub directory: bool,
+}
+
+/// Where the source of an evaluated value is ([`Evaluation::position`]).
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct SourcePosition {
+  pub file:   PathBuf,
+  /// One-based.
+  pub line:   u32,
+  /// One-based, in bytes.
+  pub column: u32,
+  /// [`source_hash`] of the file when it was evaluated.
+  pub source: u64,
 }
 
 /// One evaluated module system, such as NixOS or one Home Manager user's.
@@ -189,6 +258,17 @@ pub trait Evaluation: Send + Sync {
   fn problems(&self, _file: &Path) -> Vec<Problem> {
     Vec::new()
   }
+
+  /// Returns the arguments `context.nix` supplies to `file`, unless a
+  /// higher-precedence source (such as an evaluated module graph) applies.
+  fn arguments(&self, _file: &Path) -> Option<FileArguments> {
+    None
+  }
+
+  /// Returns where the attribute at `path` below the value `root` is defined.
+  fn position(&self, _root: Root, _path: &[String]) -> Option<SourcePosition> {
+    None
+  }
 }
 
 /// Compare installed evaluations by identity.
@@ -255,6 +335,7 @@ pub fn scope(db: &dyn Db, id: ScopeId) -> Option<Scope> {
 
 pub use queries::{
   argument,
+  arguments,
   file_scopes,
   name,
   names,
@@ -263,6 +344,7 @@ pub use queries::{
   resolve,
   submodule,
   type_at,
+  value_site,
 };
 
 // Tracked so a new evaluation only invalidates queries whose answers change.
@@ -270,16 +352,139 @@ pub use queries::{
 mod queries {
   use std::sync::Arc;
 
-  use super::{FileScopes, Name, Problem, Root, ScopeId, Submodule, provider};
-  use crate::{Db, SourceFile, module::Segment, types::Type};
+  use nixon::{
+    TextSize,
+    TokenAtOffset,
+    ast::{AstNode as _, Binding, Inherit},
+  };
+
+  use super::{
+    FileArguments,
+    FileScopes,
+    Name,
+    Problem,
+    Root,
+    ScopeId,
+    Submodule,
+    provider,
+    source_hash,
+  };
+  use crate::{
+    Db,
+    FileStatus,
+    SourceFile,
+    line_index,
+    module::Segment,
+    parse,
+    syntax::{component_element, component_range, inherit_source},
+    types::{Env, Expr, Site, Type, infer},
+  };
 
   /// Returns the evaluated type at `path` below `root`, or [`Type::Unknown`]
   /// if no evaluation is installed or the path is unknown.
-  #[salsa::tracked(returns(clone))]
+  ///
+  /// When an evaluated function has a known definition site, infers its type
+  /// from that source instead.
+  #[salsa::tracked(returns(clone), cycle_result = on_cycle)]
   pub fn type_at(db: &dyn Db, root: Root, path: Arc<[String]>) -> Type {
-    provider(db)
+    let evaluated = provider(db)
       .and_then(|evaluation| evaluation.type_at(root, &path))
-      .unwrap_or_default()
+      .unwrap_or_default();
+    if !matches!((root, &evaluated), (Root::Value(_), Type::Function(_))) {
+      return evaluated;
+    }
+    match source_type(db, root, &path) {
+      Some(source @ Type::Function(_)) => source,
+      _ => evaluated,
+    }
+  }
+
+  fn on_cycle(_db: &dyn Db, _id: salsa::Id, _root: Root, _path: Arc<[String]>) -> Type {
+    Type::Unknown
+  }
+
+  fn source_type(db: &dyn Db, root: Root, path: &Arc<[String]>) -> Option<Type> {
+    let site = value_site(db, root, Arc::clone(path))?;
+    let name = path.last()?;
+    let parsed = parse(db, site.file);
+    let node = parsed.document().element(site.node)?.as_node()?;
+    let expr = |node| {
+      Expr {
+        file: site.file,
+        node,
+      }
+    };
+    if let Some(binding) = Binding::cast(node) {
+      let last = binding.path()?.components().last()?;
+      if component_range(last) != site.name_range {
+        return None;
+      }
+      return Some(infer(db, expr(binding.value()?.syntax().id()), &Env::EMPTY));
+    }
+    let inherit = Inherit::cast(node)?;
+    if let Some(source) = inherit_source(inherit) {
+      return Some(infer(db, expr(source.id()), &Env::EMPTY).attribute(db, name));
+    }
+    let component = inherit
+      .attributes()
+      .find(|component| component_range(*component) == site.name_range)?;
+    Some(infer(
+      db,
+      expr(component_element(component).id()),
+      &Env::EMPTY,
+    ))
+  }
+
+  /// Returns the binding that defines the attribute at `path` below the value
+  /// `root`, if the file it is in still has the text that was evaluated.
+  #[salsa::tracked(returns(copy))]
+  pub fn value_site(db: &dyn Db, root: Root, path: Arc<[String]>) -> Option<Site> {
+    let position = provider(db)?.position(root, &path)?;
+    let name = path.last()?;
+    let file = db.load(&position.file);
+    if file.status(db) != FileStatus::Text
+      || source_hash(file.text(db).as_bytes()) != position.source
+    {
+      return None;
+    }
+    let start = line_index(db, file)
+      .line_range(position.line.checked_sub(1)?)?
+      .start();
+    let offset = start + TextSize::from(position.column.saturating_sub(1));
+    let parsed = parse(db, file);
+    let token = match parsed.token_at_offset(offset) {
+      TokenAtOffset::Single(token) | TokenAtOffset::Between(_, token) => token,
+      TokenAtOffset::None => return None,
+    };
+    // Nix points at the start of `a.b` for both names.
+    std::iter::once(token.parent())
+      .chain(token.parent().ancestors())
+      .find_map(|node| {
+        let component = Binding::cast(node)
+          .and_then(Binding::path)
+          .and_then(|path| {
+            path
+              .components()
+              .find(|component| component.static_name().is_some_and(|found| found == *name))
+          })
+          .or_else(|| {
+            Inherit::cast(node)?
+              .attributes()
+              .find(|component| component.static_name().is_some_and(|found| found == *name))
+          })?;
+        Some(Site {
+          file,
+          node: node.id(),
+          name_range: component_range(component),
+        })
+      })
+  }
+
+  /// Returns the arguments of the function in `file`
+  /// ([`Evaluation::arguments`](super::Evaluation::arguments)).
+  #[salsa::tracked(returns(clone))]
+  pub fn arguments(db: &dyn Db, file: SourceFile) -> Option<FileArguments> {
+    provider(db)?.arguments(file.path(db))
   }
 
   /// Returns what the installed evaluation knows about the name at `path`

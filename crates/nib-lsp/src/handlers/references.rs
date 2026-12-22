@@ -8,7 +8,6 @@ use nib_analysis::{
   Db as _,
   SourceFile,
   nixon::{TextRange, TextSize},
-  types::Root,
 };
 
 use crate::{
@@ -172,13 +171,16 @@ fn definitions(
   else {
     return Vec::new();
   };
-  let Some((root @ Root::Options(_), path)) = evaluated::subject_at(db, file, token) else {
+  let Some((root, path)) = evaluated::subject_at(db, file, token) else {
     return Vec::new();
   };
-  let Some(view) = snapshot.evaluated(root) else {
+  let Some(scope) = root.scope() else {
     return Vec::new();
   };
-  let Some(detail) = view.option_detail(root, &path) else {
+  let Some(view) = snapshot.evaluated(scope) else {
+    return Vec::new();
+  };
+  let Some(detail) = view.option_detail(scope, &path) else {
     return Vec::new();
   };
   let Ok(found) = &detail.value.definitions else {

@@ -9,7 +9,7 @@ use nib_analysis::{
   parse,
   scope::{DefinitionId, Resolution, SiteKind},
   syntax::element_trimmed_range,
-  types::Root,
+  types::{ScopeRoot, Site, eval},
 };
 use nib_lint::hooks::{self, Kind};
 
@@ -116,6 +116,16 @@ impl Handler for Definition {
       && let Some(token) = token
     {
       links = links_of(&snapshot, &at, target, token);
+      let here = links.iter().all(|link| {
+        link.target_uri == at.document.uri
+          && Some(link.target_selection_range) == link.origin_selection_range
+      });
+      if here {
+        let values = value_links(&snapshot, &at, token);
+        if !values.is_empty() {
+          links = values;
+        }
+      }
       if links.is_empty() {
         links = typed_links(&snapshot, &at, token);
       }
@@ -206,12 +216,40 @@ fn typed_links(
   token: TokenNode<'_, '_>,
 ) -> Vec<lsp::LocationLink> {
   let db = &snapshot.db;
-  let (document, lines) = (at.document, &at.lines);
+  let document = at.document;
   // A name in a selection `value.a.b` or `value ? a.b` goes to the sites
   // of the attribute when the type of `value` defines it.
   let field = ide::parameter_for_key(snapshot, document.file, token)
     .or_else(|| evaluated::selected_field(db, document.file, token));
   let sites = field.map_or_else(Vec::new, |field| field.sites);
+  site_links(snapshot, at, token, sites)
+}
+
+/// Returns definition links to the evaluated source of a `context.nix` value,
+/// provided the target file has not changed since evaluation.
+fn value_links(
+  snapshot: &Snapshot,
+  at: &At<'_>,
+  token: TokenNode<'_, '_>,
+) -> Vec<lsp::LocationLink> {
+  let db = &snapshot.db;
+  let found = evaluated::value_at(db, at.document.file, &at.analysis.map, token);
+  let Some((root, path)) = found else {
+    return Vec::new();
+  };
+  let _ = snapshot.value(root, &path);
+  let site = eval::value_site(db, root, path);
+  site_links(snapshot, at, token, site.into_iter().collect())
+}
+
+fn site_links(
+  snapshot: &Snapshot,
+  at: &At<'_>,
+  token: TokenNode<'_, '_>,
+  sites: Vec<Site>,
+) -> Vec<lsp::LocationLink> {
+  let db = &snapshot.db;
+  let (document, lines) = (at.document, &at.lines);
   sites
     .into_iter()
     .map(|site| {
@@ -251,16 +289,20 @@ fn evaluated_links(
   let Some((root, path)) = evaluated::subject_at(db, document.file, token) else {
     return Vec::new();
   };
+  let Some(root) = root.scope() else {
+    return Vec::new();
+  };
   let Some(view) = snapshot.evaluated(root) else {
     return Vec::new();
   };
   let targets = match root {
-    Root::Options(_) => {
+    ScopeRoot::Options(_) => {
       view
+        .evaluation
         .option(root, &path)
         .map_or_else(Vec::new, evaluated::declarations)
     },
-    Root::Packages(_) => {
+    ScopeRoot::Packages(_) => {
       view
         .package_detail(root, &path)
         .and_then(|detail| {

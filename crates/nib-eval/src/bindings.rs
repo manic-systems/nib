@@ -1,11 +1,10 @@
-//! `context.nix` files, which say what a file is when no evaluated
-//! configuration imports it.
 use std::{
   collections::BTreeMap,
+  fs,
   path::{Path, PathBuf},
 };
 
-use nib_analysis::{resolve::resolve_literal, syntax::quote};
+use nib_analysis::{resolve::resolve_literal, syntax::quote, types::source_hash};
 use nib_config::{CONTEXT_NAME, Layer};
 use serde::{Deserialize, Serialize};
 
@@ -42,8 +41,8 @@ pub(crate) fn loader(workspace: &Workspace, file: &Path) -> String {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case", tag = "kind")]
 pub enum Given {
-  /// Non-module argument value, opting matching files out of module fallback.
-  Argument,
+  /// Positional arguments supplied to the file's function.
+  Arguments { count: usize },
   /// Evaluated module-system configuration.
   Module,
 }
@@ -81,6 +80,8 @@ pub struct Unread {
   /// The entry's name as written, or `None` when the file itself failed.
   pub key:     Option<String>,
   pub failure: EvalFailure,
+  /// The [`source_hash`] of the file.
+  pub source:  Option<u64>,
 }
 
 /// The entries of every context file of a workspace.
@@ -147,15 +148,19 @@ impl Query for BindingsQuery {
   ) -> Result<Bindings, EvalError> {
     let mut named = BTreeMap::new();
     let mut found = Bindings::default();
-    let mut record_error =
-      |file: &Path, key: Option<String>, error: EvalError| -> Result<(), EvalError> {
-        found.unread.push(Unread {
-          file: file.to_path_buf(),
-          key,
-          failure: per_file(error)?,
-        });
-        Ok(())
-      };
+    let mut record_error = |file: &Path,
+                            key: Option<String>,
+                            source: Option<u64>,
+                            error: EvalError|
+     -> Result<(), EvalError> {
+      found.unread.push(Unread {
+        file: file.to_path_buf(),
+        key,
+        failure: per_file(error)?,
+        source,
+      });
+      Ok(())
+    };
     let files = workspace.contexts.files();
     for (layer, file) in files.filter(|(_, file)| file.is_file()) {
       let expression = format!("{}.names", loader(workspace, file));
@@ -165,7 +170,8 @@ impl Query for BindingsQuery {
       {
         Ok(names) => names,
         Err(error) => {
-          record_error(file, None, error)?;
+          let source = fs::read(file).ok().map(|text| source_hash(&text));
+          record_error(file, None, source, error)?;
           continue;
         },
       };
@@ -186,6 +192,7 @@ impl Query for BindingsQuery {
         .iter()
         .map(|(_, key)| format!("{{ target }}: target.given {}", quote(key)))
         .collect::<Vec<_>>();
+      let source = fs::read(file).ok().map(|text| source_hash(&text));
       let answers = match backend.eval_all(
         &loader(workspace, file),
         &functions,
@@ -194,7 +201,7 @@ impl Query for BindingsQuery {
       ) {
         Ok(answers) => answers,
         Err(error) => {
-          record_error(file, None, error)?;
+          record_error(file, None, source, error)?;
           continue;
         },
       };
@@ -204,13 +211,13 @@ impl Query for BindingsQuery {
             match decode::<Given>(given) {
               Ok(given) => given,
               Err(error) => {
-                record_error(file, Some(key), error)?;
+                record_error(file, Some(key), source, error)?;
                 continue;
               },
             }
           },
           Err(failure) => {
-            record_error(file, Some(key), EvalError::Evaluation(failure))?;
+            record_error(file, Some(key), source, EvalError::Evaluation(failure))?;
             continue;
           },
         };

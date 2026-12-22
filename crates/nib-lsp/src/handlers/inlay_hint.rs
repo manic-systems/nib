@@ -67,6 +67,9 @@ fn package_hints(
   }
   let mut sets = BTreeMap::<_, (Vec<_>, Vec<_>)>::new();
   for (range, (root, path)) in packages_in(db, document.file, &analysis, wanted) {
+    let Some(root) = root.scope() else {
+      continue;
+    };
     let (ranges, paths) = sets.entry(root).or_default();
     ranges.push(range);
     paths.push(path);

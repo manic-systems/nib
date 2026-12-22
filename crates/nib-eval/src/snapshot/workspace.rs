@@ -9,11 +9,28 @@ use std::{
 
 use nib_analysis::{
   module::Segment,
-  types::{Evaluation, FileScopes, Inline, Name, Problem, Root, Scope, ScopeId, Submodule, Type},
+  types::{
+    Evaluation,
+    FileArguments,
+    FileScopes,
+    Inline,
+    Name,
+    Problem,
+    Root,
+    Scope,
+    ScopeId,
+    ScopeRoot,
+    SourcePosition,
+    Submodule,
+    Type,
+  },
 };
 
-use super::EvalSnapshot;
-use crate::bindings::{Binding, Bindings, Given};
+use super::{EvalSnapshot, problems::unread};
+use crate::{
+  bindings::{Binding, Bindings, Given},
+  values::ContextValues,
+};
 
 /// Everything evaluated in a workspace.
 #[derive(Clone, Default)]
@@ -24,6 +41,9 @@ pub struct WorkspaceEvaluation {
   // The scopes of the entries that name an evaluated configuration, by the
   // path of the entry.
   scopes:   HashMap<PathBuf, ScopeId>,
+  // What is wrong with the entries of the context files.
+  unread:   HashMap<PathBuf, Vec<Problem>>,
+  values:   Option<ContextValues>,
 }
 
 /// How a file's context is resolved, in precedence order.
@@ -48,8 +68,14 @@ struct Entry<'a> {
 }
 
 impl WorkspaceEvaluation {
+  /// Creates a workspace evaluation. Without `values`, `context.nix` argument
+  /// values are not probed.
   #[must_use]
-  pub fn new(targets: Vec<Arc<EvalSnapshot>>, bindings: Arc<Bindings>) -> Self {
+  pub fn new(
+    targets: Vec<Arc<EvalSnapshot>>,
+    bindings: Arc<Bindings>,
+    values: Option<ContextValues>,
+  ) -> Self {
     let scopes = bindings
       .entries
       .iter()
@@ -63,17 +89,20 @@ impl WorkspaceEvaluation {
       .collect();
     Self {
       targets,
+      unread: unread(&bindings),
       bindings,
       scopes,
+      values,
     }
   }
 
   #[must_use]
   pub fn has(&self, root: Root) -> bool {
-    self.of(root).is_some()
+    root.scope().is_some_and(|scope| self.of(scope).is_some())
+      || self.values.as_ref().is_some_and(|values| values.has(root))
   }
 
-  fn of(&self, root: Root) -> Option<&EvalSnapshot> {
+  fn of(&self, root: ScopeRoot) -> Option<&EvalSnapshot> {
     self
       .targets
       .iter()
@@ -124,27 +153,35 @@ impl WorkspaceEvaluation {
 
 impl Evaluation for WorkspaceEvaluation {
   fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
-    self.of(root)?.type_at(root, path)
+    let Some(scope) = root.scope() else {
+      return self.values.as_ref()?.type_at(root, path);
+    };
+    self.of(scope)?.type_at(scope, path)
   }
 
   fn name(&self, root: Root, path: &[String]) -> Option<Name> {
-    self.of(root)?.name(root, path)
+    let scope = root.scope()?;
+    self.of(scope)?.name(scope, path)
   }
 
   fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
-    self.of(root)?.names(root, path)
+    let Some(scope) = root.scope() else {
+      return self.values.as_ref()?.names(root, path);
+    };
+    self.of(scope)?.names(scope, path)
   }
 
   fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
-    self.of(root)?.submodule(root, path)
+    let scope = root.scope()?;
+    self.of(scope)?.submodule(scope, path)
   }
 
   fn resolve(&self, scope: ScopeId, path: &[Segment]) -> Option<Arc<[String]>> {
-    self.of(Root::Options(scope))?.resolve(scope, path)
+    self.of(ScopeRoot::Options(scope))?.resolve(scope, path)
   }
 
   fn scope(&self, id: ScopeId) -> Option<Scope> {
-    self.of(Root::Options(id))?.scope(id)
+    self.of(ScopeRoot::Options(id))?.scope(id)
   }
 
   fn file_scopes(&self, file: &Path) -> FileScopes {
@@ -196,7 +233,7 @@ impl Evaluation for WorkspaceEvaluation {
       })
       | Claim::Directory(Entry {
         scope: Some(scope), ..
-      }) => self.of(Root::Options(scope)),
+      }) => self.of(ScopeRoot::Options(scope)),
       _ => self.ambient().next(),
     };
     Some(target?.packages())
@@ -204,12 +241,36 @@ impl Evaluation for WorkspaceEvaluation {
 
   fn problems(&self, file: &Path) -> Vec<Problem> {
     let mut problems = Vec::new();
-    for problem in self.targets.iter().flat_map(|target| target.problems(file)) {
+    let unread = self.unread.get(file).into_iter().flatten().cloned();
+    let targets = self.targets.iter().flat_map(|target| target.problems(file));
+    for problem in unread.chain(targets) {
       // Deduplicate identical diagnostics from configurations sharing a module.
       if !problems.contains(&problem) {
         problems.push(problem);
       }
     }
     problems
+  }
+
+  fn arguments(&self, file: &Path) -> Option<FileArguments> {
+    let context = self.values.as_ref()?;
+    let (ids, directory) = context
+      .own_arguments(file)
+      .map(|ids| (ids, false))
+      .or_else(|| {
+        match self.claim(file) {
+          Claim::Exact(entry) => Some((context.arguments_of(entry.binding)?, false)),
+          Claim::Directory(entry) => Some((context.arguments_of(entry.binding)?, true)),
+          Claim::Imported { .. } | Claim::Ambient => None,
+        }
+      })?;
+    Some(FileArguments {
+      values: ids.into_iter().map(Root::Value).collect(),
+      directory,
+    })
+  }
+
+  fn position(&self, root: Root, path: &[String]) -> Option<SourcePosition> {
+    self.values.as_ref()?.position(root, path)
   }
 }

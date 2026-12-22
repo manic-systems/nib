@@ -22,6 +22,7 @@ use nib_analysis::{
     Root,
     Scope,
     ScopeId,
+    ScopeRoot,
     Submodule,
     Type,
   },
@@ -188,9 +189,9 @@ impl EvalSnapshot {
     self.views.iter().find(|view| view.id.0 == id)
   }
 
-  fn scope_view(&self, root: Root) -> Option<&View> {
+  fn scope_view(&self, root: ScopeRoot) -> Option<&View> {
     match root {
-      Root::Options(id) | Root::Packages(id) => self.view(id.0),
+      ScopeRoot::Options(id) | ScopeRoot::Packages(id) => self.view(id.0),
     }
   }
 
@@ -211,13 +212,13 @@ impl EvalSnapshot {
 
   /// Whether `root` is one of this evaluation.
   #[must_use]
-  pub fn has(&self, root: Root) -> bool {
+  pub fn has(&self, root: ScopeRoot) -> bool {
     self.scope_view(root).is_some()
   }
 
   /// Returns the nested configurations that lead to `root`, outermost first.
   #[must_use]
-  pub fn instances(&self, root: Root) -> &[Instance] {
+  pub fn instances(&self, root: ScopeRoot) -> &[Instance] {
     self
       .scope_view(root)
       .map_or(&[], |view| view.instances.as_slice())
@@ -226,8 +227,8 @@ impl EvalSnapshot {
   /// Returns the option at `path` below `root`, placeholders matching any
   /// name.
   #[must_use]
-  pub fn option(&self, root: Root, path: &[String]) -> Option<&OptionInfo> {
-    let Root::Options(id) = root else {
+  pub fn option(&self, root: ScopeRoot, path: &[String]) -> Option<&OptionInfo> {
+    let ScopeRoot::Options(id) = root else {
       return None;
     };
     self.view(id.0)?.option(path)
@@ -552,29 +553,29 @@ impl View {
 impl EvalSnapshot {
   /// Returns the type of the value at `path` below `root`.
   #[must_use]
-  pub fn type_at(&self, root: Root, path: &[String]) -> Option<Type> {
+  pub fn type_at(&self, root: ScopeRoot, path: &[String]) -> Option<Type> {
     let view = self.scope_view(root)?;
     match root {
-      Root::Options(_) => view.config_type(path),
-      Root::Packages(_) => view.packages_type(path),
+      ScopeRoot::Options(_) => view.config_type(path),
+      ScopeRoot::Packages(_) => view.packages_type(path),
     }
   }
 
   /// Looks up a name below `root`.
   #[must_use]
-  pub fn name(&self, root: Root, path: &[String]) -> Option<Name> {
+  pub fn name(&self, root: ScopeRoot, path: &[String]) -> Option<Name> {
     let view = self.scope_view(root)?;
     match root {
-      Root::Options(_) => view.option_name(path),
-      Root::Packages(_) => view.package_name(path),
+      ScopeRoot::Options(_) => view.option_name(path),
+      ScopeRoot::Packages(_) => view.package_name(path),
     }
   }
 
   /// Returns direct child names below `path`.
   #[must_use]
-  pub fn names(&self, root: Root, path: &[String]) -> Option<Arc<[String]>> {
+  pub fn names(&self, root: ScopeRoot, path: &[String]) -> Option<Arc<[String]>> {
     let view = self.scope_view(root)?;
-    if !matches!(root, Root::Options(_)) {
+    if matches!(root, ScopeRoot::Packages(_)) {
       if !path.is_empty() {
         return None;
       }
@@ -591,8 +592,8 @@ impl EvalSnapshot {
 
   /// Returns the submodule the value at `path` below `root` is.
   #[must_use]
-  pub fn submodule(&self, root: Root, path: &[String]) -> Option<Submodule> {
-    let Root::Options(id) = root else {
+  pub fn submodule(&self, root: ScopeRoot, path: &[String]) -> Option<Submodule> {
+    let ScopeRoot::Options(id) = root else {
       return None;
     };
     let Step::Node(_, Some(shape)) = self.view(id.0)?.find(path) else {

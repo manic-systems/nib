@@ -17,10 +17,12 @@ mod generated;
 pub mod infer;
 pub mod model;
 pub mod text;
+mod values;
 
 pub use apply::{apply, parameter_of, result_of};
 pub use eval::{
   Evaluation,
+  FileArguments,
   FileScopes,
   Inline,
   ModuleArguments,
@@ -29,8 +31,11 @@ pub use eval::{
   Root,
   Scope,
   ScopeId,
+  ScopeRoot,
   Severity,
+  SourcePosition,
   Submodule,
+  ValueId,
   source_hash,
 };
 pub use infer::{builtins_type, definition_type, file_type, infer, parameter_type, root_expr};
@@ -51,6 +56,7 @@ pub use model::{
 };
 use nixon::{Element, ElementId, TextRange, ast::AstNode as _};
 pub use text::{Limits, parse_signature, parse_type, show};
+pub use values::{value_of, value_of_argument, value_of_definition, values_in};
 
 use crate::{
   Db,

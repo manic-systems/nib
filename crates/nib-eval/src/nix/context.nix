@@ -1,4 +1,4 @@
-# Loads one `context.nix` file, mapping paths to configurations or non-module
+# Loads one `context.nix` file, mapping paths to configurations or function
 # arguments. Accepts a set or a function of `{ flake, root }`.
 {
   file,
@@ -9,8 +9,10 @@
 let
   inherit (builtins)
     attrNames
+    elemAt
     isFunction
     isList
+    length
     ;
   arguments = {
     inherit flake;
@@ -24,18 +26,34 @@ let
       entry = entries.${name};
     in
     if isList entry then
-      { kind = "argument"; }
+      {
+        kind = "arguments";
+        values = entry;
+      }
     else if isConfiguration entry then
       {
         kind = "module";
         value = entry;
       }
     else
-      { kind = "argument"; };
+      {
+        kind = "arguments";
+        values = [ entry ];
+      };
 in
 {
+  inherit arguments;
   names = attrNames entries;
   # Forces no more of an entry than what kind it is.
-  given = name: { inherit (normalise name) kind; };
+  given =
+    name:
+    let
+      entry = normalise name;
+    in
+    {
+      inherit (entry) kind;
+    }
+    // (if entry ? values then { count = length entry.values; } else { });
+  argument = name: elemAt (normalise name).values;
   module = name: (normalise name).value;
 }

@@ -43,7 +43,7 @@ use nib_analysis::{
   resolve::resolve_literal,
   scope::{DefinitionKind, ScopeId, ScopeKind},
   syntax::{inherit_source, previous_significant},
-  types::{Field, Root, Type, eval, type_of},
+  types::{Field, Root, Type, eval, type_of, value_of},
 };
 use nib_eval::{Builtin, Builtins};
 use nib_lint::hooks::{self, Kind};
@@ -354,7 +354,11 @@ fn complete(input: &Input<'_>, space: bool) -> Option<Found> {
       incomplete = cut;
       items
     },
-    Context::Inherit { inherit } => inherited(input, inherit, range),
+    Context::Inherit { inherit } => {
+      let (items, cut) = inherited(input, inherit, range);
+      incomplete = cut;
+      items
+    },
     Context::Parameters { lambda } => {
       let (items, cut) = parameters::complete(input, lambda, range, prefix);
       incomplete = cut;
@@ -760,16 +764,32 @@ fn attribute(
   // The path's components before the dot nearest the cursor; a component
   // being typed starts after it.
   let mut current = type_of(input.db, input.file, value.id());
+  let mut names = Some(Vec::new());
   for component in path.into_iter().flat_map(AttributePath::components) {
     if component.range().end() >= input.offset {
       break;
     }
-    current = component.static_name().map_or_else(
+    let name = component.static_name();
+    current = name.as_ref().map_or_else(
       || current.dynamic_attribute(input.db),
-      |name| current.attribute(input.db, &name),
+      |name| current.attribute(input.db, name),
     );
+    names = names
+      .zip(name)
+      .map(|(names, name)| [names, vec![name.into_owned()]].concat());
   }
-  member_items(input, &current, prefix)
+  let pending = names.is_some_and(|names| request_value(input, value, &names));
+  let (items, cut) = member_items(input, &current, prefix);
+  (items, cut || pending)
+}
+
+/// Lazy probing of `names` beneath `node` if `node` resolves to a
+/// `context.nix` value; returns `true` if the result is still pending.
+fn request_value(input: &Input<'_>, node: Node<'_, '_>, names: &[String]) -> bool {
+  value_of(input.db, input.file, node.id()).is_some_and(|(root, path)| {
+    let path = [&path, names].concat();
+    input.snapshot.value(root, &path).is_none()
+  })
 }
 
 /// The most attributes of one value offered at once: `pkgs` has tens of
@@ -963,7 +983,7 @@ fn given_names(set: Node<'_, '_>, word: TextRange) -> HashSet<String> {
   given
 }
 
-fn inherited(input: &Input<'_>, inherit: Inherit<'_, '_>, word: TextRange) -> Vec<Item> {
+fn inherited(input: &Input<'_>, inherit: Inherit<'_, '_>, word: TextRange) -> (Vec<Item>, bool) {
   let mut listed = HashSet::new();
   for component in inherit.attributes() {
     if !component.range().contains_range(word)
@@ -972,12 +992,16 @@ fn inherited(input: &Input<'_>, inherit: Inherit<'_, '_>, word: TextRange) -> Ve
       listed.insert(name.into_owned());
     }
   }
-  let mut items = inherit_source(inherit).map_or_else(
-    || inherit_scope_items(input, inherit),
-    |source| member_items(input, &type_of(input.db, input.file, source.id()), "").0,
+  let (mut items, incomplete) = inherit_source(inherit).map_or_else(
+    || (inherit_scope_items(input, inherit), false),
+    |source| {
+      let pending = request_value(input, source, &[]);
+      let (items, cut) = member_items(input, &type_of(input.db, input.file, source.id()), "");
+      (items, cut || pending)
+    },
   );
   items.retain(|item| !listed.contains(&item.label));
-  items
+  (items, incomplete)
 }
 
 /// The names a plain `inherit` can read: those of the scope around its

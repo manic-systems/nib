@@ -9,6 +9,7 @@ pub mod graph;
 pub mod instances;
 pub mod options;
 pub mod packages;
+pub mod values;
 
 use std::sync::LazyLock;
 
@@ -46,6 +47,7 @@ pub(crate) static SCRIPTS: LazyLock<Digest> = LazyLock::new(|| {
     packages::PACKAGES_NIX,
     packages::PACKAGE_NIX,
     packages::VERSIONS_NIX,
+    values::VALUE_NIX,
     crate::bindings::CONTEXT_NIX,
     crate::environment::ENVIRONMENT_NIX,
     crate::target::CONFIGURATIONS_NIX,
@@ -61,7 +63,7 @@ pub const MAX_RENDERED: usize = 4096;
 #[must_use]
 pub fn expression(query: &str, target: &Target, args: &impl Serialize) -> String {
   format!(
-    "({query}) {{ target = {}; render = ({RENDER_NIX}); args = {}; }}",
+    "({query}) {{ target = {}; render = ({RENDER_NIX}).full; args = {}; }}",
     target.expression,
     json_literal(args)
   )
@@ -126,7 +128,7 @@ pub trait Script: Query + Clone {
   #[must_use]
   fn function(&self, target: &str) -> String {
     format!(
-      "{{ target }}: ({}) {{ target = {target}; render = ({RENDER_NIX}); args = {}; }}",
+      "{{ target }}: ({}) {{ target = {target}; render = ({RENDER_NIX}).full; args = {}; }}",
       Self::SOURCE,
       json_literal(&self.args())
     )

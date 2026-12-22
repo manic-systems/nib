@@ -7,7 +7,7 @@ use nixon::{ElementId, TextRange};
 use super::{
   Root,
   bounds::{MAX_ENV_DEPTH, MAX_MATCH_FIELDS, MAX_UNION},
-  eval::type_at,
+  eval::{type_at, value_site},
   infer::{infer, select_or},
 };
 use crate::{Db, SourceFile};
@@ -30,7 +30,9 @@ pub struct Site {
 }
 
 impl Site {
-  fn doc_comment(self, db: &dyn Db) -> Option<Doc> {
+  /// Returns the doc comment there, following a plain `inherit`.
+  #[must_use]
+  pub fn doc_comment(self, db: &dyn Db) -> Option<Doc> {
     let parsed = crate::parse(db, self.file);
     let node = parsed.document().element(self.node)?.as_node()?;
     if let Some(text) = crate::syntax::doc_comment(node) {
@@ -147,7 +149,8 @@ impl Field {
   }
 
   /// Falls back to the first definition's doc comment, following
-  /// `inherit` to the original binding if needed.
+  /// `inherit` to the original binding if needed, and an evaluated value to
+  /// the source it was defined in.
   #[must_use]
   pub fn doc(&self, db: &dyn Db) -> Option<Doc> {
     self.follow(db, |field| {
@@ -155,6 +158,12 @@ impl Field {
         .doc
         .clone()
         .or_else(|| field.sites.first()?.doc_comment(db))
+        .or_else(|| {
+          let Lazy::Eval(root @ Root::Value(_), path) = &field.value else {
+            return None;
+          };
+          value_site(db, *root, Arc::clone(path))?.doc_comment(db)
+        })
     })
   }
 

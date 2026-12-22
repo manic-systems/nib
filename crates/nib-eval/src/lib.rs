@@ -27,6 +27,7 @@ pub mod snapshot;
 pub use nib_analysis::store;
 pub mod target;
 #[cfg(test)] mod testing;
+pub mod values;
 pub mod workspace;
 
 use std::{
