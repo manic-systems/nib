@@ -27,9 +27,11 @@ let
     concatStringsSep
     deepSeq
     elem
+    elemAt
     attrNames
     concatMap
     filter
+    genList
     isAttrs
     isList
     isString
@@ -186,8 +188,34 @@ let
       else
         addErrorContext "nib-option: ${dotted}" (deepSeq described described)
     ) (attrNames set);
+  # The outer path of a nested configuration, from its `_module.args` location.
+  path =
+    let
+      loc = attempt (target.options._module.args.loc or [ ]);
+      count =
+        if isList loc && length loc >= 2 then
+          length loc - 2
+        else
+          0;
+    in
+    genList (index: elemAt loc index) count;
+  # Strip the enclosing configuration's prefix length from each option's `loc`
+  # (by segment count rather than name, since list-element names include
+  # definition locations).
+  relative =
+    let
+      count = length path;
+    in
+    option:
+    if count == 0 then
+      option
+    else
+      option
+      // {
+        loc = genList (index: elemAt option.loc (count + index)) (length option.loc - count);
+      };
   # `mkRemovedOptionModule` keeps its message in an assertion.
-  prefix = "The option definition `";
+  removedPrefix = "The option definition `";
   removed =
     if !args.removed then
       [ ]
@@ -198,13 +226,17 @@ let
           if !isList assertions then
             [ ]
           else
-            filter (message: isString message && substring 0 (stringLength prefix) message == prefix) (
+            filter (
+              message:
+              isString message
+              && substring 0 (stringLength removedPrefix) message == removedPrefix
+            ) (
               map (assertion: attempt assertion.message) assertions
             );
       in
       addErrorContext "nib-removed" (deepSeq messages messages);
 in
 {
-  options = walk 0 (if target.class == null then [ ] else [ target.class ]) [ ] target.options;
+  options = map relative (walk 0 target.classes path target.options);
   inherit removed;
 }

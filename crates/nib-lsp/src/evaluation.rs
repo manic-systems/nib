@@ -18,7 +18,6 @@ use nib_config::EvalSection;
 use nib_eval::{
   Cancel,
   query::{
-    ModuleGraphQuery,
     OptionDetailQuery,
     PackageDetailQuery,
     PackageVersionQuery,
@@ -27,7 +26,7 @@ use nib_eval::{
   },
   session::{Cached, Event, Query, Session},
   snapshot::{Answers, EvalSnapshot, WorkspaceEvaluation, entry_file},
-  target::Target,
+  target::{Instance, Target},
 };
 
 use crate::{
@@ -102,6 +101,15 @@ impl Evaluated {
     self.evaluation.option(root, path)
   }
 
+  // The configuration `root` belongs to, which can be nested in `target`.
+  fn target(&self, target: &Target, root: Root) -> Target {
+    self
+      .evaluation
+      .instances(root)
+      .iter()
+      .fold(target.clone(), |target, instance| target.nested(instance))
+  }
+
   /// Returns the stored detail of the option at `path` below `root`, asking
   /// for a fresh one in the background when it is missing or stale.
   #[must_use]
@@ -117,8 +125,14 @@ impl Evaluated {
       .zip(&template_path)
       .any(|(segment, template)| segment == template && is_placeholder(template));
     let instance_path = is_instance.then(|| path.to_vec());
-    let key = path.join(".");
-    let template_key = template_path.join(".");
+    let prefix = self
+      .evaluation
+      .instances(root)
+      .iter()
+      .flat_map(Instance::path)
+      .collect::<Vec<_>>();
+    let key = [&prefix, path].concat().join(".");
+    let template_key = [prefix, template_path.clone()].concat().join(".");
     self.detail(
       root,
       true,
@@ -172,16 +186,17 @@ impl Evaluated {
   #[must_use]
   pub(crate) fn package_versions(
     &self,
-    _root: Root,
+    root: Root,
     paths: &[Arc<[String]>],
   ) -> Vec<Option<String>> {
     match &self.source {
       Source::Session { session, target } => {
+        let target = self.target(target, root);
         let queries = paths
           .iter()
           .map(|path| {
             PackageVersionQuery {
-              target: target.as_ref().clone(),
+              target: target.clone(),
               path:   path.to_vec(),
             }
           })
@@ -214,14 +229,14 @@ impl Evaluated {
   /// `given`).
   fn detail<Q: Query>(
     &self,
-    _root: Root,
+    root: Root,
     refresh: bool,
     ask: impl FnOnce(Target) -> Q,
     given: impl FnOnce(&GivenEvaluation) -> Option<&Q::Output>,
   ) -> Option<Cached<Q::Output>> {
     match &self.source {
       Source::Session { session, target } => {
-        let query = ask(target.as_ref().clone());
+        let query = ask(self.target(target, root));
         let cached = session.cached(&query);
         if refresh && !cached.as_ref().is_some_and(|cached| cached.fresh) {
           session.refresh(query);
@@ -260,7 +275,6 @@ struct Folder {
   /// diagnostics.
   pending_refresh: Option<bool>,
   view:            Option<Evaluated>,
-  graph_failed:    bool,
 }
 
 impl Folder {
@@ -269,10 +283,7 @@ impl Folder {
     let Source::Session { session, target } = &view.source else {
       return;
     };
-    let mut answers = nib_eval::snapshot::cached(session, target);
-    if self.graph_failed {
-      answers.graph_failed();
-    }
+    let answers = nib_eval::snapshot::cached(session, target);
     Arc::make_mut(&mut view.evaluation).update(answers, &session.workspace().root, &view.entry);
   }
 
@@ -440,7 +451,6 @@ impl Evaluations {
         session: SessionState::Opening,
         pending_refresh: None,
         view: None,
-        graph_failed: false,
       };
       let section = section.clone();
       let events = sender.clone();
@@ -551,9 +561,6 @@ impl Evaluations {
         else {
           return update;
         };
-        if event.kind == ModuleGraphQuery::KIND {
-          folder.graph_failed = event.error.is_some();
-        }
         if let Some(error) = &event.error {
           update.messages.push(format!(
             "evaluating the {} of {} failed: {error}",
@@ -563,6 +570,11 @@ impl Evaluations {
         }
         // Details are read when asked for; the rest makes the evaluation.
         if nib_eval::snapshot::feeds(event.kind) {
+          if let Some(Source::Session { session, target }) =
+            folder.view.as_ref().map(|view| &view.source)
+          {
+            nib_eval::snapshot::refresh_found(session, target, &event);
+          }
           folder.refresh_view();
           self.rebuild();
           update.changed = true;

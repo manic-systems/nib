@@ -6,6 +6,7 @@
 pub mod arguments;
 pub mod diagnostics;
 pub mod graph;
+pub mod instances;
 pub mod options;
 pub mod packages;
 
@@ -39,6 +40,7 @@ pub(crate) static SCRIPTS: LazyLock<Digest> = LazyLock::new(|| {
     diagnostics::CHECKS_NIX,
     diagnostics::TOPLEVEL_NIX,
     graph::GRAPH_NIX,
+    instances::INSTANCES_NIX,
     options::OPTIONS_NIX,
     options::OPTION_NIX,
     packages::PACKAGES_NIX,
@@ -247,13 +249,13 @@ macro_rules! target_query {
       const KIND: &'static str = $kind;
 
       fn identity(&self) -> String {
-        [self.target.configuration.id() $(, self.$field.join("."))*].join(" ")
+        [self.target.id() $(, self.$field.join("."))*].join(" ")
       }
 
       fn key_digest(&self) -> Digest {
         hash_key(&(
           Self::KIND,
-          &self.target.configuration
+          self.target.key()
           $(, &self.$field)*
         ))
       }
@@ -305,11 +307,11 @@ macro_rules! script_query {
       const KIND: &'static str = $kind;
 
       fn identity(&self) -> String {
-        self.target.configuration.id()
+        self.target.id()
       }
 
       fn key_digest(&self) -> Digest {
-        hash_key(&(Self::KIND, &self.target.configuration))
+        hash_key(&(Self::KIND, self.target.key()))
       }
 
       fn evaluate(
@@ -342,6 +344,9 @@ script_query! {
 
   /// The names a configuration passes its modules.
   ModuleArgumentsQuery = "module-arguments", nib_analysis::types::ModuleArguments {}
+
+  /// The configurations of other module systems inside this one.
+  InstancesQuery = "instances", Vec<crate::target::Instance> {}
 }
 
 target_query! {
@@ -381,13 +386,13 @@ impl Query for OptionDetailQuery {
 
   fn identity(&self) -> String {
     let path = self.instance_path.as_deref().unwrap_or(&self.template_path);
-    format!("{} {}", self.target.configuration.id(), path.join("."))
+    format!("{} {}", self.target.id(), path.join("."))
   }
 
   fn key_digest(&self) -> Digest {
     hash_key(&(
       Self::KIND,
-      &self.target.configuration,
+      self.target.key(),
       &self.template_path,
       &self.instance_path,
     ))

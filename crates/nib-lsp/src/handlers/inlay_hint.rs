@@ -2,7 +2,7 @@
 //! Package hints show the evaluated version after each package name.
 
 use std::{
-  sync::Arc,
+  collections::BTreeMap,
   time::{Duration, UNIX_EPOCH},
 };
 
@@ -62,22 +62,22 @@ fn package_hints(
   let Some(analysis) = Analysis::of(snapshot, document) else {
     return Vec::new();
   };
-  let found = packages_in(db, document.file, &analysis, wanted);
-  if found.is_empty() {
+  if snapshot.evaluations.is_empty() {
     return Vec::new();
   }
-  let root = found[0].1.0;
-  let Some(view) = snapshot.evaluated(root) else {
-    return Vec::new();
-  };
-  let paths = found
-    .iter()
-    .map(|(_, (_, path))| Arc::clone(path))
-    .collect::<Vec<_>>();
-  found
-    .iter()
-    .map(|(range, _)| *range)
-    .zip(view.package_versions(root, &paths))
+  let mut sets = BTreeMap::<_, (Vec<_>, Vec<_>)>::new();
+  for (range, (root, path)) in packages_in(db, document.file, &analysis, wanted) {
+    let (ranges, paths) = sets.entry(root).or_default();
+    ranges.push(range);
+    paths.push(path);
+  }
+  sets
+    .into_iter()
+    .filter_map(|(root, (ranges, paths))| {
+      let versions = snapshot.evaluated(root)?.package_versions(root, &paths);
+      Some(ranges.into_iter().zip(versions))
+    })
+    .flatten()
     .filter_map(|(range, version)| {
       Some(lsp::InlayHint {
         position:      lines.position(range.end()),
