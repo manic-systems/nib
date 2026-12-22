@@ -20,7 +20,7 @@ struct Selection {
 
 pub(super) fn actions(cursor: &super::Cursor<'_>) -> Vec<lsp::CodeAction> {
   let (snapshot, document) = (cursor.snapshot, cursor.document);
-  if !nib_eval::enabled(&snapshot.eval) {
+  if !nib_eval::enabled() {
     return Vec::new();
   }
   let Some(drv) = cursor.drv else {
@@ -64,7 +64,7 @@ pub(super) fn run(
     .ok_or_else(|| Error::invalid_params("expected a package selection".to_owned()))?;
   let document = snapshot.document(&arg.uri)?.clone();
   let eval = std::sync::Arc::clone(&snapshot.eval);
-  if !nib_eval::enabled(&eval) {
+  if !nib_eval::enabled() {
     return Err(Error::request_failed("evaluation disabled".to_owned()));
   }
   let db = &snapshot.db;

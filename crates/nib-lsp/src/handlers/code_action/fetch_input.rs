@@ -28,7 +28,7 @@ pub(crate) fn command(
 #[must_use]
 pub(super) fn actions(cursor: &super::Cursor<'_>) -> Vec<lsp::CodeAction> {
   let (snapshot, document) = (cursor.snapshot, cursor.document);
-  if !is_flake(&document.path) || !snapshot.eval.enable {
+  if !is_flake(&document.path) || !nib_eval::enabled() {
     return Vec::new();
   }
   let Some(directory) = document.path.parent() else {

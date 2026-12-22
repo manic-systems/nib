@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::{Config, ConfigError, Layers, Origin};
+use crate::{Config, ConfigError, Layer, Layers, Origin};
 
 /// How editor configuration combines with `nib.toml` files.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -117,8 +117,11 @@ impl EditorSettings {
   ) -> Result<Layers, ConfigError> {
     let mut layers = Layers::default();
     let files = |layers: &mut Layers| -> Result<(), ConfigError> {
-      for file in user.iter().map(PathBuf::as_path).chain(project) {
-        layers.add_file(file)?;
+      for file in user {
+        layers.add_file(file, Layer::User)?;
+      }
+      if let Some(project) = project {
+        layers.add_file(project, Layer::Project)?;
       }
       Ok(())
     };
@@ -143,7 +146,9 @@ impl EditorSettings {
   ) -> Result<(), ConfigError> {
     match &self.configuration {
       None => Ok(()),
-      Some(EditorConfiguration::Path(path)) => layers.add_required_file(&resolve(path)),
+      Some(EditorConfiguration::Path(path)) => {
+        layers.add_required_file(&resolve(path), Layer::User)
+      },
       Some(EditorConfiguration::Inline(table)) => {
         layers.add_table(table.clone(), Origin::Editor);
         Ok(())

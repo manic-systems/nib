@@ -37,7 +37,7 @@ use crate::{
 /// How the server evaluates configurations.
 #[derive(Clone, Debug, Default)]
 pub enum EvaluationSource {
-  /// Evaluate each folder's configuration, unless `[eval]` disables it.
+  /// Evaluate each folder's configuration, unless `NIB_EVAL=0`.
   #[default]
   Evaluate,
   /// Skip evaluation and install no evaluation snapshot.
@@ -343,7 +343,7 @@ impl Evaluations {
         }
         return update;
       },
-      EvaluationSource::Evaluate if !nib_eval::enabled(section) => {
+      EvaluationSource::Evaluate if !nib_eval::enabled() => {
         if !self.folders.is_empty() {
           self.stop_folders();
           self.rebuild();

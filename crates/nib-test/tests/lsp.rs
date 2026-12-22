@@ -520,7 +520,7 @@ fn config_changed(client: &TestClient, path: &Path) {
 #[test]
 fn config_reload_changes_diagnostics() {
   let scratch = Scratch::new();
-  let config = scratch.write("nib.toml", "");
+  let config = scratch.write(".nib.toml", "");
   let path = scratch.write("main.nix", "let a = 1; in 2\n");
   let mut client = client(scratch.path(), vec![]);
   // Indexing publishes diagnostics too. Let it finish before isolating config
@@ -691,7 +691,7 @@ fn pipe_operators_follow_the_probe() {
 #[test]
 fn fallback_warning_is_shown_once() {
   let scratch = Scratch::new();
-  let config = scratch.write("nib.toml", "");
+  let config = scratch.write(".nib.toml", "");
   let given = GivenBuiltins {
     resolution: nib_eval::Resolution {
       builtins:       nib_eval::static_builtins(),

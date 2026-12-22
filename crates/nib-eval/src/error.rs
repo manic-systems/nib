@@ -6,7 +6,7 @@ use crate::EvalFailure;
 #[derive(Debug, flub::Error)]
 pub enum EvalError {
   /// Evaluation is turned off, so an explicit request cannot run either.
-  #[error("evaluation is disabled by `[eval] enable = false`")]
+  #[error("evaluation is disabled by `NIB_EVAL=0`")]
   Disabled,
   /// The configured binary could not be resolved to an executable.
   #[error("`{binary}` not found")]

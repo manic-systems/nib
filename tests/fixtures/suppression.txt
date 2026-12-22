@@ -4,7 +4,7 @@
 let
   dead = with { a = 1; }; 2; # nib: ignore
 in 3
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap
@@ -18,7 +18,7 @@ no diagnostics
 let
   dead = 1;
 in with { a = 1; }; 2
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap
@@ -32,7 +32,7 @@ no diagnostics
 let
   dead = 1;
 in with { a = 1; }; 2
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap
@@ -53,7 +53,7 @@ with { a = 1; }; 2
 # nib-test: eval
 # nib: ignore[unused-with]
 with { a = 1; }; 2
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap
@@ -66,7 +66,7 @@ no diagnostics
 let
   dead = with { a = 1; }; 2; # nib: ignore[unused-binding]
 in 3
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap
@@ -89,7 +89,7 @@ in 3
 let
   dead = with { a = 1; }; 2; # nib: ignore[unused-binding, unused-with]
 in 3
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap
@@ -104,7 +104,7 @@ let
   alive = 1;
   dead = 2;
 in alive
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap
@@ -128,7 +128,7 @@ in alive
 let
   dead = 1; # nib: ignore[unused-with]
 in 2
-//- nib.toml
+//- .nib.toml
 [lint]
 select = ["unused-binding", "unused-with"]
 //- expected.snap

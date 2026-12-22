@@ -45,7 +45,7 @@ pub(crate) use snapshot::{Client, Document, Snapshot};
 #[derive(Clone, Debug, Default)]
 pub struct ServerOptions {
   /// Restrict linting to these rules or categories plus syntax rules.
-  /// Overrides the selection in `nib.toml`, like `nib check --only`.
+  /// Ignores configuration files, like `nib check --only`.
   pub only:        Option<Vec<String>>,
   /// Builtin source. Defaults to the configured Nix binary.
   pub builtins:    BuiltinsSource,
@@ -56,7 +56,7 @@ pub struct ServerOptions {
   /// Fixed time for time-sensitive results such as lock ages.
   /// Defaults to the system clock.
   pub clock:       Option<std::time::SystemTime>,
-  /// User configuration files in increasing precedence, below `nib.toml`.
+  /// User configuration files in increasing precedence, below the project's.
   /// Defaults to none. [`run_stdio`] uses [`nib_config::user_files`].
   pub user_config: Vec<std::path::PathBuf>,
 }

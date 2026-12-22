@@ -1,7 +1,7 @@
 === backward
 //- default.nix
 let f = x: x; in f <| 1
-//- nib.toml
+//- .nib.toml
 # A Nix without the experimental feature.
 [eval]
 pipe-operators = false
@@ -15,7 +15,7 @@ default.nix:1:20: error[pipe-operator-disabled]: `<|` requires `pipe-operators`
 === chain
 //- default.nix
 let f = x: x; in 1 |> f |> f
-//- nib.toml
+//- .nib.toml
 # A Nix without the experimental feature.
 [eval]
 pipe-operators = false
@@ -33,7 +33,7 @@ default.nix:1:25: error[pipe-operator-disabled]: `|>` requires `pipe-operators`
 === forward
 //- default.nix
 let f = x: x; in 1 |> f
-//- nib.toml
+//- .nib.toml
 # A Nix without the experimental feature.
 [eval]
 pipe-operators = false

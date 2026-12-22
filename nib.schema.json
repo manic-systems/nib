@@ -130,11 +130,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enable": {
-          "type": "boolean",
-          "description": "Enable evaluation-backed features unless `NIB_EVAL=0`. Without evaluation, builtin and global names come from static data.",
-          "default": true
-        },
         "binary": {
           "type": "string",
           "description": "Path or executable name used for evaluation and builtin discovery.",

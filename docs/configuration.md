@@ -1,6 +1,6 @@
 # Configuration
 
-`nib check` and `nib lsp` read `nib.toml`.
+`nib check` and `nib lsp` read a project's settings from `.nib.toml`.
 
 ```toml
 [lint]
@@ -10,9 +10,6 @@ ignore = ["unused-with"]
 [[lint.overrides]]
 paths = ["generated/**"]
 ignore = ["all"]
-
-[format]
-command = "nixfmt"
 
 [eval]
 configuration = "nixosConfigurations.laptop"
@@ -25,21 +22,27 @@ nib reads these files in order. Later files override earlier settings.
 1. `nib/nib.toml` under each `XDG_CONFIG_DIRS` entry, last to first
    (default `/etc/xdg`).
 2. `$XDG_CONFIG_HOME/nib/nib.toml` (default `~/.config/nib/nib.toml`).
-3. The nearest project `nib.toml`, searching upwards from the current
-   directory in the CLI or from the document or workspace folder in
-   the editor. The editor reloads the file when it changes.
+3. The project's `.nib.toml`. The project is the nearest directory with a
+   `.nib.toml`, searching upwards from the current directory in the CLI or
+   from the document or workspace folder in the editor. Nothing above it is
+   read. The editor reloads the file when it changes.
 
 Use `NIB_USER_CONFIG=/path/to/file` to replace both XDG locations, or
 `NIB_USER_CONFIG=""` to skip them. On the command line, `--config FILE`
 replaces the project file and `--only` skips all files, including their
 `[eval]` settings.
 
+The project file belongs to whoever wrote the repository, so it cannot
+choose what nib runs. `[format] command`, `[eval] binary` and
+`[eval] import-from-derivation` are errors there and only work in the
+other files and editor settings.
+
 In the editor, [editor settings](#editor-settings) apply on top of these
 files by default.
 
 ## Schema
 
-[`nib.schema.json`](/nib.schema.json) describes `nib.toml`. To get
+[`nib.schema.json`](/nib.schema.json) describes `.nib.toml` and `nib.toml`. To get
 completion and validation in a TOML language server such as Taplo or
 Tombi, start the file with
 
@@ -53,10 +56,10 @@ The language server reads editor settings sent as `initializationOptions`
 or with `workspace/didChangeConfiguration`, either wrapped under `nib` or
 at the top level.
 
-| Key                       | Default         | Effect                                                     |
-| ------------------------- | --------------- | ---------------------------------------------------------- |
-| `configuration`           | None            | A `nib.toml`-style file, or inline settings with its keys. |
-| `configurationPreference` | `"editorFirst"` | How `configuration` combines with `nib.toml` files.        |
+| Key                       | Default         | Effect                                                      |
+| ------------------------- | --------------- | ----------------------------------------------------------- |
+| `configuration`           | None            | A `.nib.toml`-style file, or inline settings with its keys. |
+| `configurationPreference` | `"editorFirst"` | How `configuration` combines with `.nib.toml` files.        |
 
 `configurationPreference` takes one of
 
@@ -66,7 +69,7 @@ at the top level.
 
 A path in `configuration` may start with `~/` to expand `$HOME`; relative
 paths resolve against the workspace folder. Inline settings use the keys
-of `nib.toml`, so this matches the `[lint]` table shown earlier.
+of `.nib.toml`, so this matches the `[lint]` table shown earlier.
 
 ```json
 {
@@ -110,7 +113,6 @@ under `[eval]`.
 
 | Key                      | Default                      | Effect                                                     |
 | ------------------------ | ---------------------------- | ---------------------------------------------------------- |
-| `enable`                 | `true`                       | Enable Nix queries. `NIB_EVAL=0` disables them.            |
 | `binary`                 | `"nix"`                      | Executable name or path.                                   |
 | `configuration`          | Automatic in flakes          | Flake output, or a file or Nix expression outside a flake. |
 | `timeout-seconds`        | 30, or 120 for heavy queries | Limit each evaluation.                                     |
@@ -118,7 +120,7 @@ under `[eval]`.
 | `import-from-derivation` | `false`                      | Allow builds during evaluation to import their outputs.    |
 | `pipe-operators`         | Ask the binary               | Accept experimental pipe operators.                        |
 
-With `enable = false`, you can still complete builtins without Nix.
+`NIB_EVAL=0` disables Nix queries. You can still complete builtins without Nix.
 Set `pipe-operators` to override automatic detection of `|>` and `<|`.
 
 ### Choosing a configuration

@@ -337,7 +337,7 @@ pub fn lookup_expression(fixed: &[FixedPin]) -> String {
 ///
 /// # Errors
 ///
-/// Fails if `section.enable` is false, the lock is unreadable or invalid,
+/// Fails if evaluation is disabled, the lock is unreadable or invalid,
 /// the locked input is missing, or the fetch fails, times out or is cancelled.
 pub fn fetch_input(
   section: &EvalSection,
@@ -406,7 +406,7 @@ pub fn discover_inputs_in(
       .collect::<Vec<_>>()
       .join(" ")
   };
-  let (answer, nix) = if crate::enabled_in(section, env) {
+  let (answer, nix) = if crate::enabled_in(env) {
     let nix_path = env("NIX_PATH");
     match ask(section, cache, &root, nix_path.as_ref(), &fixed, &content) {
       Ok((answer, cached)) => {

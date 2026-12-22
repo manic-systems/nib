@@ -27,7 +27,7 @@ struct Fill {
 #[must_use]
 pub(super) fn actions(cursor: &super::Cursor<'_>) -> Vec<lsp::CodeAction> {
   let (snapshot, document) = (cursor.snapshot, cursor.document);
-  if !snapshot.eval.enable {
+  if !nib_eval::enabled() {
     return Vec::new();
   }
   let nixpkgs = nib_analysis::arguments::nixpkgs(&snapshot.db, document.file);

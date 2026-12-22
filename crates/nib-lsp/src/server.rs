@@ -1099,7 +1099,7 @@ impl Server {
     self.sync_evaluations();
   }
 
-  /// Saving `nib.toml` reloads settings. Saving Nix refreshes the folder's
+  /// Saving settings reloads them. Saving Nix refreshes the folder's
   /// evaluation.
   fn saved(&mut self, uri: &lsp::Uri) {
     if self.is_config(uri) {
@@ -1189,14 +1189,11 @@ impl Server {
     }
   }
 
-  /// Whether `uri` is a `nib.toml`, a user-wide configuration file or
-  /// the file named in the editor settings.
+  /// Whether `uri` is a project `.nib.toml`, a user-wide configuration file
+  /// or the file named in the editor settings.
   fn is_config(&self, uri: &lsp::Uri) -> bool {
     uri_to_path(uri).is_some_and(|path| {
-      path
-        .file_name()
-        .is_some_and(|name| name == config::FILE_NAME)
-        || self.configs.outside_files().contains(&path)
+      path.ends_with(config::PROJECT_FILE) || self.configs.outside_files().contains(&path)
     })
   }
 

@@ -40,15 +40,20 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
     eprintln!("nib: warning: {warning}");
   }
   let discovery = discover_inputs(&root, &eval);
+  let (evaluation, mut failed) = if args.eval {
+    match evaluate(&root, &eval, &discovery) {
+      Evaluated::Complete(evaluation) => (Some(evaluation), false),
+      Evaluated::Partial(evaluation) => (Some(evaluation), true),
+      Evaluated::Failed => (None, true),
+    }
+  } else {
+    (None, false)
+  };
   let setup = Setup {
-    builtins:       &resolution.builtins,
-    names:          discovery.analysis_inputs(&root),
+    builtins: &resolution.builtins,
+    names: discovery.analysis_inputs(&root),
     pipe_operators: resolution.pipe_operators_enabled(),
-    evaluation:     if args.eval {
-      evaluate(&root, &eval, &discovery)
-    } else {
-      None
-    },
+    evaluation,
   };
   let mode = if args.unsafe_fixes || lint.unsafe_fixes() {
     FixMode::SafeAndUnsafe
@@ -56,7 +61,7 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
     FixMode::Safe
   };
 
-  let (mut inputs, mut failed) = if args.stdin {
+  let (mut inputs, discover_failed) = if args.stdin {
     let mut text = String::new();
     io::stdin()
       .read_to_string(&mut text)
@@ -71,6 +76,7 @@ pub(crate) fn run(args: &CheckArgs) -> Result<ExitCode, CliError> {
   } else {
     discover(&args.paths, &cwd)
   };
+  failed |= discover_failed;
 
   let shellcheck = nib_eval::shellcheck::ShellCheck::discover();
   if shellcheck.is_none()
@@ -153,12 +159,10 @@ fn lint_config(
   let user = config::user_files();
   let (root, mut config) = if let Some(path) = &args.config {
     // `--config` replaces only the project layer.
-    let root = cwd
-      .join(path)
-      .parent()
-      .map_or_else(|| cwd.to_owned(), Path::to_owned);
+    let root =
+      Config::root_of(&normalise(&cwd.join(path))).map_or_else(|| cwd.to_owned(), Path::to_owned);
     let mut layers = config::Layers::user(&user)?;
-    layers.add_required_file(path)?;
+    layers.add_required_file(path, config::Layer::Project)?;
     (root, layers.finish()?)
   } else {
     let (root, config) = Config::discover(cwd, &user)?;
@@ -185,14 +189,19 @@ fn discover_inputs(root: &Path, eval: &EvalSection) -> nib_eval::Discovery {
   discovery
 }
 
-fn evaluate(
-  root: &Path,
-  eval: &EvalSection,
-  discovery: &nib_eval::Discovery,
-) -> Option<Arc<dyn Evaluation>> {
-  if !nib_eval::enabled(eval) {
-    eprintln!("nib: warning: `--eval` disabled by `[eval] enable = false` or `NIB_EVAL=0`");
-    return None;
+enum Evaluated {
+  Complete(Arc<dyn Evaluation>),
+  Partial(Arc<dyn Evaluation>),
+  Failed,
+}
+
+/// Evaluates the configuration `--eval` asks for. Returns
+/// [`Evaluated::Partial`] when part of it failed, with whatever could still be
+/// answered.
+fn evaluate(root: &Path, eval: &EvalSection, discovery: &nib_eval::Discovery) -> Evaluated {
+  if !nib_eval::enabled() {
+    eprintln!("nib: `--eval` disabled by `NIB_EVAL=0`");
+    return Evaluated::Failed;
   }
   let cancel = nib_eval::Cancel::new();
   let opened = nib_eval::snapshot::open(root, eval, Some(discovery), nib_eval::Cache::user())
@@ -204,31 +213,36 @@ fn evaluate(
     Ok((session, Some(target))) => (session, target),
     Ok((_, None)) => {
       eprintln!(
-        "nib: warning: no configuration in {}. Set `[eval] configuration`",
+        "nib: no configuration in {}. Set `[eval] configuration`",
         root.display()
       );
-      return None;
+      return Evaluated::Failed;
     },
     Err(error) => {
       eprintln!(
-        "nib: warning: evaluating {}: {}",
+        "nib: evaluating {}: {}",
         root.display(),
         nib_eval::error_chain(&error)
       );
-      return None;
+      return Evaluated::Failed;
     },
   };
   eprintln!("nib: evaluating {}", target.configuration.id());
   let (answers, errors) = nib_eval::snapshot::run(&session, &target, &cancel);
-  for error in errors {
-    eprintln!("nib: warning: evaluating {error}");
+  for error in &errors {
+    eprintln!("nib: evaluating {error}");
   }
   let entry = nib_eval::snapshot::entry_file(session.workspace(), &target);
-  Some(Arc::new(nib_eval::snapshot::EvalSnapshot::new(
+  let snapshot: Arc<dyn Evaluation> = Arc::new(nib_eval::snapshot::EvalSnapshot::new(
     answers,
     &session.workspace().root,
     &entry,
-  )))
+  ));
+  if errors.is_empty() {
+    Evaluated::Complete(snapshot)
+  } else {
+    Evaluated::Partial(snapshot)
+  }
 }
 
 /// Reports unreadable paths and returns the remaining inputs with a failure

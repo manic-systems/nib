@@ -159,12 +159,20 @@ fn main() -> Result {
 }
 
 fn pinned_release() -> Option<PathBuf> {
-  let section = nib_config::EvalSection {
-    enable: false,
-    ..Default::default()
+  let offline = |name: &str| {
+    if name == nib_eval::DISABLE_VARIABLE {
+      Some("0".into())
+    } else {
+      std::env::var_os(name)
+    }
   };
 
-  let mut inputs = nib_eval::discover_inputs(crates().parent()?, &section, None);
+  let mut inputs = nib_eval::discover_inputs_in(
+    crates().parent()?,
+    &nib_config::EvalSection::default(),
+    None,
+    &offline,
+  );
   (inputs.source == nib_eval::InputSource::Flake).then(|| inputs.inputs.remove("nixpkgs"))?
 }
 

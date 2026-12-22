@@ -91,7 +91,7 @@ Add this to `init.lua` on Neovim 0.11 or newer.
 vim.lsp.config('nib', {
   cmd = { 'nib', 'lsp' },
   filetypes = { 'nix' },
-  root_markers = { 'nib.toml', 'flake.nix', '.git' },
+  root_markers = { '.nib.toml', 'flake.nix', '.git' },
   -- Optional, see the editor settings in configuration.md.
   settings = {
     nib = {

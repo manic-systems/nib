@@ -1,11 +1,16 @@
-//! Layered `nib.toml` and editor configuration.
+//! Layered configuration and where its files are.
+//!
+//! A project is the nearest directory with a `.nib.toml`. `~/.config/nib`
+//! holds the user's settings.
 //!
 //! Project settings override user settings. Editor settings sit above or
 //! below both, see [`EditorSettings`]. Tables merge by key, while arrays
 //! and scalar values replace earlier values. Serde rejects unknown keys and
-//! `nib-lint` validates rule selectors.
+//! `nib-lint` validates rule selectors. A checked out project is not
+//! trusted to choose which programs run ([`Layer`]).
 //!
-//! The `schemars` feature derives the JSON schema of `nib.toml`.
+//! The `schemars` feature derives the JSON schema of `.nib.toml` and
+//! `nib.toml`.
 
 mod editor;
 
@@ -19,7 +24,11 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::editor::{ConfigurationPreference, EditorConfiguration, EditorSettings};
 
+/// The settings file of the user's directory.
 pub const FILE_NAME: &str = "nib.toml";
+
+/// The settings file of a project.
+pub const PROJECT_FILE: &str = ".nib.toml";
 
 /// Overrides XDG lookup with one user file. An empty value disables it.
 pub const USER_VARIABLE: &str = "NIB_USER_CONFIG";
@@ -146,9 +155,6 @@ pub enum KnownFormatter {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct EvalSection {
-  /// Enable evaluation-backed features unless `NIB_EVAL=0`. Without
-  /// evaluation, builtin and global names come from static data.
-  pub enable:                 bool,
   /// Path or executable name used for evaluation and builtin discovery.
   pub binary:                 String,
   /// Time limit per evaluation. Defaults to 30 seconds, or 120 for heavy
@@ -170,7 +176,6 @@ pub struct EvalSection {
 impl Default for EvalSection {
   fn default() -> Self {
     Self {
-      enable:                 true,
       binary:                 "nix".to_owned(),
       timeout_seconds:        None,
       max_memory_mb:          None,
@@ -229,6 +234,8 @@ pub enum ConfigError {
     #[source]
     cause:  toml::de::Error,
   },
+  #[error("{path}: `{key}` is only allowed in the user configuration")]
+  Untrusted { path: PathBuf, key: String },
 }
 
 impl ConfigError {
@@ -236,11 +243,28 @@ impl ConfigError {
   #[must_use]
   pub fn origin(&self) -> Origin {
     match self {
-      Self::Read { path, .. } => Origin::File(path.clone()),
+      Self::Read { path, .. } | Self::Untrusted { path, .. } => Origin::File(path.clone()),
       Self::Parse { origin, .. } => origin.clone(),
     }
   }
 }
+
+/// Who wrote a configuration file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Layer {
+  /// The user or the system administrator.
+  User,
+  /// The project, whose authors the user need not trust. It cannot set
+  /// [`USER_KEYS`].
+  Project,
+}
+
+/// Tables and keys that run a program or allow builds.
+const USER_KEYS: &[(&str, &str)] = &[
+  ("eval", "binary"),
+  ("eval", "import-from-derivation"),
+  ("format", "command"),
+];
 
 /// Configuration layers collected so far, later ones overriding earlier ones
 /// key by key when folded in [`Self::finish`].
@@ -258,7 +282,7 @@ impl Layers {
   pub fn user(files: &[PathBuf]) -> Result<Self, ConfigError> {
     let mut layers = Self::default();
     for file in files {
-      layers.add_file(file)?;
+      layers.add_file(file, Layer::User)?;
     }
     Ok(layers)
   }
@@ -269,8 +293,9 @@ impl Layers {
   /// # Errors
   ///
   /// Returns [`ConfigError::Parse`] for malformed TOML, unknown keys or
-  /// values that fail schema validation.
-  pub fn add(&mut self, text: &str, path: &Path) -> Result<(), ConfigError> {
+  /// values that fail schema validation, and [`ConfigError::Untrusted`] for
+  /// a project that sets a key reserved for the user.
+  pub fn add(&mut self, text: &str, path: &Path, layer: Layer) -> Result<(), ConfigError> {
     let parse_error = |cause| {
       ConfigError::Parse {
         origin: Origin::File(path.to_owned()),
@@ -281,6 +306,16 @@ impl Layers {
     // Parsing the text directly keeps line numbers in the error.
     toml::from_str::<Config>(text).map_err(parse_error)?;
     let table = toml::from_str::<toml::Table>(text).map_err(parse_error)?;
+    if layer == Layer::Project
+      && let Some((section, key)) = USER_KEYS
+        .iter()
+        .find(|(section, key)| table.get(*section).is_some_and(|t| t.get(*key).is_some()))
+    {
+      return Err(ConfigError::Untrusted {
+        path: path.to_owned(),
+        key:  format!("[{section}] {key}"),
+      });
+    }
     self.entries.push((Origin::File(path.to_owned()), table));
     Ok(())
   }
@@ -293,10 +328,10 @@ impl Layers {
   ///
   /// # Errors
   ///
-  /// Returns an error when it exists but cannot be read or parsed.
-  pub fn add_file(&mut self, path: &Path) -> Result<bool, ConfigError> {
+  /// Returns an error when it exists but cannot be read or [added](Self::add).
+  pub fn add_file(&mut self, path: &Path, layer: Layer) -> Result<bool, ConfigError> {
     match std::fs::read_to_string(path) {
-      Ok(text) => self.add(&text, path).map(|()| true),
+      Ok(text) => self.add(&text, path, layer).map(|()| true),
       Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => Ok(false),
       Err(cause) => {
         Err(ConfigError::Read {
@@ -312,15 +347,28 @@ impl Layers {
   /// # Errors
   ///
   /// Returns [`ConfigError::Read`] if the file cannot be read, or
-  /// [`ConfigError::Parse`] if it is invalid.
-  pub fn add_required_file(&mut self, path: &Path) -> Result<(), ConfigError> {
+  /// [`ConfigError::Parse`] / [`ConfigError::Untrusted`] if it is invalid.
+  pub fn add_required_file(&mut self, path: &Path, layer: Layer) -> Result<(), ConfigError> {
     let text = std::fs::read_to_string(path).map_err(|cause| {
       ConfigError::Read {
         path: path.to_owned(),
         cause,
       }
     })?;
-    self.add(&text, path)
+    self.add(&text, path, layer)
+  }
+
+  /// Merges the settings of the project at `root`, if it has any.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the file exists but cannot be read or
+  /// [added](Self::add).
+  pub fn add_project(&mut self, root: &Path) -> Result<(), ConfigError> {
+    if let Some(file) = Config::file(root) {
+      self.add_file(&file, Layer::Project)?;
+    }
+    Ok(())
   }
 
   /// The last origin added to these layers, if any.
@@ -386,29 +434,43 @@ impl Config {
   /// Returns [`ConfigError::Parse`] for malformed TOML or invalid settings.
   pub fn parse(text: &str, path: &Path) -> Result<Self, ConfigError> {
     let mut layers = Layers::default();
-    layers.add(text, path)?;
+    layers.add(text, path, Layer::User)?;
     layers.finish()
   }
 
-  /// Reads `<dir>/nib.toml` alone, or returns the defaults when it does not
-  /// exist.
+  /// Reads the settings of the project at `dir` alone, or returns the
+  /// defaults when it has none.
   ///
   /// # Errors
   ///
-  /// Returns an error when the file exists but cannot be read or parsed.
+  /// Returns an error when the file exists but cannot be read or
+  /// [added](Layers::add).
   pub fn load(dir: &Path) -> Result<Self, ConfigError> {
     let mut layers = Layers::default();
-    layers.add_file(&dir.join(FILE_NAME))?;
+    layers.add_project(dir)?;
     layers.finish()
   }
 
-  /// Walks up from `start` to the nearest directory containing `nib.toml`.
+  /// Returns the settings file of the project at `root`, if it has one.
+  #[must_use]
+  pub fn file(root: &Path) -> Option<PathBuf> {
+    let file = root.join(PROJECT_FILE);
+    file.is_file().then_some(file)
+  }
+
+  /// Walks up from `start` to the nearest directory with a [`PROJECT_FILE`].
   #[must_use]
   pub fn root(start: &Path) -> Option<PathBuf> {
     start
       .ancestors()
-      .find(|dir| dir.join(FILE_NAME).is_file())
+      .find(|dir| dir.join(PROJECT_FILE).is_file())
       .map(Path::to_owned)
+  }
+
+  /// Returns the root of the project whose settings are in `file`.
+  #[must_use]
+  pub fn root_of(file: &Path) -> Option<&Path> {
+    file.parent()
   }
 
   /// Applies the nearest project configuration above or at `start` over
@@ -422,7 +484,7 @@ impl Config {
     let mut layers = Layers::user(user)?;
     let root = Self::root(start);
     if let Some(root) = &root {
-      layers.add_file(&root.join(FILE_NAME))?;
+      layers.add_project(root)?;
     }
     Ok((root, layers.finish()?))
   }
@@ -440,8 +502,16 @@ mod tests {
       "[lint]\nignore = [\"unused-with\"]\nunsafe-fixes = true",
     );
     let project = "[eval]\ntimeout-seconds = 5\n[lint]\nignore = [\"style\"]";
-    assert!(layers.add(user, Path::new("/home/u/nib.toml")).is_ok());
-    assert!(layers.add(project, Path::new("/work/nib.toml")).is_ok());
+    assert!(
+      layers
+        .add(user, Path::new("/home/u/nib.toml"), Layer::User)
+        .is_ok()
+    );
+    assert!(
+      layers
+        .add(project, Path::new("/work/.nib.toml"), Layer::Project)
+        .is_ok()
+    );
     let config = layers.finish().ok();
     let config = config.as_ref();
     assert_eq!(config.map(|c| c.eval.binary.as_str()), Some("iets"));
@@ -452,7 +522,7 @@ mod tests {
     );
     assert_eq!(config.map(|c| c.lint.unsafe_fixes), Some(true));
     assert!(matches!(
-      Layers::default().add("[eval]\nbinry = 1", Path::new("/u/nib.toml")),
+      Layers::default().add("[eval]\nbinry = 1", Path::new("/u/nib.toml"), Layer::User),
       Err(ConfigError::Parse { origin, .. }) if origin == Origin::File(PathBuf::from("/u/nib.toml"))
     ));
   }
