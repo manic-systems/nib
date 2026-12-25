@@ -9,7 +9,7 @@ use nib_analysis::{
     Node,
     SyntaxKind,
     TextRange,
-    ast::{AstNode as _, AttributeComponent, Expression, Inherit, LetIn, Select},
+    ast::{AstNode as _, AttributeComponent, Binding, Expression, Inherit, LetIn, Select},
   },
   scope::ScopeId,
   syntax::{inherit_source, is_identifier, trim_range, trimmed_range},
@@ -93,10 +93,9 @@ fn selected<'a>(request: &Request<'a>) -> Option<Node<'a, 'a>> {
   let expression = if request.range.is_empty() {
     let token = best_token(parsed, request.range.start())?;
     // The token must belong to the expression itself, not to a binding
-    // name or attribute path inside it.
+    // name, lambda parameter, or attribute path inside it.
     let smallest = Some(token.parent()).filter(|node| Expression::cast(*node).is_some())?;
-    // A lone identifier is trivial: extracting it only renames it.
-    if smallest.kind() == SyntaxKind::Literal && smallest.token(SyntaxKind::Identifier).is_some() {
+    if smallest.kind() == SyntaxKind::Lambda && token.kind() == SyntaxKind::Identifier {
       return None;
     }
     smallest
@@ -112,6 +111,15 @@ fn selected<'a>(request: &Request<'a>) -> Option<Node<'a, 'a>> {
       .filter(|node| Expression::cast(*node).is_some())
       .last()?
   };
+  // A lone identifier is trivial: extracting it only renames it.
+  if expression.kind() == SyntaxKind::Literal
+    && expression.token(SyntaxKind::Identifier).is_some()
+  {
+    return None;
+  }
+  if already_named(expression) {
+    return None;
+  }
   let parent = expression.parent()?;
   let movable = match parent.kind() {
     SyntaxKind::Root | SyntaxKind::AttributePath => false,
@@ -120,6 +128,24 @@ fn selected<'a>(request: &Request<'a>) -> Option<Node<'a, 'a>> {
     _ => true,
   };
   movable.then_some(expression)
+}
+
+/// Returns whether `expression` is the whole value of an undotted `let` binding.
+fn already_named(expression: Node<'_, '_>) -> bool {
+  let Some(binding) = expression
+    .ancestors()
+    .find(|node| node.kind() != SyntaxKind::Parenthesized)
+    .and_then(Binding::cast)
+  else {
+    return false;
+  };
+  binding
+    .syntax()
+    .parent()
+    .is_some_and(|parent| matches!(parent.kind(), SyntaxKind::LetIn | SyntaxKind::LegacyLet))
+    && binding
+      .path()
+      .is_some_and(|path| path.components().nth(1).is_none())
 }
 
 fn scope_outside(map: &ScopeMap, node: Node<'_, '_>) -> ScopeId {

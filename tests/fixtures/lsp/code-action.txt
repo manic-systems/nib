@@ -444,9 +444,7 @@ no actions
   +  nonAscii = "ü" + ''x'';
 
 -- main.nix:20:24-20:32 code-action
-- Extract `value` to `let` [refactor.extract]
-  -  inLetValue = let a = base + 1; in a;
-  +  inLetValue = let a = value; value = base + 1; in a;
+no actions
 
 -- main.nix:22:58-22:61 code-action
 - Extract `s` to `let` [refactor.extract]
