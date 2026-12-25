@@ -368,7 +368,9 @@ in
   +  outOfFunction = map (y: y + value2) [ 1 2 ];
 
 -- main.nix:10:23-10:28 code-action
-no actions
+- Extract `value` to `let` [refactor.extract]
+  -  aroundBody = (y: [ (y * 2) 1 ]) 5;
+  +  aroundBody = (y: let value = y * 2; in [ (value) 1 ]) 5;
 
 -- main.nix:12:21 code-action
 - Quote attribute `length` [refactor.rewrite]

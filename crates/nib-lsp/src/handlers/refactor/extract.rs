@@ -112,8 +112,7 @@ fn selected<'a>(request: &Request<'a>) -> Option<Node<'a, 'a>> {
       .last()?
   };
   // A lone identifier is trivial: extracting it only renames it.
-  if expression.kind() == SyntaxKind::Literal
-    && expression.token(SyntaxKind::Identifier).is_some()
+  if expression.kind() == SyntaxKind::Literal && expression.token(SyntaxKind::Identifier).is_some()
   {
     return None;
   }
@@ -130,7 +129,8 @@ fn selected<'a>(request: &Request<'a>) -> Option<Node<'a, 'a>> {
   movable.then_some(expression)
 }
 
-/// Returns whether `expression` is the whole value of an undotted `let` binding.
+/// Returns whether `expression` is the whole value of an undotted `let`
+/// binding.
 fn already_named(expression: Node<'_, '_>) -> bool {
   let Some(binding) = expression
     .ancestors()
@@ -152,7 +152,6 @@ fn scope_outside(map: &ScopeMap, node: Node<'_, '_>) -> ScopeId {
   let range = trimmed_range(node);
   node
     .ancestors()
-    .skip(1)
     .filter_map(|ancestor| map.scope_of_node(ancestor.id()))
     .find(|scope| map.scope(*scope).range.contains_range(range))
     .unwrap_or_else(|| map.scope_at(range.start()))
