@@ -2,7 +2,8 @@
 
 `nib check` and `nib lsp` read each project's settings from several places:
 
--`.nib.toml`: general-purpose configuration for a project.
+- `.nib.toml` XOR `.nib/config.toml`: general-purpose configuration for a
+  project.
 
 - `.nib/context.nix`: Funky stuff, see [`context.nix`](#custom-completions).
 
@@ -27,7 +28,7 @@ earlier ones.
 1. `nib/nib.toml` under each `XDG_CONFIG_DIRS` entry, last to first
    (default `/etc/xdg`).
 2. `$XDG_CONFIG_HOME/nib/nib.toml` (default `~/.config/nib/nib.toml`).
-3. The project's `.nib.toml`.
+3. The project's `.nib.toml` or `.nib/config.toml`.
 
 Use `NIB_USER_CONFIG=/path/to/file` to replace both XDG locations, or
 `NIB_USER_CONFIG=""` to skip them. On the command line, `--config FILE`
@@ -44,7 +45,8 @@ files by default.
 
 ## Schema
 
-[`nib.schema.json`](/nib.schema.json) describes `.nib.toml` and `nib.toml`. To get
+[`nib.schema.json`](/nib.schema.json) describes `.nib.toml`,
+`.nib/config.toml` and `nib.toml`. To get
 completion and validation in a TOML language server such as Taplo or
 Tombi, begin the file with
 
@@ -61,7 +63,7 @@ at the top level.
 | Key                       | Default         | Effect                                                      |
 | ------------------------- | --------------- | ----------------------------------------------------------- |
 | `configuration`           | None            | A `.nib.toml`-style file, or inline settings with its keys. |
-| `configurationPreference` | `"editorFirst"` | How `configuration` combines with `.nib.toml` files.        |
+| `configurationPreference` | `"editorFirst"` | How `configuration` combines with the files above.          |
 
 `configurationPreference` takes one of
 

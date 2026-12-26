@@ -1,8 +1,8 @@
 //! Each case in `tests/fixtures/<group>.txt` runs in its own workspace.
 //! See [`fixture`] for the file format. A lint case contains Nix files,
-//! an optional `.nib.toml` and a snapshot in `expected.snap`.
+//! an optional project settings file and a snapshot in `expected.snap`.
 //!
-//! Without `.nib.toml`, the group selects one rule plus syntax checks.
+//! Without settings, the group selects one rule plus syntax checks.
 //! [`NON_RULE_GROUPS`] use the defaults. Unknown rule groups stay pending.
 //!
 //! `NIB_BLESS=1` rewrites snapshots. Invariant violations still fail the
@@ -34,7 +34,7 @@ use std::{
 };
 
 use nib_analysis::{Database, LineIndex, SourceFile, types::Evaluation};
-use nib_config::{self as config, Config};
+use nib_config::Config;
 use nib_eval::error_chain;
 use nib_lint::{
   Category,
@@ -331,13 +331,15 @@ pub struct Rendered {
   pub violations: Vec<String>,
 }
 
-/// Resolves `.nib.toml` first, then the group. Unknown groups stay pending.
+/// Resolves the project settings first, then the group. Unknown groups stay
+/// pending.
 pub fn case_config(case: &Case) -> Result<LintConfig, Skip> {
   let root = Some(case.dir.clone());
-  if case.dir.join(config::PROJECT_FILE).is_file() {
+  let file = Config::file(&case.dir).map_err(|error| Skip::Broken(error_chain(&error)))?;
+  if let Some(file) = file {
     let config = Config::load(&case.dir).map_err(|error| Skip::Broken(error_chain(&error)))?;
     return LintConfig::new(&config, root)
-      .map_err(|error| Skip::Pending(format!(".nib.toml: {}", error_chain(&error))));
+      .map_err(|error| Skip::Pending(format!("{}: {}", file.display(), error_chain(&error))));
   }
   if rule_meta(&case.group).is_some() {
     let config = LintConfig::only(&[case.group.as_str()])
@@ -471,7 +473,7 @@ pub fn cli_selection(case: &Case) -> Vec<String> {
 /// Returns the group selector, or `None` for configured and default cases.
 #[must_use]
 pub fn case_only(case: &Case) -> Option<Vec<String>> {
-  (!case.dir.join(config::PROJECT_FILE).is_file() && rule_meta(&case.group).is_some())
+  (Config::file(&case.dir).is_ok_and(|file| file.is_none()) && rule_meta(&case.group).is_some())
     .then(|| vec![case.group.clone()])
 }
 

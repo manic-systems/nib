@@ -1,8 +1,9 @@
 //! Layered configuration and where its files are.
 //!
 //! A project is the nearest directory with a `.nib.toml` or a `.nib/`
-//! directory, the latter holding `context.nix`. `~/.config/nib` holds the
-//! user's settings and evaluation context.
+//! directory, the latter holding `context.nix`. Its settings are in
+//! `.nib.toml` or `.nib/config.toml`. `~/.config/nib` holds the user's
+//! settings and evaluation context.
 //!
 //! Project settings override user settings. Editor settings sit above or
 //! below both, see [`EditorSettings`]. Tables merge by key, while arrays
@@ -31,7 +32,11 @@ pub const FILE_NAME: &str = "nib.toml";
 /// The settings file of a project.
 pub const PROJECT_FILE: &str = ".nib.toml";
 
-/// The directory with a project's evaluation context.
+/// The settings file of a project that keeps it in [`PROJECT_DIR`] instead of
+/// using a [`PROJECT_FILE`].
+pub const NESTED_PROJECT_FILE: &str = ".nib/config.toml";
+
+/// The directory with a project's evaluation context and optional settings.
 pub const PROJECT_DIR: &str = ".nib";
 
 /// The evaluation context, in [`PROJECT_DIR`] or the user's directory.
@@ -75,6 +80,12 @@ fn user_files_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
       .map(|dir| dir.join("nib").join(FILE_NAME)),
   );
   files
+}
+
+/// Whether `path` is named like a project's settings file.
+#[must_use]
+pub fn is_project_file(path: &Path) -> bool {
+  path.ends_with(PROJECT_FILE) || path.ends_with(NESTED_PROJECT_FILE)
 }
 
 /// Whether `path` is a project's `context.nix`.
@@ -307,6 +318,9 @@ pub enum ConfigError {
   },
   #[error("{path}: `{key}` is only allowed in the user configuration")]
   Untrusted { path: PathBuf, key: String },
+  /// A project has both a [`PROJECT_FILE`] and a [`NESTED_PROJECT_FILE`].
+  #[error("{path} and {other} both exist, remove one of them")]
+  Ambiguous { path: PathBuf, other: PathBuf },
 }
 
 impl ConfigError {
@@ -314,7 +328,9 @@ impl ConfigError {
   #[must_use]
   pub fn origin(&self) -> Origin {
     match self {
-      Self::Read { path, .. } | Self::Untrusted { path, .. } => Origin::File(path.clone()),
+      Self::Read { path, .. } | Self::Untrusted { path, .. } | Self::Ambiguous { path, .. } => {
+        Origin::File(path.clone())
+      },
       Self::Parse { origin, .. } => origin.clone(),
     }
   }
@@ -434,10 +450,10 @@ impl Layers {
   ///
   /// # Errors
   ///
-  /// Returns an error when the file exists but cannot be read or
-  /// [added](Self::add).
+  /// Returns an error when the file is [ambiguous](Config::file), or exists
+  /// but cannot be read or [added](Self::add).
   pub fn add_project(&mut self, root: &Path) -> Result<(), ConfigError> {
-    if let Some(file) = Config::file(root) {
+    if let Some(file) = Config::file(root)? {
       self.add_file(&file, Layer::Project)?;
     }
     Ok(())
@@ -515,8 +531,8 @@ impl Config {
   ///
   /// # Errors
   ///
-  /// Returns an error when the file exists but cannot be read or
-  /// [added](Layers::add).
+  /// Returns an error when the file is [ambiguous](Self::file), or exists but
+  /// cannot be read or [added](Layers::add).
   pub fn load(dir: &Path) -> Result<Self, ConfigError> {
     let mut layers = Layers::default();
     layers.add_project(dir)?;
@@ -524,10 +540,20 @@ impl Config {
   }
 
   /// Returns the settings file of the project at `root`, if it has one.
-  #[must_use]
-  pub fn file(root: &Path) -> Option<PathBuf> {
-    let file = root.join(PROJECT_FILE);
-    file.is_file().then_some(file)
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Ambiguous`] when it has both a [`PROJECT_FILE`]
+  /// and a [`NESTED_PROJECT_FILE`].
+  pub fn file(root: &Path) -> Result<Option<PathBuf>, ConfigError> {
+    let path = root.join(PROJECT_FILE);
+    let other = root.join(NESTED_PROJECT_FILE);
+    match (path.is_file(), other.is_file()) {
+      (true, true) => Err(ConfigError::Ambiguous { path, other }),
+      (true, false) => Ok(Some(path)),
+      (false, true) => Ok(Some(other)),
+      (false, false) => Ok(None),
+    }
   }
 
   /// Walks up from `start` to the nearest directory with a [`PROJECT_FILE`]
@@ -543,7 +569,12 @@ impl Config {
   /// Returns the root of the project whose settings are in `file`.
   #[must_use]
   pub fn root_of(file: &Path) -> Option<&Path> {
-    file.parent()
+    let dir = file.parent()?;
+    if file.ends_with(NESTED_PROJECT_FILE) {
+      dir.parent()
+    } else {
+      Some(dir)
+    }
   }
 
   /// Applies the nearest project configuration above or at `start` over
@@ -552,7 +583,8 @@ impl Config {
   ///
   /// # Errors
   ///
-  /// Returns an error when one of the files cannot be read or parsed.
+  /// Returns an error when one of the files cannot be read or parsed, or the
+  /// project's file is [ambiguous](Self::file).
   pub fn discover(start: &Path, user: &[PathBuf]) -> Result<(Option<PathBuf>, Self), ConfigError> {
     let mut layers = Layers::user(user)?;
     let root = Self::root(start);

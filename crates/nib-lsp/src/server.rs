@@ -1198,11 +1198,11 @@ impl Server {
     }
   }
 
-  /// Whether `uri` is a project `.nib.toml`, a user-wide configuration file
-  /// or the file named in the editor settings.
+  /// Whether `uri` is a project's settings file, a user-wide configuration
+  /// file or the file named in the editor settings.
   fn is_config(&self, uri: &lsp::Uri) -> bool {
     uri_to_path(uri).is_some_and(|path| {
-      path.ends_with(config::PROJECT_FILE) || self.configs.settings_files().contains(&path)
+      config::is_project_file(&path) || self.configs.settings_files().contains(&path)
     })
   }
 

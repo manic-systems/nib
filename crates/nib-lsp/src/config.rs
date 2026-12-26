@@ -125,7 +125,7 @@ impl Configs {
     project: Option<&Path>,
     base: Option<&Path>,
   ) -> Result<(Config, config::Layers), config::ConfigError> {
-    let file = project.and_then(Config::file);
+    let file = project.map(Config::file).transpose()?.flatten();
     let layers = self
       .editor
       .layers(&self.user, file.as_deref(), |path| resolve_path(path, base))?;
@@ -280,7 +280,7 @@ impl Configs {
             Origin::File(
               root
                 .as_deref()
-                .and_then(Config::file)
+                .and_then(|root| Config::file(root).ok().flatten())
                 .unwrap_or_else(|| PathBuf::from(config::PROJECT_FILE)),
             )
           });
