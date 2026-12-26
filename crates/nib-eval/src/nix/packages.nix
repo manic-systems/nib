@@ -10,7 +10,7 @@ let
     tryEval
     unsafeGetAttrPos
     ;
-  pkgs = target.pkgs;
+  inherit (target) pkgs;
   file = toString pkgs.path + "/pkgs/top-level/aliases.nix";
   catalog = import file pkgs.lib pkgs pkgs;
   names = tryEval (attrNames catalog);

@@ -1,8 +1,9 @@
 # Lists the names the configuration passes its modules besides the
-# module system's own: those of `_module.args`, which modules set, and
-# those of the `specialArgs` given to `evalModules`, recorded in
-# `_module.specialArgs`, outside `config`. Only the names are forced, no
-# value. `parentArgs` names the arguments of the configuration around it.
+# module system's own:
+# - `_module.args`, which modules set, and
+# - `specialArgs` given to `evalModules`, recorded in `_module.specialArgs`,
+# outside `config`.
+# `parentArgs` names the arguments of the configuration around it.
 { target, ... }:
 let
   inherit (builtins)
@@ -20,5 +21,5 @@ in
 {
   args = names (module.args or { });
   special = names (module.specialArgs or { });
-  parentArgs = target.parentArgs;
+  inherit (target) parentArgs;
 }

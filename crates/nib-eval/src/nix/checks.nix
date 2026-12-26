@@ -34,7 +34,7 @@ else
   {
     assertions = map (failed: {
       inherit (failed) file;
-      message = failed.value.message;
+      inherit (failed.value) message;
     }) (filter (assertion: !assertion.value.assertion) (definitions "assertions"));
     warnings = map (warning: {
       inherit (warning) file;

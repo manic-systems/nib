@@ -23,7 +23,7 @@ let
   name = elemAt args.path (count - 1);
   package = parent.${name};
   tried = tryEval package;
-  value = tried.value;
+  inherit (tried) value;
   # Only force requested fields. Unrelated metadata may throw.
   meta = if isAttrs value then value.meta or { } else { };
 in
