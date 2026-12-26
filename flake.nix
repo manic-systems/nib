@@ -42,40 +42,7 @@
         }
       );
 
-      checks = forEachSystem (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          xtask = self.packages.${system}.default.overrideAttrs {
-            pname = "nib-xtask";
-            src = nixpkgs.lib.fileset.toSource {
-              root = ./.;
-              fileset = nixpkgs.lib.fileset.unions [
-                ./crates
-                ./Cargo.toml
-                ./Cargo.lock
-              ];
-            };
-            cargoBuildFlags = [
-              "-p"
-              "nib-xtask"
-            ];
-            doCheck = false;
-          };
-          schemaSrc = nixpkgs.lib.fileset.toSource {
-            root = ./.;
-            fileset = ./nib.schema.json;
-          };
-        in
-        self.packages.${system}
-        // {
-          # Fails when `cargo xtask schema` would change a generated file.
-          schema = pkgs.runCommand "nib-schema-check" { } ''
-            ${xtask}/bin/nib-xtask schema --check --root ${schemaSrc}
-            touch $out
-          '';
-        }
-      );
+      checks = self.packages;
 
       devShells = forEachSystem (system: {
         default = nixpkgs.legacyPackages.${system}.callPackage ./nix/shell.nix { };

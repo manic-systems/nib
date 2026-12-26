@@ -42,6 +42,7 @@ jobs:
       test: true
       test-command: |
         cargo test --locked --workspace
+        cargo xtask schema --check
         scratch=$(mktemp -d)
         printf 'experimental-features = nix-command flakes\n' > "$scratch/nix.conf"
         nix_bin="$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#nixVersions.latest^out')/bin"
