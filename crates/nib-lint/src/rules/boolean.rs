@@ -59,8 +59,8 @@ fn bool_comparison<'a>(context: &mut Context<'a>, binary: BinaryOperation<'a, 'a
     && node
       .parent()
       .is_some_and(|parent| needs_parentheses(other, parent, node));
-  let fix = keep_part(node, other, prefix, wrap_keep, wrap_outer)
-    .map(|edits| Fix::safe(title, edits));
+  let fix =
+    keep_part(node, other, prefix, wrap_keep, wrap_outer).map(|edits| Fix::safe(title, edits));
   context.report(trimmed_range(node), message).maybe_fix(fix);
 }
 

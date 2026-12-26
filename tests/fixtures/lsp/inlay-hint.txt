@@ -74,3 +74,104 @@ clock = 1700000000
 10:65 "0123456 (today)" (locked revision 0123456789abcdef0123456789abcdef01234567)
 12:37 "follows nixpkgs" (locked revision fedcba9876543210fedcba9876543210fedcba98)
 
+=== binding names
+//- .nib.toml
+[hints]
+binding-names-min-lines = 3
+//- main.nix
+let
+  helper = {
+    a = 1;
+  };
+in
+{
+  # Leading comments do not count toward the binding's line span.
+  # Another line of comment.
+  short = {
+  };
+
+  services.nginx = {
+    enable = true;
+  };
+
+  outer = {
+    inner = [
+      1
+    ];
+  };
+
+  commented = {
+    a = 1;
+  }; # manual
+
+  same-line = { a = {
+    b = 1;
+    c = 2;
+  }; };
+
+  "a.b" = {
+    x = 1;
+  };
+
+  /* c */ ${k}.v = {
+    x = 1;
+  };
+
+  ${
+    k
+  } = {
+    x = 1;
+  };
+
+  "a${
+    k
+  }" = {
+    x = 1;
+  };
+# ^ inlay-hints
+}
+//- expected.snap
+-- main.nix:49:3-49:4 inlay-hints
+4:5 "= helper"
+14:5 "= services.nginx"
+19:7 "= inner"
+20:5 "= outer"
+29:8 "= same-line"
+33:5 "= \"a.b\""
+37:5 "= ${k}.v"
+43:5 "= ${…}"
+49:5 "= \"…\""
+
+=== binding names floor
+//- .nib.toml
+[hints]
+binding-names-min-lines = 0
+//- main.nix
+{
+  short = 1;
+  two = {
+  };
+  missing = {
+  }
+# ^ inlay-hints
+}
+//- expected.snap
+-- main.nix:6:3-6:4 inlay-hints
+4:5 "= two"
+
+=== binding names disabled
+//- .nib.toml
+[hints]
+binding-names = false
+binding-names-min-lines = 2
+//- main.nix
+{
+  long = {
+    a = 1;
+  };
+# ^ inlay-hints
+}
+//- expected.snap
+-- main.nix:4:3-4:4 inlay-hints
+no hints
+

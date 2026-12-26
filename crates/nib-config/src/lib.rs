@@ -257,13 +257,19 @@ impl Default for EvalSection {
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct HintsSection {
   /// Show each package's evaluated version after its name.
-  pub package_versions: bool,
+  pub package_versions:        bool,
+  /// Show the name of a multi-line binding after its closing `;`.
+  pub binding_names:           bool,
+  /// The number of lines a binding must span to show its name.
+  pub binding_names_min_lines: u32,
 }
 
 impl Default for HintsSection {
   fn default() -> Self {
     Self {
-      package_versions: true,
+      package_versions:        true,
+      binding_names:           true,
+      binding_names_min_lines: 25,
     }
   }
 }

@@ -176,6 +176,18 @@
           "type": "boolean",
           "description": "Show each package's evaluated version after its name.",
           "default": true
+        },
+        "binding-names": {
+          "type": "boolean",
+          "description": "Show the name of a multi-line binding after its closing `;`.",
+          "default": true
+        },
+        "binding-names-min-lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The number of lines a binding must span to show its name.",
+          "default": 25
         }
       },
       "description": "Inlay hints shown in the editor."

@@ -12,7 +12,7 @@ use nib_analysis::{
     TextRange,
     ast::{AstNode as _, AttributeComponent, Binding, Inherit},
   },
-  syntax::{attribute_text, component_element, component_range, inherit_source, trimmed_range},
+  syntax::{component_name, component_range, inherit_source, trimmed_range},
 };
 
 use crate::{Client, Error, Handler, Lines, Snapshot, ide::cursor::Analysis};
@@ -218,16 +218,7 @@ impl Tree {
     component: AttributeComponent<'_, '_>,
     range: TextRange,
   ) -> usize {
-    // A dynamic component is named by its source text.
-    let name = component.static_name().map_or_else(
-      || {
-        match component_element(component) {
-          Element::Token(token) => token.text().to_owned(),
-          Element::Node(node) => node.text().trim().to_owned(),
-        }
-      },
-      |name| attribute_text(&name),
-    );
+    let name = component_name(component);
     if let Some(existing) = names.get(&name) {
       let symbol = &mut self.symbols[*existing];
       symbol.range = symbol.range.cover(range);

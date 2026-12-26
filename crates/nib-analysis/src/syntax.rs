@@ -95,6 +95,21 @@ pub fn component_range(component: AttributeComponent<'_, '_>) -> TextRange {
   element_trimmed_range(component_element(component))
 }
 
+/// Returns an attribute path component as written in Nix, or its trimmed
+/// source text (which may span lines) when dynamic.
+#[must_use]
+pub fn component_name(component: AttributeComponent<'_, '_>) -> String {
+  component.static_name().map_or_else(
+    || {
+      match component_element(component) {
+        Element::Token(token) => token.text().to_owned(),
+        Element::Node(node) => node.text().trim().to_owned(),
+      }
+    },
+    |name| attribute_text(&name),
+  )
+}
+
 /// Returns whether `kind` is a comment.
 #[must_use]
 pub const fn is_comment(kind: SyntaxKind) -> bool {

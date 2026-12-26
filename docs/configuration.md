@@ -249,8 +249,10 @@ For a `flake:` lookup, check your user or system registry.
 
 ## Inlay hints
 
-| Key                | Default | Effect                                                |
-| ------------------ | ------- | ----------------------------------------------------- |
-| `package-versions` | `true`  | Show each package's evaluated version after its name. |
+| Key                       | Default | Effect                                                       |
+| ------------------------- | ------- | ------------------------------------------------------------ |
+| `package-versions`        | `true`  | Show each package's evaluated version after its name.        |
+| `binding-names`           | `true`  | Show the name of a multi-line binding after its closing `;`. |
+| `binding-names-min-lines` | `25`    | The number of lines a binding must span to show its name.    |
 
 Set these under `[hints]`. Package versions need evaluation enabled.
