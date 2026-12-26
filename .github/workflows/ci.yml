@@ -16,13 +16,7 @@ concurrency:
 jobs:
   flake:
     name: Flake
-    permissions:
-      actions: write # purge this ref's stale cache entries
-      contents: read
     uses: manic-systems/workflows/.github/workflows/nix-checks.yml@02fcd089a850e25bc6eff55f74db80c12b54391e # v2.3.4
-    with:
-      cache: true
-      cache-save: true
 
   checks:
     name: Rust
