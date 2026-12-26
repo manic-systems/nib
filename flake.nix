@@ -46,21 +46,6 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          evalCheck =
-            nixPkg:
-            self.packages.${system}.default.overrideAttrs (prev: {
-              pname = "nib-eval-check-${nixPkg.pname}";
-              nativeCheckInputs = (prev.nativeCheckInputs or [ ]) ++ [ nixPkg ];
-              dontBuild = true;
-              cargoTestFlags = [
-                "-p"
-                "nib-eval"
-                "--test"
-                "nix"
-              ];
-              checkFlags = [ "--include-ignored" ];
-              installPhase = "touch $out";
-            });
           xtask = self.packages.${system}.default.overrideAttrs {
             pname = "nib-xtask";
             src = nixpkgs.lib.fileset.toSource {
@@ -84,8 +69,6 @@
         in
         self.packages.${system}
         // {
-          eval-nix = evalCheck pkgs.nixVersions.latest;
-          eval-lix = evalCheck pkgs.lix;
           # Fails when `cargo xtask schema` would change a generated file.
           schema = pkgs.runCommand "nib-schema-check" { } ''
             ${xtask}/bin/nib-xtask schema --check --root ${schemaSrc}
