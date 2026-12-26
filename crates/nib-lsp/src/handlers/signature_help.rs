@@ -11,22 +11,27 @@ use nib_analysis::{
     Node,
     SyntaxKind,
     TextSize,
-    ast::{Apply, AstNode as _, Binding, Expression, Lambda, Select},
+    ast::{Apply, AstNode as _, Binding, Expression},
   },
   parse,
   scope::Resolution,
   scopes,
   syntax::{previous_significant, trimmed_range},
-  types::{Field, Function, Limits, Type, parameter_of, show, type_of},
+  types::{Function, Limits, Type, parameter_of, show, type_of},
 };
-use nib_eval::Builtins;
 
 use crate::{
   Client,
   Error,
   Handler,
   Snapshot,
-  ide::{self, FieldInfo, cursor::At, describe},
+  ide::{
+    self,
+    FieldInfo,
+    call::{AppliedBuiltin, Call, curried_lambdas, head_field, next_apply},
+    cursor::At,
+    describe,
+  },
 };
 
 pub(crate) struct SignatureHelp;
@@ -70,7 +75,6 @@ impl Handler for SignatureHelp {
       snapshot: &snapshot,
       db:       &snapshot.db,
       file:     at.document.file,
-      builtins: &snapshot.builtins,
       offset:   at.offset,
     };
     let Some(shown) = signature_at(&input) else {
@@ -84,7 +88,6 @@ struct Input<'a> {
   snapshot: &'a Snapshot,
   db:       &'a Database,
   file:     SourceFile,
-  builtins: &'a Builtins,
   offset:   TextSize,
 }
 
@@ -235,22 +238,8 @@ fn pattern_call(input: &Input<'_>, set: Node<'_, '_>) -> Option<Shown> {
 }
 
 fn curried_call(input: &Input<'_>, apply: Apply<'_, '_>) -> Option<Shown> {
-  // Climb to the top of the chain: `f a b` is `(f a) b`.
-  let mut top = apply;
-  while let Some(parent) = top.syntax().parent().and_then(Apply::cast)
-    && parent
-      .function()
-      .is_some_and(|function| function.syntax() == top.syntax())
-  {
-    top = parent;
-  }
-  let mut arguments = Vec::new();
-  let mut head = top.syntax();
-  while let Some(call) = Apply::cast(head) {
-    arguments.push(call.argument()?.syntax());
-    head = call.function()?.syntax();
-  }
-  arguments.reverse();
+  let whole = std::iter::successors(Some(apply), |apply| next_apply(*apply)).last()?;
+  let Call { head, arguments } = Call::of(whole)?;
   let offset = input.offset;
   let active = arguments
     .iter()
@@ -274,7 +263,8 @@ fn curried(
     active: Some(active),
     ..Shown::default()
   };
-  let names = builtin_of(input, head).map_or_else(Vec::new, |builtin| builtin.args.clone());
+  let names = AppliedBuiltin::of(input.snapshot, input.file, head)
+    .map_or_else(Default::default, |builtin| builtin.parameters());
   let mut labels = Vec::new();
   if let Some(signature) = &function.signature {
     let lambdas = function
@@ -334,13 +324,8 @@ fn parameter_types(db: &Database, function: &Function, count: usize) -> Vec<Type
 /// Collects each parameter name or pattern in a curried function.
 fn lambda_chain(db: &Database, lambda: nib_analysis::types::Expr) -> Vec<(String, Option<String>)> {
   let parsed = parse(db, lambda.file);
-  let mut current = parsed
-    .document()
-    .element(lambda.node)
-    .and_then(Element::as_node)
-    .and_then(Lambda::cast);
   let mut chain = Vec::new();
-  while let Some(lambda) = current {
+  for lambda in curried_lambdas(&parsed, lambda) {
     let label = lambda.parameter_pattern().map_or_else(
       || {
         lambda
@@ -365,15 +350,6 @@ fn lambda_chain(db: &Database, lambda: nib_analysis::types::Expr) -> Vec<(String
       },
     );
     chain.push((label, None));
-    current = lambda.body().and_then(|body| {
-      match body {
-        Expression::Lambda(lambda) => Some(lambda),
-        _ => None,
-      }
-    });
-    if chain.len() >= 16 {
-      break;
-    }
   }
   chain
 }
@@ -383,46 +359,17 @@ fn head_text(head: Node<'_, '_>) -> String {
   ide::short_text(head.text().trim())
 }
 
-/// The builtin `head` names: `map`, `builtins.map`, or a name from `with
-/// builtins;`.
-fn builtin_of<'a>(input: &Input<'a>, head: Node<'_, '_>) -> Option<&'a nib_eval::Builtin> {
-  let field = head_field(input, head);
-  if let Some(name) = field.as_ref().and_then(ide::builtin_field) {
-    return ide::builtin(input.builtins, name);
-  }
-  let map = scopes(input.db, input.file);
-  let reference = map.reference_by_element(head.id())?;
-  matches!(reference.resolution, Resolution::Global)
-    .then(|| ide::builtin_of_global(input.builtins, &reference.name))
-    .flatten()
-}
-
-/// The attribute `head` selects or reads through `with`, if it does.
-fn head_field(input: &Input<'_>, head: Node<'_, '_>) -> Option<Field> {
-  if let Some(select) = Select::cast(head) {
-    let path = select.path()?;
-    let last = path.components().last()?.range();
-    return ide::path_attribute(input.db, input.file, path, last)?
-      .field()
-      .cloned();
-  }
-  let map = scopes(input.db, input.file);
-  let reference = map.reference_by_element(head.id())?;
-  let Resolution::With(withs) = &reference.resolution else {
-    return None;
-  };
-  withs.iter().find_map(|with| {
-    ide::with_namespace(input.db, input.file, &map, *with)
-      .field(&reference.name)
-      .cloned()
+/// Returns the documentation written for the name `head`, or else that of the
+/// builtin it stands for.
+fn documentation(input: &Input<'_>, head: Node<'_, '_>) -> Option<String> {
+  written_documentation(input, head).or_else(|| {
+    let applied = AppliedBuiltin::of(input.snapshot, input.file, head)?;
+    Some(applied.builtin.doc.as_ref()?.trim().to_owned())
   })
 }
 
-fn documentation(input: &Input<'_>, head: Node<'_, '_>) -> Option<String> {
-  if let Some(builtin) = builtin_of(input, head) {
-    return builtin.doc.as_ref().map(|doc| doc.trim().to_owned());
-  }
-  if let Some(field) = head_field(input, head) {
+fn written_documentation(input: &Input<'_>, head: Node<'_, '_>) -> Option<String> {
+  if let Some(field) = head_field(input.db, input.file, head) {
     return FieldInfo::of(input.db, &field).doc;
   }
   let map = scopes(input.db, input.file);

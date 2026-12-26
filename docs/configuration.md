@@ -256,5 +256,6 @@ For a `flake:` lookup, check your user or system registry.
 | `package-versions`        | `true`  | Show each package's evaluated version after its name.        |
 | `binding-names`           | `true`  | Show the name of a multi-line binding after its closing `;`. |
 | `binding-names-min-lines` | `25`    | The number of lines a binding must span to show its name.    |
+| `parameter-names`         | `true`  | Show parameter names before the arguments of curried calls.  |
 
 Set these under `[hints]`. Package versions need evaluation enabled.

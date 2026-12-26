@@ -188,6 +188,11 @@
           "minimum": 0,
           "description": "The number of lines a binding must span to show its name.",
           "default": 25
+        },
+        "parameter-names": {
+          "type": "boolean",
+          "description": "Show parameter names before the arguments of curried calls.",
+          "default": true
         }
       },
       "description": "Inlay hints shown in the editor."

@@ -1,6 +1,7 @@
 //! Flake hints show the revision and source age from `lastModified`.
 //! Package hints show the evaluated version after each package name.
 //! Binding hints repeat a long binding's name after its closing `;`.
+//! Parameter hints name the arguments of curried calls.
 
 use std::{
   collections::BTreeMap,
@@ -11,11 +12,12 @@ use gen_lsp_types as lsp;
 use nib_analysis::{
   flake::{declarations, is_flake, lock, lock_file},
   nixon::{
+    Node,
     TextRange,
-    ast::{AstNode as _, AttributeComponent, AttributePath, Binding},
+    ast::{Apply, AstNode as _, AttributeComponent, AttributePath, Binding},
   },
   parse,
-  syntax::{component_name, component_range, first_significant_token},
+  syntax::{component_name, component_range, first_significant_token, last_name, trimmed_range},
 };
 
 use crate::{
@@ -24,7 +26,11 @@ use crate::{
   Handler,
   Snapshot,
   convert::Lines,
-  ide::{cursor::Analysis, evaluated::packages_in},
+  ide::{
+    call::{Call, next_apply, parameter_names},
+    cursor::Analysis,
+    evaluated::packages_in,
+  },
   snapshot::Document,
 };
 
@@ -55,6 +61,9 @@ impl Handler for InlayHints {
     }
     if document.config.hints.binding_names {
       hints.extend(binding_hints(&snapshot, document, &lines, wanted));
+    }
+    if document.config.hints.parameter_names {
+      hints.extend(parameter_hints(&snapshot, document, &lines, wanted));
     }
     Ok(Some(hints))
   }
@@ -110,9 +119,24 @@ fn binding_hints(
   lines: &Lines,
   wanted: TextRange,
 ) -> Vec<lsp::InlayHint> {
-  let parsed = parse(&snapshot.db, document.file);
   // A name on the line it is written on would only repeat it.
   let min_lines = document.config.hints.binding_names_min_lines.max(2);
+  node_hints(snapshot, document, wanted, |node| {
+    binding_hint(Binding::cast(node)?, lines, wanted, min_lines)
+  })
+}
+
+/// Collects the hints of every node touching `wanted`, in document order.
+fn node_hints<I>(
+  snapshot: &Snapshot,
+  document: &Document,
+  wanted: TextRange,
+  hints_of: impl Fn(Node<'_, '_>) -> I,
+) -> Vec<lsp::InlayHint>
+where
+  I: IntoIterator<Item = lsp::InlayHint>,
+{
+  let parsed = parse(&snapshot.db, document.file);
   let mut hints = Vec::new();
   // An explicit stack because operator chains nest arbitrarily deep.
   let mut stack = vec![parsed.root()];
@@ -121,9 +145,7 @@ fn binding_hints(
       continue;
     }
     stack.extend(node.child_nodes());
-    if let Some(binding) = Binding::cast(node) {
-      hints.extend(binding_hint(binding, lines, wanted, min_lines));
-    }
+    hints.extend(hints_of(node));
   }
   hints.sort_by_key(|hint| (hint.position.line, hint.position.character));
   hints
@@ -184,6 +206,67 @@ fn path_label(path: AttributePath<'_, '_>, text: &str) -> String {
     })
     .collect::<Vec<_>>()
     .join(".")
+}
+
+fn parameter_hints(
+  snapshot: &Snapshot,
+  document: &Document,
+  lines: &Lines,
+  wanted: TextRange,
+) -> Vec<lsp::InlayHint> {
+  node_hints(snapshot, document, wanted, |node| {
+    // The whole call names the arguments of the calls it is made of.
+    Apply::cast(node)
+      .filter(|apply| next_apply(*apply).is_none())
+      .and_then(Call::of)
+      .map_or_else(Vec::new, |call| {
+        call_hints(snapshot, document, lines, wanted, &call)
+      })
+  })
+}
+
+fn call_hints(
+  snapshot: &Snapshot,
+  document: &Document,
+  lines: &Lines,
+  wanted: TextRange,
+  call: &Call<'_>,
+) -> Vec<lsp::InlayHint> {
+  let is_wanted =
+    |argument: Node<'_, '_>| wanted.contains_inclusive(trimmed_range(argument).start());
+  if !call.arguments.iter().copied().any(is_wanted) {
+    return Vec::new();
+  }
+  let names = parameter_names(snapshot, document.file, call.head);
+  // The only argument of a function cannot be mistaken for another.
+  if names.len() < 2 {
+    return Vec::new();
+  }
+  call
+    .arguments
+    .iter()
+    .copied()
+    .zip(names)
+    .filter(|(argument, _)| is_wanted(*argument))
+    .filter_map(|(argument, name)| parameter_hint(argument, &name?, lines))
+    .collect()
+}
+
+fn parameter_hint(argument: Node<'_, '_>, name: &str, lines: &Lines) -> Option<lsp::InlayHint> {
+  // `_` says nothing, and `f name` or `f x.name` already says it.
+  if name.starts_with('_') || last_name(argument).as_deref() == Some(name) {
+    return None;
+  }
+  Some(lsp::InlayHint {
+    position:      lines.position(trimmed_range(argument).start()),
+    label:         lsp::Label::String(format!("{name}:")),
+    kind:          Some(lsp::InlayHintKind::Parameter),
+    text_edits:    None,
+    tooltip:       None,
+    padding_left:  None,
+    padding_right: Some(true),
+    data:          None,
+  })
 }
 
 fn flake_hints(

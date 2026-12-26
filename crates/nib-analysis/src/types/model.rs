@@ -255,6 +255,15 @@ pub struct Signature {
   pub args:           Arc<[Lazy]>,
 }
 
+impl Signature {
+  /// Returns the builtin this is a call of, also through aliases and
+  /// partial application.
+  #[must_use]
+  pub const fn builtin(&self) -> Option<&'static str> {
+    self.builtin
+  }
+}
+
 /// A value computed when asked for.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Lazy {

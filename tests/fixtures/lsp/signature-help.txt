@@ -41,6 +41,70 @@ builtins.foldl' (op :: a -> b -> a) (nul :: a) (list :: [b])
 builtins.derivation { ... }
   > { ... }
 
+=== builtins through values
+//- lsp.toml
+builtins = "cppnix-2.36"
+//- main.nix
+let
+  add = a: b: a + b;
+  sum = builtins.foldl' add;
+  fold = builtins.foldl';
+  /** Adds up a list. */
+  total = builtins.foldl' add 0;
+  /** Folds from the left. */
+  documented = builtins.foldl';
+in
+[
+  (sum 0 [ ])
+#      ^ signature-help
+  (fold add 0 [ ])
+#           ^ signature-help
+  ((builtins.foldl') add 0 [ ])
+#                        ^ signature-help
+  (total [ ])
+#        ^ signature-help
+  (documented add 0 [ ])
+#                 ^ signature-help
+]
+//- expected.snap
+-- main.nix:11:8-11:9 signature-help
+sum (nul :: a) (list :: [b])
+  > nul :: a
+  - list :: [b]
+  | Reduce a list by applying a binary operator, from left to right,
+  | e.g.
+  | ```nix
+
+-- main.nix:13:13-13:14 signature-help
+fold (op :: a -> b -> a) (nul :: a) (list :: [b])
+  - op :: a -> b -> a
+  > nul :: a
+  - list :: [b]
+  | Reduce a list by applying a binary operator, from left to right,
+  | e.g.
+  | ```nix
+
+-- main.nix:15:26-15:27 signature-help
+(builtins.foldl') (op :: a -> b -> a) (nul :: a) (list :: [b])
+  - op :: a -> b -> a
+  > nul :: a
+  - list :: [b]
+  | Reduce a list by applying a binary operator, from left to right,
+  | e.g.
+  | ```nix
+
+-- main.nix:17:10-17:11 signature-help
+total (list :: [b])
+  > list :: [b]
+  | Adds up a list.
+
+-- main.nix:19:19-19:20 signature-help
+documented (op :: a -> b -> a) (nul :: a) (list :: [b])
+  - op :: a -> b -> a
+  > nul :: a
+  - list :: [b]
+  | Folds from the left.
+
 === call-package
 //- main.nix
 { callPackage }:

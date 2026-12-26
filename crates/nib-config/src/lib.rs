@@ -273,6 +273,8 @@ pub struct HintsSection {
   pub binding_names:           bool,
   /// The number of lines a binding must span to show its name.
   pub binding_names_min_lines: u32,
+  /// Show parameter names before the arguments of curried calls.
+  pub parameter_names:         bool,
 }
 
 impl Default for HintsSection {
@@ -281,6 +283,7 @@ impl Default for HintsSection {
       package_versions:        true,
       binding_names:           true,
       binding_names_min_lines: 25,
+      parameter_names:         true,
     }
   }
 }
