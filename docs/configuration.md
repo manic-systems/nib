@@ -21,25 +21,23 @@ configurations = ["nixosConfigurations.laptop"]
 
 ## File order
 
-nib reads these files in order. Later files override earlier settings.
+nib reads these files in order, settings in later files overriding those in
+earlier ones.
 
 1. `nib/nib.toml` under each `XDG_CONFIG_DIRS` entry, last to first
    (default `/etc/xdg`).
 2. `$XDG_CONFIG_HOME/nib/nib.toml` (default `~/.config/nib/nib.toml`).
-3. The project's `.nib.toml`. The project is the nearest directory with a
-   `.nib.toml` or the`.nib/`folder, searching upwards from the current directory in
-   the CLI or from the document or workspace folder in the editor. Nothing
-   above it is read. This file gets hot-reloaded by your editor.
+3. The project's `.nib.toml`.
 
 Use `NIB_USER_CONFIG=/path/to/file` to replace both XDG locations, or
 `NIB_USER_CONFIG=""` to skip them. On the command line, `--config FILE`
 replaces the project file and `--only` skips all files, including their
 `[eval]` settings and [`context.nix`](#custom-completions).
 
-The project file belongs to whoever wrote the repository, so it cannot
-choose what nib runs. `[format] command`, `[eval] binary` and
-`[eval] import-from-derivation` are errors there and only work in the
-other files and editor settings.
+Since we must treat the project-specific file as untrusted, we _must not_
+choose/change what nib runs in there. The `[format] command`, `[eval] binary`
+and `[eval] import-from-derivation` are therefore errors there and only work in
+the other files and editor settings.
 
 In the editor, [editor settings](#editor-settings) apply on top of these
 files by default.
@@ -48,7 +46,7 @@ files by default.
 
 [`nib.schema.json`](/nib.schema.json) describes `.nib.toml` and `nib.toml`. To get
 completion and validation in a TOML language server such as Taplo or
-Tombi, start the file with
+Tombi, begin the file with
 
 ```toml
 #:schema https://raw.githubusercontent.com/manic-systems/nib/main/nib.schema.json
@@ -146,9 +144,9 @@ nib then evaluates all of them in order and checks a module against
 each configuration that imports it. When their values of an option differ,
 hovering it shows each.
 
-Without an explicit choice, nib prefers a host match, including `user@host` or `user` for
-Home Manager. It falls back to the first configuration in
-`nixosConfigurations`, `darwinConfigurations`, `homeConfigurations`,
+Without an explicit choice, nib prefers a host (i.e. NixOS configuration) match,
+including `user@host` or `user` for Home Manager. It falls back to the first
+configuration in `nixosConfigurations`, `darwinConfigurations`, `homeConfigurations`,
 then `finixConfigurations`. In a Nixpkgs checkout it evaluates the base NixOS
 module system directly (`nixos/lib/eval-config.nix` with no user modules).
 
