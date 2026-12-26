@@ -1,6 +1,5 @@
-# Renders a value as Nix-like text for people, bounded in depth and width
-# and tolerant of throws: a thrown value shows as `«error»`. Paths are shown
-# as they are, never copied to the store, and derivations by name.
+# Renders a value as Nix-like text for our end users, bounded in both depth and width
+# and tolerant of throws: a thrown value shows as `«error»`.
 #
 # Exports `full` and `shallow`; `shallow` stops a level below the value and
 # only names the attributes of a large set, such as `pkgs`, whose values are
