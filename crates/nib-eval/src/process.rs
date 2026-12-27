@@ -396,13 +396,14 @@ enum Ended {
 }
 
 // Calls `progress` regularly, which restarts the time limit by returning true.
+// A limit too large for the clock never expires.
 fn wait(
   child: &mut Child,
   timeout: Duration,
   cancel: &Cancel,
   progress: &mut dyn FnMut() -> bool,
 ) -> std::io::Result<Ended> {
-  let mut deadline = Instant::now() + timeout;
+  let mut deadline = Instant::now().checked_add(timeout);
   // Most queries end within milliseconds, so polling starts fast and backs
   // off for the slow ones; the cap bounds how late a cancellation lands.
   let mut pause = Duration::from_millis(1);
@@ -411,12 +412,12 @@ fn wait(
       return Ok(Ended::Exited(status));
     }
     if progress() {
-      deadline = Instant::now() + timeout;
+      deadline = Instant::now().checked_add(timeout);
     }
     let now = Instant::now();
     let ended = if cancel.is_cancelled() {
       Some(Ended::Cancelled)
-    } else if now >= deadline {
+    } else if deadline.is_some_and(|deadline| now >= deadline) {
       Some(Ended::TimedOut)
     } else {
       None
@@ -428,7 +429,7 @@ fn wait(
       child.wait()?;
       return Ok(ended);
     }
-    thread::sleep(pause.min(deadline - now));
+    thread::sleep(deadline.map_or(pause, |deadline| pause.min(deadline - now)));
     pause = (pause * 2).min(Duration::from_millis(20));
   }
 }
@@ -524,6 +525,20 @@ mod tests {
       "{result:?}"
     );
     assert!(started.elapsed() < Duration::from_secs(5));
+  }
+
+  #[test]
+  fn oversized_timeout_never_expires() {
+    let run = Run {
+      limits: Limits {
+        timeout:       Duration::MAX,
+        max_memory_mb: None,
+      },
+      ..Run::default()
+    };
+    // Long enough to be polled more than once.
+    let result = invocation("sleep", &["0.1"]).run(&run);
+    assert!(result.is_ok(), "{result:?}");
   }
 
   #[test]
