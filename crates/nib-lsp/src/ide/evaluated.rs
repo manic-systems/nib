@@ -180,12 +180,7 @@ pub(crate) fn option_key(
       let path = eval::resolve(db, key.scope, Arc::clone(&key.path))?;
       Some((key.range, Root::Options(key.scope), path))
     })
-    .find(|(_, root, path)| {
-      matches!(
-        eval::name(db, *root, Arc::clone(path)),
-        Some(Name::Option { .. } | Name::Namespace)
-      )
-    })
+    .find(|(_, root, path)| eval::name(db, *root, Arc::clone(path)) == Some(Name::Known))
 }
 
 /// Returns the scope and option path the bindings of the set `node` in a

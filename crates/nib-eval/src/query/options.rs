@@ -179,23 +179,6 @@ pub struct Declaration {
   pub column: Option<u32>,
 }
 
-/// Whether an option is still in use.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case", tag = "status")]
-pub enum Status {
-  Current,
-  /// Definitions forward to the new name in `to`.
-  Renamed {
-    /// The option it was renamed to.
-    to: String,
-  },
-  /// Defining this removed option fails.
-  Removed {
-    /// What to do instead, as the module says.
-    message: String,
-  },
-}
-
 /// Option metadata at one template path.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct OptionInfo {
@@ -213,8 +196,6 @@ pub struct OptionInfo {
   /// Whether it is described without type, description and sub-options,
   /// because evaluating them failed.
   pub incomplete:   bool,
-  /// Whether it was renamed or removed.
-  pub status:       Status,
 }
 
 impl OptionInfo {
@@ -266,7 +247,6 @@ struct RawOption {
 #[derive(Deserialize)]
 struct RawTree {
   options: Vec<RawOption>,
-  removed: Vec<String>,
 }
 
 impl Script for OptionTreeQuery {
@@ -276,7 +256,6 @@ impl Script for OptionTreeQuery {
     json!({
       "maxLevel": MAX_LEVEL,
       "excluded": self.excluded,
-      "removed": !self.without_removed,
     })
   }
 
@@ -284,17 +263,9 @@ impl Script for OptionTreeQuery {
     Ok(build_tree(decode(value)?, self.excluded.clone()))
   }
 
-  /// Marks the innermost failing option incomplete, or leaves out the
-  /// removal messages.
+  /// Marks the innermost failing option incomplete.
   fn recover(&mut self, failure: &crate::EvalFailure) -> bool {
-    let removed = failure
-      .trace
-      .iter()
-      .any(|frame| frame.message == "nib-removed");
-    if super::exclude(&mut self.excluded, failure, "nib-option: ") {
-      return true;
-    }
-    removed && !std::mem::replace(&mut self.without_removed, true)
+    super::exclude(&mut self.excluded, failure, "nib-option: ")
   }
 }
 
@@ -303,48 +274,24 @@ fn build_tree(raw: RawTree, excluded: Vec<String>) -> OptionTree {
     .options
     .into_iter()
     .map(|option| {
-      let name = option.loc.join(".");
-      let status = status(&name, option.description.as_deref(), &raw.removed);
       OptionInfo {
-        shape: option.shape.map_or(
+        shape:        option.shape.map_or(
           TypeShape::Unknown {
             name: String::new(),
           },
           |shape| shape.shape(),
         ),
-        type_name: option.type_name,
-        description: option.description,
+        type_name:    option.type_name,
+        description:  option.description,
         declarations: option.declarations.unwrap_or_default(),
-        truncated: option.truncated,
-        incomplete: option.incomplete,
-        status,
-        path: option.loc,
+        truncated:    option.truncated,
+        incomplete:   option.incomplete,
+        path:         option.loc,
       }
     })
     .collect::<Vec<_>>();
   options.sort_by(|a, b| a.path.cmp(&b.path));
   OptionTree { options, excluded }
-}
-
-fn status(name: &str, description: Option<&str>, removed: &[String]) -> Status {
-  if let Some(to) = description
-    .and_then(|text| text.strip_prefix("Alias of {option}`"))
-    .and_then(|rest| rest.split_once('`'))
-    .map(|(to, _)| to.to_owned())
-  {
-    return Status::Renamed { to };
-  }
-  let prefix = format!("The option definition `{name}' in ");
-  removed
-    .iter()
-    .find_map(|message| {
-      let rest = message.strip_prefix(&prefix)?;
-      let (_, instructions) = rest.split_once("please remove it.")?;
-      Some(Status::Removed {
-        message: instructions.trim().to_owned(),
-      })
-    })
-    .unwrap_or(Status::Current)
 }
 
 /// One definition of an option.
@@ -456,28 +403,5 @@ fn build_detail(raw: RawDetail, mut failed: HashMap<&str, crate::EvalFailure>) -
       },
       Err,
     ),
-  }
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn recognises_renamed_and_removed() {
-    assert_eq!(
-      status("a.old", Some("Alias of {option}`a.new`."), &[]),
-      Status::Renamed {
-        to: "a.new".to_owned(),
-      }
-    );
-    let removed = vec![
-      "The option definition `a.gone' in  no longer has any effect; please remove it.\nUse b.\n"
-        .to_owned(),
-    ];
-    assert_eq!(status("a.gone", None, &removed), Status::Removed {
-      message: "Use b.".to_owned(),
-    });
-    assert_eq!(status("a.other", None, &removed), Status::Current);
   }
 }

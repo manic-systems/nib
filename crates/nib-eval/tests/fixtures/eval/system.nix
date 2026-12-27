@@ -45,7 +45,6 @@ let
     removedPkg = throw "removedPkg has been removed";
   };
   brokenValue = (import ./broken.nix { config.services.web = { }; }).services.web.port;
-  removedMessage = "The option definition `services.web.gone' in `${toString ./configuration.nix}' no longer has any effect; please remove it.\nSet services.web.port instead.";
 in
 {
   _type = "configuration";
@@ -167,14 +166,6 @@ in
         description = "Users.";
         default = { };
       };
-      oldPort = option [ "services" "web" "oldPort" ] {
-        type = simpleType "int" "signed integer";
-        description = "Alias of {option}`services.web.port`.";
-      };
-      gone = option [ "services" "web" "gone" ] {
-        type = simpleType "str" "string";
-        description = "Removed option.";
-      };
     };
     assertions = option [ "assertions" ] {
       type = simpleType "listOf" "list of assertion";
@@ -209,12 +200,7 @@ in
         groups = [ "wheel" ];
       };
     };
-    assertions = failedAssertions ++ [
-      {
-        assertion = true;
-        message = removedMessage;
-      }
-    ];
+    assertions = failedAssertions;
     warnings = [ "the stand-in module system warns" ];
     system.build.toplevel =
       if broken then

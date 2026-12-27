@@ -38,7 +38,7 @@ use crate::{
   cache::short_hash,
   query::{
     graph::ModuleGraph,
-    options::{OptionInfo, Status, TypeShape, is_placeholder},
+    options::{OptionInfo, TypeShape, is_placeholder},
     packages::PackageNames,
   },
   session::Cached,
@@ -351,11 +351,7 @@ impl View {
     let mut foreign = false;
     for segment in path {
       if let Some(info) = node.option.and_then(|index| self.info(index)) {
-        if node.children.is_empty()
-          || info.truncated
-          || info.incomplete
-          || info.status != Status::Current
-        {
+        if node.children.is_empty() || info.truncated || info.incomplete {
           return Step::Unchecked;
         }
         open = any_submodule(&info.shape, |freeform, _| freeform);
@@ -485,23 +481,11 @@ impl View {
 
   fn option_name(&self, path: &[String]) -> Option<Name> {
     let tree = self.answers.options.as_ref()?;
-    let node = match self.find(path) {
-      Step::Node(node, _) => node,
-      Step::Unchecked => return Some(Name::Unchecked),
-      Step::Missing => return tree.fresh.then_some(Name::Missing),
-    };
-    let Some(info) = node.option.and_then(|index| self.info(index)) else {
-      return Some(Name::Namespace);
-    };
-    let (renamed_to, removed) = match &info.status {
-      Status::Current => (None, None),
-      Status::Renamed { to } => (Some(to.clone()), None),
-      Status::Removed { message } => (None, Some(message.clone())),
-    };
-    Some(Name::Option {
-      renamed_to,
-      removed,
-    })
+    match self.find(path) {
+      Step::Node(..) => Some(Name::Known),
+      Step::Unchecked => Some(Name::Unchecked),
+      Step::Missing => tree.fresh.then_some(Name::Missing),
+    }
   }
 
   fn resolve(&self, path: &[Segment]) -> Option<Arc<[String]>> {
@@ -530,7 +514,7 @@ impl View {
   fn package_name(&self, path: &[String]) -> Option<Name> {
     let packages = package_set(&self.answers)?;
     match path {
-      [] => Some(Name::Namespace),
+      [] => Some(Name::Known),
       [name] => {
         self.package(name).map_or_else(
           || packages.fresh.then_some(Name::Missing),
@@ -765,11 +749,6 @@ pub fn option_doc(info: &OptionInfo) -> String {
   let mut parts = vec![format!("option `{}`", info.name())];
   if let Some(type_name) = &info.type_name {
     parts.push(format!("option type: {type_name}"));
-  }
-  match &info.status {
-    Status::Current => {},
-    Status::Renamed { to } => parts.push(format!("renamed to `{to}`")),
-    Status::Removed { message } => parts.push(format!("removed: {message}")),
   }
   if let Some(description) = &info.description {
     parts.push(description.trim().to_owned());

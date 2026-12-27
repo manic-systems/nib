@@ -57,17 +57,6 @@ type = "boolean"
 shape = { kind = "bool" }
 
 [[options]]
-path = "services.web.oldPort"
-type = "16 bit unsigned integer"
-shape = { kind = "int" }
-renamed = "services.web.port"
-
-[[options]]
-path = "services.web.gone"
-type = "unspecified value"
-removed = "Use services.web.port instead."
-
-[[options]]
 path = "networking.hostName"
 type = "string"
 shape = { kind = "string" }
@@ -151,17 +140,6 @@ type = "boolean"
 shape = { kind = "bool" }
 
 [[options]]
-path = "services.web.oldPort"
-type = "16 bit unsigned integer"
-shape = { kind = "int" }
-renamed = "services.web.port"
-
-[[options]]
-path = "services.web.gone"
-type = "unspecified value"
-removed = "Use services.web.port instead."
-
-[[options]]
 path = "networking.hostName"
 type = "string"
 shape = { kind = "string" }
@@ -238,17 +216,6 @@ type = "boolean"
 shape = { kind = "bool" }
 
 [[options]]
-path = "services.web.oldPort"
-type = "16 bit unsigned integer"
-shape = { kind = "int" }
-renamed = "services.web.port"
-
-[[options]]
-path = "services.web.gone"
-type = "unspecified value"
-removed = "Use services.web.port instead."
-
-[[options]]
 path = "networking.hostName"
 type = "string"
 shape = { kind = "string" }
@@ -320,136 +287,12 @@ configuration.nix:17:20: warning[unknown-option]: unknown option `systemd.tmpfil
 17 |   systemd.tmpfiles.setting.web = { };
    |                    ^^^^^^^
 
-=== renamed-and-removed
-//- configuration.nix
-{ config, ... }:
-{
-  services.web.oldPort = 8080;
-  services.web.gone = true;
-}
-//- dotted.nix
-{ config, ... }:
-{
-  services = {
-    web.oldPort = 8082;
-  };
-}
-//- eval.toml
-modules = ["configuration.nix", "nested.nix", "dotted.nix"]
-
-[[options]]
-path = "services.web.enable"
-type = "boolean"
-shape = { kind = "bool" }
-
-[[options]]
-path = "services.web.port"
-type = "16 bit unsigned integer"
-shape = { kind = "int" }
-
-[[options]]
-path = "services.web.settings"
-type = "attribute set of string"
-shape = { kind = "attrs-of", element = { kind = "string" } }
-
-[[options]]
-path = "services.web.hosts"
-type = "attribute set of (submodule)"
-shape = { kind = "attrs-of", element = { kind = "submodule" } }
-
-[[options]]
-path = "services.web.hosts.<name>.root"
-type = "path"
-shape = { kind = "path" }
-
-[[options]]
-path = "services.web.extra"
-type = "submodule"
-shape = { kind = "submodule", freeform = true }
-
-[[options]]
-path = "services.web.extra.known"
-type = "boolean"
-shape = { kind = "bool" }
-
-[[options]]
-path = "services.web.oldPort"
-type = "16 bit unsigned integer"
-shape = { kind = "int" }
-renamed = "services.web.port"
-
-[[options]]
-path = "services.web.gone"
-type = "unspecified value"
-removed = "Use services.web.port instead."
-
-[[options]]
-path = "networking.hostName"
-type = "string"
-shape = { kind = "string" }
-//- nested.nix
-{ config, ... }:
-{
-  services.web = {
-    oldPort = 8081;
-  };
-}
-//- expected.snap
--- configuration.nix
-configuration.nix:3:16: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
-  |
-3 |   services.web.oldPort = 8080;
-  |                ^^^^^^^
-  = fix (unsafe): Use `services.web.port`
-configuration.nix:4:16: warning[unknown-option]: `services.web.gone` was removed: Use services.web.port instead.
-  |
-4 |   services.web.gone = true;
-  |                ^^^^
-
--- configuration.nix (fixed, safe and unsafe)
-{ config, ... }:
-{
-  services.web.port = 8080;
-  services.web.gone = true;
-}
-
--- dotted.nix
-dotted.nix:4:9: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
-  |
-4 |     web.oldPort = 8082;
-  |         ^^^^^^^
-  = fix (unsafe): Use `services.web.port`
-
--- dotted.nix (fixed, safe and unsafe)
-{ config, ... }:
-{
-  services = {
-    web.port = 8082;
-  };
-}
-
--- nested.nix
-nested.nix:4:5: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
-  |
-4 |     oldPort = 8081;
-  |     ^^^^^^^
-  = fix (unsafe): Use `services.web.port`
-
--- nested.nix (fixed, safe and unsafe)
-{ config, ... }:
-{
-  services.web = {
-    port = 8081;
-  };
-}
-
 === stale
 //- configuration.nix
 { config, ... }:
 {
   # Declared since the options were evaluated, perhaps.
   services.web.new = true;
-  services.web.oldPort = 1;
 }
 //- eval.toml
 stale = true
@@ -491,33 +334,10 @@ type = "boolean"
 shape = { kind = "bool" }
 
 [[options]]
-path = "services.web.oldPort"
-type = "16 bit unsigned integer"
-shape = { kind = "int" }
-renamed = "services.web.port"
-
-[[options]]
-path = "services.web.gone"
-type = "unspecified value"
-removed = "Use services.web.port instead."
-
-[[options]]
 path = "networking.hostName"
 type = "string"
 shape = { kind = "string" }
 //- expected.snap
 -- configuration.nix
-configuration.nix:5:16: warning[unknown-option]: `services.web.oldPort` was renamed to `services.web.port`
-  |
-5 |   services.web.oldPort = 1;
-  |                ^^^^^^^
-  = fix (unsafe): Use `services.web.port`
-
--- configuration.nix (fixed, safe and unsafe)
-{ config, ... }:
-{
-  # Declared since the options were evaluated, perhaps.
-  services.web.new = true;
-  services.web.port = 1;
-}
+no diagnostics
 

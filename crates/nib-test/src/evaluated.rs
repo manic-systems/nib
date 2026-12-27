@@ -15,7 +15,6 @@
 //! shape = { kind = "bool" }       # a nib_eval TypeShape
 //! description = "Whether to serve."
 //! declared = "modules/web.nix:3"
-//! renamed = "services.web.on"     # or removed = "message"
 //! default = "false"               # the option's detail
 //! example = "true"
 //! value = "true"
@@ -48,7 +47,7 @@ use nib_eval::{
   query::{
     diagnostics::{Check, Diagnostics, Toplevel},
     graph::ModuleGraph,
-    options::{Declaration, Definition, OptionDetail, OptionInfo, OptionTree, Status, TypeShape},
+    options::{Declaration, Definition, OptionDetail, OptionInfo, OptionTree, TypeShape},
     packages::{PackageDetail, PackageInfo, PackageName, PackageNames},
   },
   session::Cached,
@@ -86,8 +85,6 @@ struct OptionEntry {
   default:     Option<String>,
   example:     Option<String>,
   declared:    Option<String>,
-  renamed:     Option<String>,
-  removed:     Option<String>,
   value:       Option<String>,
   #[serde(default)]
   definitions: Vec<DefinitionEntry>,
@@ -182,20 +179,11 @@ fn position(dir: &Path, text: &str) -> Position {
 
 impl OptionEntry {
   fn info(&self, dir: &Path) -> OptionInfo {
-    let status = match (&self.renamed, &self.removed) {
-      (Some(to), _) => Status::Renamed { to: to.clone() },
-      (None, Some(message)) => {
-        Status::Removed {
-          message: message.clone(),
-        }
-      },
-      (None, None) => Status::Current,
-    };
     OptionInfo {
-      path: self.path.split('.').map(str::to_owned).collect(),
-      type_name: self.type_name.clone(),
-      shape: self.shape.clone().unwrap_or(TypeShape::Anything),
-      description: self.description.clone(),
+      path:         self.path.split('.').map(str::to_owned).collect(),
+      type_name:    self.type_name.clone(),
+      shape:        self.shape.clone().unwrap_or(TypeShape::Anything),
+      description:  self.description.clone(),
       declarations: self
         .declared
         .iter()
@@ -208,9 +196,8 @@ impl OptionEntry {
           }
         })
         .collect(),
-      truncated: false,
-      incomplete: false,
-      status,
+      truncated:    false,
+      incomplete:   false,
     }
   }
 

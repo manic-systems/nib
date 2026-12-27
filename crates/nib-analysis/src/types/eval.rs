@@ -142,14 +142,8 @@ pub struct FileScopes {
 pub enum Name {
   /// Absent from a current evaluation.
   Missing,
-  /// A set of names, such as `services`, or the root itself.
-  Namespace,
-  Option {
-    /// Replacement path for a renamed option.
-    renamed_to: Option<String>,
-    /// What to do instead, when it was removed.
-    removed:    Option<String>,
-  },
+  /// An option, a set of names such as `services`, or the root itself.
+  Known,
   Package {
     /// Whether it is an alias.
     alias:    bool,

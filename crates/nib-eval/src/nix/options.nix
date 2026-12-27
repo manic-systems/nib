@@ -4,8 +4,7 @@
 # their type's `getSubOptions` puts in the path (`<name>` for `attrsOf`,
 # `*` for `listOf`), as `lib.optionAttrSetToDocList` does. Descending into a
 # submodule counts one level; at `maxLevel` the option is marked
-# `truncated` instead, which bounds recursive submodules. Aliases, whose type
-# is that of the option they point to, are not descended into.
+# `truncated` instead, which bounds recursive submodules.
 #
 # Options with `visible = "shallow"` are descended into only when their
 # submodule defines a distinct module-system `class` not already present in
@@ -30,15 +29,12 @@ let
     elemAt
     attrNames
     concatMap
-    filter
     genList
     isAttrs
     isList
     isString
     length
     mapAttrs
-    substring
-    stringLength
     tryEval
     ;
   attempt =
@@ -106,12 +102,6 @@ let
           type.functor.payload.shorthandOnlyDefinesConfig == true;
         ${if type ? functor.payload.class then "class" else null} = className type;
       };
-  isAlias =
-    option:
-    let
-      description = attempt (option.description or null);
-    in
-    isString description && substring 0 9 description == "Alias of ";
   # Describes an option and walks its sub-options. `classes` are those of the
   # configurations around it.
   describe =
@@ -120,7 +110,7 @@ let
       class = attempt (className option.type);
       hidden = attempt (option.visible or true) == "shallow" && (class == null || elem class classes);
       subOptions =
-        if hidden || isAlias option then
+        if hidden then
           { }
         else
           attempt ((option.type.getSubOptions or (_: { })) option.loc);
@@ -214,29 +204,7 @@ let
       // {
         loc = genList (index: elemAt option.loc (count + index)) (length option.loc - count);
       };
-  # `mkRemovedOptionModule` keeps its message in an assertion.
-  removedPrefix = "The option definition `";
-  removed =
-    if !args.removed then
-      [ ]
-    else
-      let
-        assertions = attempt (target.config.assertions or [ ]);
-        messages =
-          if !isList assertions then
-            [ ]
-          else
-            filter (
-              message:
-              isString message
-              && substring 0 (stringLength removedPrefix) message == removedPrefix
-            ) (
-              map (assertion: attempt assertion.message) assertions
-            );
-      in
-      addErrorContext "nib-removed" (deepSeq messages messages);
 in
 {
   options = map relative (walk 0 target.classes path target.options);
-  inherit removed;
 }

@@ -195,11 +195,6 @@ pub struct OptionKey {
   pub scope: ScopeId,
   /// The option path up to and including this component.
   pub path:  Arc<[Segment]>,
-  /// The range of the binding's names that are definitions in the scope, from
-  /// the first (after `config.` in a full module) to the last.
-  pub names: TextRange,
-  /// The index in [`OptionKey::path`] of the first of those names.
-  pub first: usize,
 }
 
 /// A set or function in the modules of a file.
@@ -335,37 +330,31 @@ impl Collector<'_> {
     scope: ScopeId,
     path: &[Segment],
   ) {
-    let first = path.len();
     let mut path = path.to_vec();
-    if let (Some((head, _)), Some((last, _))) = (components.first(), components.last()) {
-      let names = TextRange::new(head.start(), last.end());
-      for (index, (range, segment)) in components.iter().enumerate() {
-        path.push(segment.clone());
-        if segment.name().is_some() {
-          self.found.keys.push(OptionKey {
-            range: *range,
-            scope,
-            path: path.as_slice().into(),
-            names,
-            first,
-          });
-        }
-        let rest = &components[index + 1..];
-        if rest.is_empty() {
-          break;
-        }
-        let nested = self.nested(scope, &path);
-        if !nested.is_empty() {
-          let shorthand = self
-            .submodule(scope, &path)
-            .is_some_and(|submodule| submodule.shorthand_only);
-          if let Some(rest) = module_components(rest, shorthand) {
-            for scope in nested {
-              self.binding(rest, values, scope, &[]);
-            }
+    for (index, (range, segment)) in components.iter().enumerate() {
+      path.push(segment.clone());
+      if segment.name().is_some() {
+        self.found.keys.push(OptionKey {
+          range: *range,
+          scope,
+          path: path.as_slice().into(),
+        });
+      }
+      let rest = &components[index + 1..];
+      if rest.is_empty() {
+        break;
+      }
+      let nested = self.nested(scope, &path);
+      if !nested.is_empty() {
+        let shorthand = self
+          .submodule(scope, &path)
+          .is_some_and(|submodule| submodule.shorthand_only);
+        if let Some(rest) = module_components(rest, shorthand) {
+          for scope in nested {
+            self.binding(rest, values, scope, &[]);
           }
-          return;
         }
+        return;
       }
     }
     for value in values {

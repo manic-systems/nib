@@ -35,92 +35,25 @@ fn check(context: &mut Context<'_>) {
   }
   let mut reported: Vec<&OptionKey> = Vec::new();
   for keys in names.into_values() {
-    let scopes = keys.len();
-    let known = keys
+    let unknown = keys
       .into_iter()
       .filter(|key| {
         !reported
           .iter()
           .any(|outer| outer.scope == key.scope && key.path.starts_with(&outer.path))
       })
-      .filter_map(|key| {
-        let path = eval::resolve(db, key.scope, Arc::clone(&key.path))?;
-        Some((key, eval::name(db, Root::Options(key.scope), path)?))
+      .filter(|key| {
+        eval::resolve(db, key.scope, Arc::clone(&key.path))
+          .and_then(|path| eval::name(db, Root::Options(key.scope), path))
+          == Some(Name::Missing)
       })
       .collect::<Vec<_>>();
-    reported.extend(report(context, &known, scopes));
-  }
-}
-
-enum Wrong<'a> {
-  Missing,
-  Renamed(&'a str),
-  Removed(&'a str),
-}
-
-fn wrong(name: &Name) -> Option<Wrong<'_>> {
-  match name {
-    Name::Missing => Some(Wrong::Missing),
-    Name::Option {
-      renamed_to: Some(to),
-      ..
-    } => Some(Wrong::Renamed(to)),
-    Name::Option {
-      removed: Some(message),
-      ..
-    } => Some(Wrong::Removed(message)),
-    _ => None,
-  }
-}
-
-// Emits the most severe diagnostic across all `scopes` containing this option
-// path, returning failing keys so nested bindings under them are suppressed.
-fn report<'a>(
-  context: &mut Context<'_>,
-  known: &[(&'a OptionKey, Name)],
-  scopes: usize,
-) -> Vec<&'a OptionKey> {
-  let wrong = known
-    .iter()
-    .filter_map(|(key, name)| Some((*key, wrong(name)?)))
-    .collect::<Vec<_>>();
-  if wrong.is_empty() {
-    return Vec::new();
-  }
-  if let Some((key, _)) = wrong
-    .iter()
-    .find(|(_, wrong)| matches!(wrong, Wrong::Missing))
-  {
-    let message = missing(context, key);
-    context.report(key.range, message);
-  } else if let Some((key, to)) = wrong.iter().find_map(|(key, wrong)| {
-    match wrong {
-      Wrong::Renamed(to) => Some((key, to)),
-      _ => None,
+    if let Some(key) = unknown.first() {
+      let message = missing(context, key);
+      context.report(key.range, message);
     }
-  }) {
-    // The new name has to be right wherever the file is a module.
-    let agreed = wrong
-      .iter()
-      .filter(|(_, other)| matches!(other, Wrong::Renamed(other) if other == to))
-      .count();
-    let fix = (agreed == scopes)
-      .then(|| rename(key, to))
-      .flatten()
-      .map(|edit| Fix::unsafe_(format!("Use `{to}`"), vec![edit]));
-    context
-      .report(
-        key.range,
-        format!("`{}` was renamed to `{to}`", dotted(&key.path)),
-      )
-      .maybe_fix(fix);
-  } else if let Some((key, Wrong::Removed(message))) = wrong.first() {
-    context.report(
-      key.range,
-      format!("`{}` was removed: {}", dotted(&key.path), message.trim()),
-    );
+    reported.extend(unknown);
   }
-  wrong.into_iter().map(|(key, _)| key).collect()
 }
 
 fn missing(context: &Context<'_>, key: &OptionKey) -> String {
@@ -135,30 +68,4 @@ fn missing(context: &Context<'_>, key: &OptionKey) -> String {
     let _ = write!(message, ". Did you mean `{suggestion}`?");
   }
   message
-}
-
-// Replace only a complete key whose new path fits the enclosing sets
-// and needs no quoting.
-fn rename(key: &OptionKey, to: &str) -> Option<TextEdit> {
-  let new = to.split('.').collect::<Vec<_>>();
-  let plain = |name: &&str| {
-    name
-      .chars()
-      .next()
-      .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-      && name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '\''))
-  };
-  if key.range.end() != key.names.end()
-    || new.len() <= key.first
-    || !new
-      .iter()
-      .zip(&key.path[..key.first])
-      .all(|(new, old)| old.name() == Some(new))
-    || !new[key.first..].iter().all(plain)
-  {
-    return None;
-  }
-  Some(TextEdit::replace(key.names, new[key.first..].join(".")))
 }

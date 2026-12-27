@@ -335,8 +335,6 @@ script_query! {
     /// Leave out options that failed before. This hint does not affect the
     /// cache key.
     excluded: Vec<String>,
-    /// Leave out the messages of removed options.
-    without_removed: bool,
   }
 
   /// The names of a package set.

@@ -34,7 +34,7 @@ use nib_eval::{
     PackageNamesQuery,
     diagnostics::{Toplevel, diagnostics},
     graph::ModuleGraph,
-    options::{OptionInfo, OptionTree, Status, TypeShape, is_placeholder, option_detail},
+    options::{OptionInfo, OptionTree, TypeShape, is_placeholder, option_detail},
     packages::package_detail,
   },
   resolve_builtins,
@@ -310,18 +310,6 @@ fn queries_eval_fixture() -> TestResult {
       "services", "web", "users", "<name>", "_module", "args"
     ])
     .is_none()
-  );
-  assert_eq!(
-    find(&tree, &["services", "web", "oldPort"]).map(|o| &o.status),
-    Some(&Status::Renamed {
-      to: "services.web.port".to_owned(),
-    })
-  );
-  assert_eq!(
-    find(&tree, &["services", "web", "gone"]).map(|o| &o.status),
-    Some(&Status::Removed {
-      message: "Set services.web.port instead.".to_owned(),
-    })
   );
 
   // Option detail.
