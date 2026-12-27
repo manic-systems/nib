@@ -2,7 +2,7 @@
 
 use std::{fs, path::Path, process::Command};
 
-use nib_eval::{Builtins, Implementation, Kind, builtins};
+use nib_eval::{Builtins, builtins};
 
 use super::{Result, stdout};
 
@@ -21,13 +21,6 @@ pub(super) fn run(bin: &Path, case: &str, out: &Path) -> Result {
   let instantiate = bin.join("nix-instantiate");
 
   let version = stdout(Command::new(&nix).arg("--version"))?;
-  if !matches!(
-    Implementation::parse(&version).map(|i| i.kind),
-    Some(Kind::CppNix | Kind::Lix)
-  ) {
-    return Err("expected Nix or Lix".into());
-  }
-
   let dump = stdout(Command::new(&nix).arg("__dump-language"))?;
   let documented = builtins::parse_dump(&dump)?;
   let features = Builtins::experimental_features(&documented);

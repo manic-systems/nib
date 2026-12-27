@@ -20,8 +20,6 @@ use nib_eval::{
   Cancel,
   Digest,
   EvalError,
-  Implementation,
-  Kind,
   Limits,
   NixCli,
   Run,
@@ -89,12 +87,7 @@ exit 0
       limits,
     );
     assert!(backend.is_ok(), "{backend:?}");
-    let backend = backend
-      .unwrap_or_else(|_| unreachable!())
-      .with_implementation(Implementation {
-        kind:   Kind::CppNix,
-        banner: "nix (Nix) fake".to_owned(),
-      });
+    let backend = backend.unwrap_or_else(|_| unreachable!());
     let root = self.scratch.path().join("workspace");
     let workspace = Workspace::open(
       Contexts::outside_project(Some(root), &[]),
@@ -296,8 +289,12 @@ fn stale_diagnostics_are_not_reported() {
   fake.set(
     "stderr",
     &format!(
-      "error: The option `age` does not exist.\n- In {}:\n",
-      file.display()
+      "@nix {}\n",
+      serde_json::json!({
+        "action": "msg",
+        "level": 0,
+        "raw_msg": format!("The option `age` does not exist.\n- In {}:\n", file.display()),
+      })
     ),
   );
   fake.set("status", "1");

@@ -79,7 +79,7 @@ use nib_analysis::hash::encode_base16;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tempfile::NamedTempFile;
 
-use crate::{Builtins, Implementation, key::xdg_dir};
+use crate::{Builtins, key::xdg_dir};
 
 pub(crate) const FORMAT: u8 = 3;
 
@@ -137,8 +137,8 @@ pub(crate) fn short_hash(key: &impl Hash) -> u64 {
 /// Builtins and probe results for one backend.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Cached {
-  /// The implementation, so a hit needs no `--version`.
-  pub(crate) implementation: Implementation,
+  /// First line of `--version`, so a hit needs no process.
+  pub(crate) version:        String,
   pub(crate) builtins:       Builtins,
   /// Whether the implementation accepts pipe operators, when conclusive.
   pub(crate) pipe_operators: Option<bool>,

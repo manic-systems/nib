@@ -19,7 +19,6 @@ use nib_eval::{
   EvalError,
   HashOutcome,
   InputSource,
-  Kind,
   Limits,
   NixCli,
   NixUse,
@@ -111,10 +110,7 @@ fn builtins_and_probes() -> TestResult {
   let scratch = Scratch::new();
   let (binary, backend) = sandboxed_nix(&scratch)?;
 
-  assert!(matches!(
-    backend.implementation()?.kind,
-    Kind::CppNix | Kind::Lix
-  ));
+  backend.version()?;
   let builtins = backend.builtins()?;
   assert_eq!(builtins.source, Source::DumpAndAttrNames);
   let names = builtins.names();

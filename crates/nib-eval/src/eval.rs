@@ -3,8 +3,7 @@
 //!
 //! Queries use the user's store so `fetchTree` can find existing inputs.
 //! By default the store is read-only and import from derivation is disabled.
-//! Enabling it permits builds on CppNix and Lix. iets still receives
-//! `--readonly-mode`.
+//! Enabling it permits builds.
 
 use std::path::PathBuf;
 
@@ -14,7 +13,6 @@ use serde::Serialize;
 #[cfg(doc)] use crate::{Cancel, Limits};
 use crate::{
   EvalError,
-  Kind,
   failure,
   inputs::LookupEntry,
   process::{Output, error_message},
@@ -36,16 +34,11 @@ pub struct Context {
   pub import_from_derivation: bool,
 }
 
-/// Builds strict JSON evaluation arguments for the selected implementation.
-///
-/// CppNix and Lix use `nix-instantiate`. Native `iets eval --impure`
-/// avoids forwarding `--log-format` to another Nix.
+/// Builds `nix-instantiate` arguments for strict JSON evaluation.
 #[must_use]
-pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String> {
+pub fn arguments(expression: &str, context: &Context) -> Vec<String> {
   let mut args = Vec::new();
-  if kind == Kind::Iets {
-    args.extend(["eval", "--impure", "--readonly-mode"].map(str::to_owned));
-  } else if !context.import_from_derivation {
+  if !context.import_from_derivation {
     args.push("--readonly-mode".to_owned());
   }
   args.extend(
@@ -60,13 +53,12 @@ pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String>
       "--log-format",
       "internal-json",
       "--show-trace",
+      "--eval",
+      "--strict",
+      "--json",
     ]
     .map(str::to_owned),
   );
-  if kind != Kind::Iets {
-    args.push("--eval".to_owned());
-  }
-  args.extend(["--strict", "--json"].map(str::to_owned));
   args.extend(lookup_args(&context.lookup_path));
   args.push("--expr".to_owned());
   args.push(expression.to_owned());
@@ -76,19 +68,13 @@ pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String>
 /// Builds the arguments that evaluate each of `functions`, of one argument
 /// `{ target }`, to a line of JSON.
 ///
-/// All of them share the value of `target`. Not for iets, whose `eval` takes
-/// one expression.
+/// All of them share the value of `target`.
 #[must_use]
-pub fn batch_arguments(
-  kind: Kind,
-  target: &str,
-  functions: &[String],
-  context: &Context,
-) -> Vec<String> {
+pub fn batch_arguments(target: &str, functions: &[String], context: &Context) -> Vec<String> {
   let (first, rest) = functions
     .split_first()
     .map_or(("null", functions), |(first, rest)| (first.as_str(), rest));
-  let mut args = arguments(kind, first, context);
+  let mut args = arguments(first, context);
   for function in rest {
     args.extend(["--expr".to_owned(), function.clone()]);
   }
@@ -153,7 +139,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn arguments_per_implementation() {
+  fn evaluation_arguments() {
     let context = Context {
       dir:                    None,
       lookup_path:            vec![LookupEntry {
@@ -163,14 +149,25 @@ mod tests {
       import_from_derivation: false,
     };
     assert_eq!(
-      arguments(Kind::CppNix, "1", &context).join(" "),
+      arguments("1", &context).join(" "),
       "--readonly-mode --option allow-import-from-derivation false --log-format internal-json \
        --show-trace --eval --strict --json -I nixpkgs=/p --expr 1"
     );
-    assert_eq!(
-      arguments(Kind::Iets, "1", &context).join(" "),
-      "eval --impure --readonly-mode --option allow-import-from-derivation false --log-format \
-       internal-json --show-trace --strict --json -I nixpkgs=/p --expr 1"
+  }
+
+  // `eval_all` retries the functions after an evaluation error, which is
+  // pointless when Nix cannot even start.
+  #[test]
+  fn startup_failures_are_not_evaluation_errors() {
+    let error = failed("nix-instantiate", &Output {
+      success: false,
+      status:  "exit status: 1".to_owned(),
+      stdout:  String::new(),
+      stderr:  "error: syntax error in configuration line 'x' in \"NIX_CONFIG\"\n".to_owned(),
+    });
+    assert!(
+      matches!(&error, EvalError::Failed { stderr, .. } if stderr.starts_with("syntax error")),
+      "{error:?}"
     );
   }
 

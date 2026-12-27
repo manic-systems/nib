@@ -15,7 +15,6 @@ pub mod eval;
 pub mod failure;
 pub mod fingerprint;
 pub mod hash;
-mod implementation;
 pub mod inputs;
 pub mod key;
 pub mod process;
@@ -43,7 +42,6 @@ pub use error::EvalError;
 pub use eval::Context;
 pub use failure::{EvalFailure, Frame, Position};
 pub use hash::HashOutcome;
-pub use implementation::{Implementation, Kind};
 pub use inputs::{
   Discovery,
   InputSource,
@@ -81,11 +79,11 @@ pub fn enabled_in(env: key::Environment<'_>) -> bool {
 pub enum Origin {
   /// Builtins queried from a Nix binary or read from its cache.
   Detected {
-    binary:         PathBuf,
-    /// Its implementation.
-    implementation: Implementation,
+    binary:  PathBuf,
+    /// First line of its `--version`.
+    version: String,
     /// Whether the answer came from the cache.
-    cached:         bool,
+    cached:  bool,
   },
   /// Static builtins selected without querying Nix.
   Disabled,
@@ -187,14 +185,14 @@ fn query(
   let (cached, hit) = Cache::or_compute(cache, None, BUILTINS, &key, || {
     Ok::<_, EvalError>(Cached {
       builtins:       backend.builtins()?,
-      implementation: backend.implementation()?.clone(),
+      version:        backend.version()?,
       pipe_operators: backend.pipe_operators(),
     })
   })?;
   let origin = Origin::Detected {
-    binary:         backend.canonical().to_owned(),
-    implementation: cached.implementation,
-    cached:         hit,
+    binary:  backend.canonical().to_owned(),
+    version: cached.version,
+    cached:  hit,
   };
   Ok((cached.builtins, origin, cached.pipe_operators))
 }
@@ -262,10 +260,7 @@ exit 1
     assert!(backend.is_ok(), "{backend:?}");
     let Ok(backend) = backend else { return };
     let cached = Cached {
-      implementation: Implementation {
-        kind:   Kind::Lix,
-        banner: "nix (Lix, like Nix) 9.9".to_owned(),
-      },
+      version:        "nix (Lix, like Nix) 9.9".to_owned(),
       builtins:       Builtins {
         builtins: vec![Builtin {
           name: "fromCache".to_owned(),
@@ -285,8 +280,7 @@ exit 1
     assert_eq!(resolution.builtins, cached.builtins);
     assert!(matches!(
       &resolution.origin,
-      Origin::Detected { cached: true, implementation, .. }
-        if *implementation == cached.implementation
+      Origin::Detected { cached: true, version, .. } if *version == cached.version
     ));
     let resolution = resolve_builtins(&section, Some(&Cache::new(dir.join("x"))));
     assert!(marker.exists());

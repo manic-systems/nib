@@ -238,10 +238,7 @@ fn fake_nix(scratch: &Scratch, nix_path: Option<&str>) -> PathBuf {
     || "echo 'error: broken on purpose' >&2; exit 1".to_owned(),
     |nix_path| format!("echo '{{\"nix_path\":[\"{nix_path}\"],\"fixed\":{{}}}}'"),
   );
-  let script = format!(
-    "#!/bin/sh\necho \"$*\" >> \"${{0%/*}}/calls\"\ncase \"$1\" in\n  --version) echo 'nix (Nix) \
-     2.36.0' ;;\n  *) {answer} ;;\nesac\n"
-  );
+  let script = format!("#!/bin/sh\necho \"$*\" >> \"${{0%/*}}/calls\"\n{answer}\n");
   scratch.programs("bin", &["nix", "nix-instantiate"], &script)
 }
 

@@ -607,7 +607,7 @@ mod tests {
     let mut layers = Layers::default();
     let user = r#"
       [eval]
-      binary = "iets"
+      binary = "lix"
       timeout-seconds = 5
 
       [lint]
@@ -633,7 +633,7 @@ mod tests {
     );
     let config = layers.finish().ok();
     let config = config.as_ref();
-    assert_eq!(config.map(|c| c.eval.binary.as_str()), Some("iets"));
+    assert_eq!(config.map(|c| c.eval.binary.as_str()), Some("lix"));
     assert_eq!(config.and_then(|c| c.eval.timeout_seconds), Some(5));
     assert_eq!(config.and_then(|c| c.eval.pipe_operators), Some(true));
     assert_eq!(

@@ -1,4 +1,4 @@
-//! Structured evaluation errors from Nix logs or plain text.
+//! Structured evaluation errors from `--log-format internal-json` output.
 //!
 //! Traces are innermost first. Pseudo-files such as `«string»` point into
 //! the query itself and supply no source position.
@@ -68,17 +68,12 @@ impl EvalFailure {
   }
 }
 
-/// Parses the last error record, falling back to plain text.
+/// Reads the last error record.
 ///
-/// Returns `None` if neither format yields an error.
+/// Returns `None` without one, such as when Nix rejects its configuration or
+/// arguments before it sets up the log format.
 #[must_use]
 pub fn parse(stderr: &str) -> Option<EvalFailure> {
-  parse_records(stderr).or_else(|| parse_text(stderr))
-}
-
-/// Reads the last error record of `--log-format internal-json` output.
-#[must_use]
-pub fn parse_records(stderr: &str) -> Option<EvalFailure> {
   let record = stderr.lines().filter_map(record).rev().find(|record| {
     record.get("action").and_then(Value::as_str) == Some("msg")
       && record.get("level").and_then(Value::as_u64) == Some(0)
@@ -120,7 +115,7 @@ pub fn parse_records(stderr: &str) -> Option<EvalFailure> {
   Some(finish(message.trim().to_owned(), own, trace))
 }
 
-pub(crate) fn record(line: &str) -> Option<Value> {
+fn record(line: &str) -> Option<Value> {
   serde_json::from_str(line.strip_prefix("@nix ")?).ok()
 }
 
@@ -161,78 +156,8 @@ fn finish(message: String, own: Option<Position>, trace: Vec<Frame>) -> EvalFail
   }
 }
 
-/// Parses plain-text Nix errors, reversing the outermost-first trace.
-///
-/// Skips leading warnings and source excerpts. Returns `None` without
-/// a recognised error message.
-#[must_use]
-pub fn parse_text(stderr: &str) -> Option<EvalFailure> {
-  let clean = strip_ansi(stderr);
-  let lines = clean.lines().collect::<Vec<_>>();
-  let start = lines
-    .iter()
-    .position(|line| line.trim_start().starts_with("error:"))?;
-  let mut frames = Vec::new();
-  let mut message: Option<String> = None;
-  let mut own = None;
-  let mut pending: Option<Frame> = None;
-  for line in &lines[start..] {
-    let trimmed = line.trim();
-    if let Some(rest) = trimmed.strip_prefix('…') {
-      frames.extend(pending.take());
-      pending = Some(Frame {
-        message:  rest.trim().to_owned(),
-        position: None,
-      });
-    } else if let Some(rest) = trimmed.strip_prefix("error:") {
-      frames.extend(pending.take());
-      if !rest.trim().is_empty() || message.is_none() {
-        message = Some(rest.trim().to_owned());
-        own = None;
-      }
-    } else if let Some(rest) = trimmed.strip_prefix("at ") {
-      let parsed = parse_at(rest);
-      match pending.as_mut() {
-        Some(frame) if frame.position.is_none() => frame.position = parsed,
-        _ if message.as_ref().is_some_and(|text| !text.is_empty()) => {
-          own = own.or(parsed);
-        },
-        _ => {},
-      }
-    } else if trimmed.starts_with("(stack trace truncated")
-      || is_excerpt(trimmed)
-      || trimmed.is_empty()
-    {
-      // Code excerpts and notes are not part of the message.
-    } else if let Some(text) = message.as_mut().filter(|text| !text.is_empty()) {
-      // A message that continues on the next lines, such as the list of
-      // failed assertions.
-      text.push('\n');
-      text.push_str(trimmed);
-    }
-  }
-  frames.extend(pending);
-  frames.reverse();
-  let message = message?;
-  Some(finish(message, own, frames))
-}
-
-fn is_excerpt(trimmed: &str) -> bool {
-  trimmed
-    .split_once('|')
-    .is_some_and(|(number, _)| number.chars().all(|c| c.is_ascii_digit()))
-}
-
-fn parse_at(rest: &str) -> Option<Position> {
-  let rest = rest.trim().trim_end_matches(':');
-  let (rest, column) = rest.rsplit_once(':')?;
-  let (file, line) = rest.rsplit_once(':')?;
-  position(file, line.parse().ok()?, column.parse().ok()?)
-}
-
-/// Removes ANSI escape sequences.
-#[must_use]
-pub fn strip_ansi(text: &str) -> String {
+// Removes ANSI escape sequences.
+fn strip_ansi(text: &str) -> String {
   let mut clean = String::with_capacity(text.len());
   let mut chars = text.chars().peekable();
   while let Some(c) = chars.next() {
@@ -266,19 +191,6 @@ mod tests {
   }
 
   #[test]
-  fn pseudo_files_have_no_position() {
-    assert_eq!(parse_at("«string»:1:5:"), None);
-    assert_eq!(
-      parse_at("/a/b.nix:3:7:"),
-      Some(Position {
-        file:   PathBuf::from("/a/b.nix"),
-        line:   3,
-        column: 7,
-      })
-    );
-  }
-
-  #[test]
   fn parses_json_records() {
     let warning = serde_json::json!({
       "action": "msg",
@@ -300,7 +212,7 @@ mod tests {
       ],
     });
     let stderr = format!("@nix {warning}\n@nix {error}\n");
-    let parsed = parse_records(&stderr);
+    let parsed = parse(&stderr);
     assert_eq!(
       parsed,
       Some(EvalFailure {
@@ -328,56 +240,6 @@ mod tests {
             position: Some(Position {
               file:   PathBuf::from("/a.nix"),
               line:   6,
-              column: 3,
-            }),
-          },
-        ],
-      })
-    );
-  }
-
-  #[test]
-  fn parses_plain_text_traces_and_multiline_messages() {
-    let stderr = "\
-warning: something
-error:
-       … while evaluating attribute 'value'
-         at /a.nix:2:3:
-            1| {
-            2|   value = throw ''
-             |   ^
-
-       … while calling the 'throw' builtin
-         at /a.nix:2:11:
-            2|   value = throw ''
-             |           ^
-
-       error: first line
-       second line
-";
-    assert_eq!(
-      parse_text(stderr),
-      Some(EvalFailure {
-        message:  "first line\nsecond line".to_owned(),
-        position: Some(Position {
-          file:   PathBuf::from("/a.nix"),
-          line:   2,
-          column: 11,
-        }),
-        trace:    vec![
-          Frame {
-            message:  "while calling the 'throw' builtin".to_owned(),
-            position: Some(Position {
-              file:   PathBuf::from("/a.nix"),
-              line:   2,
-              column: 11,
-            }),
-          },
-          Frame {
-            message:  "while evaluating attribute 'value'".to_owned(),
-            position: Some(Position {
-              file:   PathBuf::from("/a.nix"),
-              line:   2,
               column: 3,
             }),
           },

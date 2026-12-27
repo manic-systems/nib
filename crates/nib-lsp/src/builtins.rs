@@ -146,12 +146,11 @@ fn describe(origin: &Origin) -> String {
   match origin {
     Origin::Detected {
       binary,
-      implementation,
+      version,
       cached,
     } => {
       format!(
-        "{} at {}{}",
-        implementation.banner,
+        "{version} at {}{}",
         binary.display(),
         if *cached { ", cached" } else { "" }
       )

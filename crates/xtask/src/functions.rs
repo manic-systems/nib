@@ -12,7 +12,7 @@ pub(super) fn run(root: &Path, parts: Option<&Path>, data: &Path) -> Result {
 
   let eval = |expr: &str| -> Result<String> {
     stdout(
-      Command::new("iets")
+      Command::new("nix-instantiate")
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
         .env("NIB_ROOT", &root)
         .env(
@@ -20,12 +20,11 @@ pub(super) fn run(root: &Path, parts: Option<&Path>, data: &Path) -> Result {
           parts.as_deref().unwrap_or_else(|| Path::new("")),
         )
         .args([
-          "eval",
-          "--impure",
           "--readonly-mode",
           "--option",
           "allow-import-from-derivation",
           "false",
+          "--eval",
           "--strict",
           "--json",
           "--expr",

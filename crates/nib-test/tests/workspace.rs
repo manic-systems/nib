@@ -169,12 +169,16 @@ const EMPTY_HASH: &str = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
 #[cfg(unix)]
 fn fake_nix(scratch: &Scratch, delay: u32) -> PathBuf {
   let script = format!(
-    "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${{0%/*}}/calls\"\ncase \"$1\" in\n  --version) echo \
-     'nix (Nix) 2.36.0' ;;\n  --no-out-link) echo $$ > \"${{0%/*}}/pid\"; sleep {delay}; printf \
-     'error: hash mismatch in fixed-output derivation \\047/nix/store/x.drv\\047:\\n  specified: \
-     sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n     got:    {EMPTY_HASH}\\n' >&2; \
-     exit 1 ;;\n  *) echo $$ > \"${{0%/*}}/pid\"; sleep {delay}; echo \
-     '\"/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-source\"' ;;\nesac\n"
+    r#"#!/bin/sh
+printf '%s\n' "$*" >> "${{0%/*}}/calls"
+echo $$ > "${{0%/*}}/pid"
+sleep {delay}
+if [ "$1" = --no-out-link ]; then
+  printf '%s\n' '@nix {{"action":"msg","level":0,"raw_msg":"hash mismatch in fixed-output derivation:\n  specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n     got:    {EMPTY_HASH}"}}' >&2
+  exit 1
+fi
+echo '"/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-source"'
+"#
   );
   scratch.programs("bin", &["nix", "nix-instantiate", "nix-build"], &script)
 }
@@ -488,7 +492,7 @@ fn fill_hash_command_writes_the_hash() {
     .nth(1)
     .unwrap_or_else(|| panic!("no build: {calls}"));
   assert!(
-    build.contains("-E let\n  fetchLocal = { url, hash }:\n    derivation {\n      name")
+    build.contains("--expr let\n  fetchLocal = { url, hash }:\n    derivation {\n      name")
       && build.contains("hash = \"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\""),
     "{build}"
   );

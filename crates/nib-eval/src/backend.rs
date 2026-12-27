@@ -1,15 +1,12 @@
 use std::{
   ffi::{OsStr, OsString},
   path::{Path, PathBuf},
-  sync::OnceLock,
 };
 
 use crate::{
   EvalError,
   EvalFailure,
   HashOutcome,
-  Implementation,
-  Kind,
   builtins::{self, Builtins, Source},
   eval::{self, Context},
   hash,
@@ -22,13 +19,11 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct NixCli {
   // Run as found, so a multi-call binary sees the name it was called by.
-  binary:         PathBuf,
+  binary:    PathBuf,
   // Identifies the binary in the cache key: a profile switch that points
   // the same `PATH` entry at another Nix changes it.
-  canonical:      PathBuf,
-  limits:         Limits,
-  // Detected with `--version` on first use, or seeded from the cache.
-  implementation: OnceLock<Implementation>,
+  canonical: PathBuf,
+  limits:    Limits,
 }
 
 impl NixCli {
@@ -49,18 +44,7 @@ impl NixCli {
       binary: resolved,
       canonical,
       limits,
-      implementation: OnceLock::new(),
     })
-  }
-
-  /// Uses `implementation`, such as one read from the cache, instead of
-  /// running `--version`.
-  #[must_use]
-  pub fn with_implementation(self, implementation: Implementation) -> Self {
-    Self {
-      implementation: OnceLock::from(implementation),
-      ..self
-    }
   }
 
   /// Returns the canonical binary path, falling back to the path found.
@@ -149,11 +133,7 @@ impl NixCli {
     Ok((invocation.display(), output))
   }
 
-  // Skip iets here. It forwards unknown commands to another implementation.
-  fn dump(&self, kind: Kind) -> Option<Vec<builtins::Builtin>> {
-    if !matches!(kind, Kind::CppNix | Kind::Lix) {
-      return None;
-    }
+  fn dump(&self) -> Option<Vec<builtins::Builtin>> {
     let invocation = self.direct(vec!["__dump-language".to_owned()]);
     // The dump is an undocumented command: when it fails or changes shape,
     // the names from `attrNames` are still right.
@@ -165,27 +145,31 @@ impl NixCli {
   ///
   /// See [`crate::key`] for limitations. Workspace queries and input lookups
   /// must also account for their own inputs.
+  #[must_use]
   pub fn cache_key(&self) -> String {
     key::cache_key(&self.canonical, &|name| std::env::var_os(name))
   }
 
-  /// Detects the implementation once from `--version` unless supplied.
+  /// Returns the trimmed first line of `--version`, such as
+  /// `nix (Nix) 2.36.0`.
   ///
   /// # Errors
   ///
   /// Fails if the command fails or its first line is blank.
-  pub fn implementation(&self) -> Result<&Implementation, EvalError> {
-    if let Some(implementation) = self.implementation.get() {
-      return Ok(implementation);
-    }
-    let version = self.direct(vec!["--version".to_owned()]);
-    let output = version.run(&self.probe())?;
-    let implementation = Implementation::parse(&output).ok_or_else(|| {
-      EvalError::NoVersion {
-        command: version.display(),
-      }
-    })?;
-    Ok(self.implementation.get_or_init(|| implementation))
+  pub fn version(&self) -> Result<String, EvalError> {
+    let invocation = self.direct(vec!["--version".to_owned()]);
+    let output = invocation.run(&self.probe())?;
+    output
+      .lines()
+      .next()
+      .map(str::trim)
+      .filter(|version| !version.is_empty())
+      .map(str::to_owned)
+      .ok_or_else(|| {
+        EvalError::NoVersion {
+          command: invocation.display(),
+        }
+      })
   }
 
   /// Probes builtin attributes and globals, adding documentation when
@@ -193,10 +177,9 @@ impl NixCli {
   ///
   /// # Errors
   ///
-  /// Fails if version detection fails or either name probe fails or
-  /// returns malformed JSON data.
+  /// Fails if either name probe fails or returns malformed JSON data.
   pub fn builtins(&self) -> Result<Builtins, EvalError> {
-    let documented = self.dump(self.implementation()?.kind);
+    let documented = self.dump();
     let source = if documented.is_some() {
       Source::DumpAndAttrNames
     } else {
@@ -307,20 +290,15 @@ impl NixCli {
   /// # Errors
   ///
   /// Returns [`EvalError::Evaluation`] for a reported Nix error. Also fails
-  /// on detection or process errors, timeout, cancellation or invalid JSON.
+  /// on process errors, timeout, cancellation or invalid JSON.
   pub fn eval(
     &self,
     expression: &str,
     context: &Context,
     run: &Run,
   ) -> Result<serde_json::Value, EvalError> {
-    let kind = self.implementation()?.kind;
-    let args = eval::arguments(kind, expression, context);
-    let mut invocation = if kind == Kind::Iets {
-      self.direct(args)
-    } else {
-      self.instantiate(args, Vec::new())?
-    };
+    let args = eval::arguments(expression, context);
+    let mut invocation = self.instantiate(args, Vec::new())?;
     invocation.cwd.clone_from(&context.dir);
     let output = invocation.output(run)?;
     eval::read_output(&invocation.display(), &output)
@@ -330,8 +308,8 @@ impl NixCli {
   /// from the expression `target`) and invoking `answer` as each JSON line
   /// arrives.
   ///
-  /// Stops at the first function that fails. CppNix and Lix evaluate `target`
-  /// once across all functions.
+  /// Stops at the first function that fails. `target` is evaluated once across
+  /// all functions.
   ///
   /// # Errors
   ///
@@ -345,18 +323,7 @@ impl NixCli {
     run: &Run,
     answer: &mut dyn FnMut(serde_json::Value),
   ) -> Result<(), EvalError> {
-    let kind = self.implementation()?.kind;
-    if kind == Kind::Iets {
-      for function in functions {
-        answer(self.eval(
-          &format!("({function}) {{ target = {target}; }}"),
-          context,
-          run,
-        )?);
-      }
-      return Ok(());
-    }
-    let args = eval::batch_arguments(kind, target, functions, context);
+    let args = eval::batch_arguments(target, functions, context);
     let mut invocation = self.instantiate(args, Vec::new())?;
     invocation.cwd.clone_from(&context.dir);
     let mut invalid = None;
@@ -388,8 +355,7 @@ impl NixCli {
   ///
   /// # Errors
   ///
-  /// Fails on detection or process errors, timeout, cancellation or invalid
-  /// JSON.
+  /// Fails on process errors, timeout, cancellation or invalid JSON.
   pub fn eval_all(
     &self,
     target: &str,
@@ -419,7 +385,7 @@ impl NixCli {
   ///
   /// # Errors
   ///
-  /// Fails on detection, evaluation or process errors, including timeout
+  /// Fails on evaluation or process errors, including timeout
   /// and cancellation, or a build failure without a recognised mismatch.
   pub fn fixed_output_hash(
     &self,
@@ -427,8 +393,7 @@ impl NixCli {
     context: &Context,
     run: &Run,
   ) -> Result<HashOutcome, EvalError> {
-    let kind = self.implementation()?.kind;
-    let args = hash::arguments(kind, expression, context);
+    let args = hash::arguments(expression, context);
     let mut invocation = self.multicall("nix-build", args, Vec::new())?;
     invocation.cwd.clone_from(&context.dir);
     let output = invocation.output(run)?;

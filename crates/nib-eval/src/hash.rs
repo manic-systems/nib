@@ -1,7 +1,6 @@
 //! Fixed-output hashes from `nix-build`.
 //!
 //! A mismatched hash makes Nix report the actual hash after `got:`.
-//! [`parse_mismatch`] accepts both structured records and plain text.
 
 use nib_analysis::hash::parse_sri;
 use nib_config::EvalSection;
@@ -10,11 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
   Cancel,
   EvalError,
-  Kind,
   NixCli,
   Run,
   eval::{self, Context},
-  failure::{record, strip_ansi},
   process::Output,
 };
 
@@ -55,7 +52,7 @@ pub fn fill(
 /// Builds `nix-build` arguments with no output link, remote builders or
 /// imports from derivations.
 #[must_use]
-pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String> {
+pub fn arguments(expression: &str, context: &Context) -> Vec<String> {
   let mut args = vec!["--no-out-link".to_owned()];
   // A fetch gains nothing from a remote builder, and reaching one may ask
   // for credentials.
@@ -67,18 +64,13 @@ pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String>
       "--option",
       "builders",
       "",
+      "--log-format",
+      "internal-json",
     ]
     .map(str::to_owned),
   );
-  // iets hands `--log-format` to a real Nix in classic mode; the text
-  // carries the same message.
-  if kind != Kind::Iets {
-    args.extend(["--log-format", "internal-json"].map(str::to_owned));
-  }
   args.extend(eval::lookup_args(&context.lookup_path));
-  // `-E` rather than `--expr`: iets's classic `nix-build` lists only the
-  // short form.
-  args.push("-E".to_owned());
+  args.push("--expr".to_owned());
   args.push(expression.to_owned());
   args
 }
@@ -89,46 +81,24 @@ pub fn arguments(kind: Kind, expression: &str, context: &Context) -> Vec<String>
 ///
 /// Returns [`EvalError::Evaluation`] when the build failed without a hash
 /// mismatch, such as an evaluation error or a failed download, and
-/// [`EvalError::Failed`] when Nix printed no error at all.
+/// [`EvalError::Failed`] when Nix printed no error record.
 pub fn read_output(command: &str, output: &Output) -> Result<HashOutcome, EvalError> {
   if output.success {
     return Ok(HashOutcome::Matched);
   }
-  if let Some(outcome) = parse_mismatch(&output.stderr) {
-    return Ok(outcome);
-  }
-  Err(eval::failed(command, output))
+  let error = eval::failed(command, output);
+  let outcome = match &error {
+    EvalError::Evaluation(failure) => mismatch(&failure.message),
+    _ => None,
+  };
+  outcome.ok_or(error)
 }
 
-/// Finds a hash mismatch in the standard error of a build, in records or
-/// text.
-#[must_use]
-pub fn parse_mismatch(stderr: &str) -> Option<HashOutcome> {
-  // Records hold the message as a JSON string, with escaped newlines;
-  // decoding them first makes both forms the same text.
-  let text = stderr
-    .lines()
-    .map(|line| {
-      record(line)
-        .and_then(|record| {
-          record
-            .get("raw_msg")
-            .or_else(|| record.get("msg"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned)
-        })
-        .unwrap_or_else(|| line.to_owned())
-    })
-    .collect::<Vec<_>>()
-    .join("\n");
-  let text = strip_ansi(&text);
-  let start = text.rfind("hash mismatch")?;
-  let tail = &text[start..];
+fn mismatch(message: &str) -> Option<HashOutcome> {
+  let (_, hashes) = message.split_once("hash mismatch")?;
   let after = |label: &str| {
-    let at = tail.find(label)?;
-    let word = tail[at + label.len()..].split_whitespace().next()?;
-    let word = word.trim_end_matches([',', '.']);
-    parse_sri(word).map(|hash| hash.to_sri())
+    let (_, rest) = hashes.split_once(label)?;
+    parse_sri(rest.split_whitespace().next()?).map(|hash| hash.to_sri())
   };
   Some(HashOutcome::Mismatch {
     got:       after("got:")?,
@@ -143,42 +113,50 @@ mod tests {
   const EMPTY_SRI: &str = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
   const ZERO_SRI: &str = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
+  fn read(raw_msg: &str) -> Result<HashOutcome, EvalError> {
+    let record = serde_json::json!({ "action": "msg", "level": 0, "raw_msg": raw_msg });
+    read_output("nix-build", &Output {
+      success: false,
+      status:  "exit status: 102".to_owned(),
+      stdout:  String::new(),
+      stderr:  format!("warning: unknown setting\n@nix {record}\n"),
+    })
+  }
+
   #[test]
-  fn reads_both_layouts() {
-    let text = format!(
-      r"error: hash mismatch in fixed-output derivation '/nix/store/x.drv':
-  specified: {ZERO_SRI}
-     got:    {EMPTY_SRI}
-"
-    );
-    let expected = Some(HashOutcome::Mismatch {
-      got:       EMPTY_SRI.to_owned(),
-      specified: Some(ZERO_SRI.to_owned()),
-    });
-    assert_eq!(parse_mismatch(&text), expected);
-    // iets folds the message into one line.
-    let folded = format!(
-      "status 5: hash mismatch in fixed-output derivation '/nix/store/x.drv': specified: \
-       {ZERO_SRI}, got: {EMPTY_SRI}"
-    );
-    assert_eq!(parse_mismatch(&folded), expected);
-    // Internal JSON records (CppNix & Lix with ANSI escapes and extra lines).
-    let raw_msg = format!(
-      "hash mismatch in fixed-output derivation '/nix/store/x.drv':
-  likely URL: file:///x
+  fn reads_mismatches() {
+    // CppNix, then Lix with its extra lines.
+    for raw_msg in [
+      format!(
+        "hash mismatch in fixed-output derivation '/nix/store/x.drv':
   specified: \u{1b}[35;1m{ZERO_SRI}\u{1b}[0m
-  got: \u{1b}[35;1m{EMPTY_SRI}\u{1b}[0m"
-    );
-    let record = format!(
-      "@nix {}\n",
-      serde_json::json!({
-        "action": "msg",
-        "level": 0,
-        "raw_msg": raw_msg,
-      })
-    );
-    assert_eq!(parse_mismatch(&record), expected);
-    assert_eq!(parse_mismatch("hash mismatch: got: nonsense"), None);
-    assert_eq!(parse_mismatch("error: something else"), None);
+     got:    \u{1b}[35;1m{EMPTY_SRI}\u{1b}[0m"
+      ),
+      format!(
+        "hash mismatch in fixed-output derivation '/nix/store/x.drv':
+    likely URL: file:///x
+     specified: \u{1b}[35;1m{ZERO_SRI}\u{1b}[0m
+           got: \u{1b}[35;1m{EMPTY_SRI}\u{1b}[0m
+ expected path: /nix/store/x
+      got path: /nix/store/y"
+      ),
+    ] {
+      let outcome = read(&raw_msg);
+      assert!(
+        matches!(
+          &outcome,
+          Ok(HashOutcome::Mismatch { got, specified: Some(specified) })
+            if got == EMPTY_SRI && specified == ZERO_SRI
+        ),
+        "{outcome:?}"
+      );
+    }
+    for raw_msg in ["hash mismatch: got: nonsense", "something else"] {
+      let outcome = read(raw_msg);
+      assert!(
+        matches!(&outcome, Err(EvalError::Evaluation(failure)) if failure.message == raw_msg),
+        "{outcome:?}"
+      );
+    }
   }
 }
