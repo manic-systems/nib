@@ -36,9 +36,10 @@ replaces the project file and `--only` skips all files, including their
 `[eval]` settings and [`context.nix`](#custom-completions).
 
 Since we must treat the project-specific file as untrusted, we _must not_
-choose/change what nib runs in there. The `[format] command`, `[eval] binary`
-and `[eval] import-from-derivation` are therefore errors there and only work in
-the other files and editor settings.
+choose/change what nib runs in there, nor how much time and memory it may use.
+The `[format] command` and the `[eval]` keys `binary`,
+`import-from-derivation`, `max-memory-mb` and `timeout-seconds` are therefore
+errors there and only work in the other files and editor settings.
 
 In the editor, [editor settings](#editor-settings) apply on top of these
 files by default.

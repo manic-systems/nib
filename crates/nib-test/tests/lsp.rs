@@ -712,7 +712,7 @@ fn fallback_warning_is_shown_once() {
   client
     .wait_for_builtins()
     .unwrap_or_else(|error| panic!("{error}"));
-  fs::write(&config, "[eval]\ntimeout-seconds = 5\n").unwrap_or_default();
+  fs::write(&config, "[eval]\npipe-operators = true\n").unwrap_or_default();
   config_changed(&client, &config);
   client
     .wait_for_builtins()

@@ -9,7 +9,8 @@
 //! below both, see [`EditorSettings`]. Tables merge by key, while arrays
 //! and scalar values replace earlier values. Serde rejects unknown keys and
 //! `nib-lint` validates rule selectors. A checked out project is not
-//! trusted to choose which programs run ([`Layer`]).
+//! trusted to choose which programs run or how much time and memory
+//! evaluation may use ([`Layer`]).
 //!
 //! The `schemars` feature derives the JSON schema of `.nib.toml` and
 //! `nib.toml`.
@@ -347,10 +348,12 @@ pub enum Layer {
   Project,
 }
 
-/// Tables and keys that run a program or allow builds.
+/// Tables and keys that run a program, allow builds or limit evaluation.
 const USER_KEYS: &[(&str, &str)] = &[
   ("eval", "binary"),
   ("eval", "import-from-derivation"),
+  ("eval", "max-memory-mb"),
+  ("eval", "timeout-seconds"),
   ("format", "command"),
 ];
 
@@ -602,11 +605,22 @@ mod tests {
   #[test]
   fn layers() {
     let mut layers = Layers::default();
-    let user = concat!(
-      "[eval]\nbinary = \"iets\"\n",
-      "[lint]\nignore = [\"unused-with\"]\nunsafe-fixes = true",
-    );
-    let project = "[eval]\ntimeout-seconds = 5\n[lint]\nignore = [\"style\"]";
+    let user = r#"
+      [eval]
+      binary = "iets"
+      timeout-seconds = 5
+
+      [lint]
+      ignore = ["unused-with"]
+      unsafe-fixes = true
+    "#;
+    let project = r#"
+      [eval]
+      pipe-operators = true
+
+      [lint]
+      ignore = ["style"]
+    "#;
     assert!(
       layers
         .add(user, Path::new("/home/u/nib.toml"), Layer::User)
@@ -621,6 +635,7 @@ mod tests {
     let config = config.as_ref();
     assert_eq!(config.map(|c| c.eval.binary.as_str()), Some("iets"));
     assert_eq!(config.and_then(|c| c.eval.timeout_seconds), Some(5));
+    assert_eq!(config.and_then(|c| c.eval.pipe_operators), Some(true));
     assert_eq!(
       config.map(|c| c.lint.ignore.clone()),
       Some(vec!["style".to_owned()])
@@ -630,6 +645,19 @@ mod tests {
       Layers::default().add("[eval]\nbinry = 1", Path::new("/u/nib.toml"), Layer::User),
       Err(ConfigError::Parse { origin, .. }) if origin == Origin::File(PathBuf::from("/u/nib.toml"))
     ));
+  }
+
+  #[test]
+  fn project_cannot_set_limits() {
+    for key in ["max-memory-mb", "timeout-seconds"] {
+      let text = format!("[eval]\n{key} = 5");
+      let add = |layer| Layers::default().add(&text, Path::new("/work/.nib.toml"), layer);
+      assert!(add(Layer::User).is_ok());
+      assert!(matches!(
+        add(Layer::Project),
+        Err(ConfigError::Untrusted { key: rejected, .. }) if rejected == format!("[eval] {key}")
+      ));
+    }
   }
 
   #[test]
