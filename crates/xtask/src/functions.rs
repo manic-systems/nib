@@ -55,7 +55,7 @@ pub(super) fn run(root: &Path, parts: Option<&Path>, data: &Path) -> Result {
       }
     }
 
-    if files.is_empty() && kind.starts_with("fetch") {
+    if files.is_empty() && (kind.starts_with("fetch") || entry["noSetPattern"] == true) {
       rows.push(format!("{path}\t{kind}\t-\t-"));
     }
 
@@ -72,16 +72,6 @@ pub(super) fn run(root: &Path, parts: Option<&Path>, data: &Path) -> Result {
 
   if rows.is_empty() {
     return Err("no public parameter patterns found".into());
-  }
-
-  // The unpatterned fnOrAttrs delegates directly to stdenv.
-  let dotnet = root.join("pkgs/build-support/dotnet/build-dotnet-module/default.nix");
-  if !rows
-    .iter()
-    .any(|row| row.starts_with("buildDotnetModule\t"))
-    && fs::read_to_string(dotnet).is_ok_and(|s| s.contains("fnOrAttrs:\nstdenvNoCC.mkDerivation ("))
-  {
-    rows.push("buildDotnetModule\textend\t-\t-".into());
   }
 
   rows.sort_unstable();

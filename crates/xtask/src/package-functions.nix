@@ -73,17 +73,29 @@ let
             else
               "call";
           info = if result.success then result.value else { };
+
+          # This builder has neither extendMkDerivation nor a set pattern.
+          # It also isn't a "forward", since it forces nugetDeps to build the
+          # fixed point, so reading finalAttrs there recurses.
+          noSetPattern =
+            path == [ "buildDotnetModule" ]
+            && info.fields or { } == { }
+            && pkgs.lib.isDerivation (
+              value (_: {
+                name = "nib-example";
+              })
+            );
           kind =
             if fetcher != "call" then
               fetcher
             else if forwards value info then
               "forward"
-            else if info.extension or false then
+            else if info.extension or false || noSetPattern then
               "extend"
             else
               "call";
         in
-        { inherit path kind; } // info;
+        { inherit path kind noSetPattern; } // info;
     in
     map inspect names;
 in
