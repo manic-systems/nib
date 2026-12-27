@@ -72,7 +72,7 @@ pub struct Registration {
   pub path:  Vec<String>,
   /// Registration or implicit overlay.
   pub file:  SourceFile,
-  /// Name in that file.
+  /// Name in that file, or empty for the by-name overlay.
   pub range: TextRange,
 }
 
@@ -377,11 +377,10 @@ pub fn identity(db: &dyn Db, file: SourceFile) -> Arc<Identity> {
     && by_name(&root, name) == *path
   {
     let overlay = db.load(&top.join("by-name-overlay.nix"));
-    if let Some(start) = overlay.text(db).find("/package.nix") {
-      let offset = nixon::TextSize::new(u32::try_from(start).unwrap_or_default());
+    if overlay.status(db) == crate::FileStatus::Text {
       result
         .registrations
-        .push(make(name, overlay, TextRange::new(offset, offset)));
+        .push(make(name, overlay, TextRange::default()));
     }
   }
   for key in [

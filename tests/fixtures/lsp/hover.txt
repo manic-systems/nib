@@ -1422,3 +1422,29 @@ with pkgs;
 range 4:3-4:7 (markdown)
   | `mkIf`, from one of `with pkgs;`, `with lib;`
 
+=== by-name-package
+//- pkgs/by-name/he/hello/package.nix
+{ stdenv }:
+stdenv.mkDerivation {
+  pname = "hello";
+# ^ hover
+  version = "1.0";
+}
+//- pkgs/top-level/all-packages.nix
+self: super: { }
+//- pkgs/top-level/by-name-overlay.nix
+# Builds package paths without a literal file name suffix.
+baseDirectory: self: super: { }
+//- expected.snap
+-- pkgs/by-name/he/hello/package.nix:3:3-3:4 hover
+range 3:3-3:8 (markdown)
+  | attribute `pname`
+  |
+  | ```nix
+  | pname = "hello";
+  | ```
+  |
+  | type: `String`
+  |
+  | Package `pkgs.hello`
+

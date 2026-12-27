@@ -770,3 +770,23 @@ to 3:13-3:14
     |             ^
   in 3:13-3:19
 
+=== by-name-package
+//- pkgs/by-name/he/hello/package.nix
+{ stdenv }:
+stdenv.mkDerivation {
+  pname = "hello";
+# ^ definition
+  version = "1.0";
+}
+//- pkgs/top-level/all-packages.nix
+self: super: { }
+//- pkgs/top-level/by-name-overlay.nix
+# Builds package paths without a literal file name suffix.
+baseDirectory: self: super: { }
+//- expected.snap
+-- pkgs/by-name/he/hello/package.nix:3:3-3:4 definition
+from 3:3-3:8
+to $CASE/pkgs/top-level/by-name-overlay.nix:1:1
+  1 | # Builds package paths without a literal file name suffix.
+    | ^
+
