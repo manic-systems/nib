@@ -7,8 +7,9 @@ use std::{
 };
 
 use nixon::{
+  Element,
   TextRange,
-  ast::{Apply, AstNode as _, AttributeSet, BinaryOperator, Binding, Expression, With},
+  ast::{Apply, AstNode as _, AttributeSet, Binding, Expression, With},
 };
 
 use crate::{
@@ -121,9 +122,9 @@ pub fn aliases(path: &Path) -> HashMap<String, String> {
 }
 
 fn redirects(parsed: &Parsed) -> impl Iterator<Item = (String, String, TextRange)> + '_ {
-  let set = alias_set(parsed);
+  let sets = alias_sets(parsed);
   let scopes = scope::build(parsed, &|name| nixon::BASE_GLOBALS.contains(&name));
-  set
+  sets
     .into_iter()
     .flat_map(|set| set.syntax().child_nodes())
     .filter_map(Binding::cast)
@@ -168,21 +169,22 @@ fn redirects(parsed: &Parsed) -> impl Iterator<Item = (String, String, TextRange
     })
 }
 
-fn alias_set(parsed: &Parsed) -> Option<AttributeSet<'_, '_>> {
+/// Finds each `mapAliases { ... }` call with a literal set. Nixpkgs merges
+/// it with generated sets of removed names, which hold no direct aliases.
+fn alias_sets(parsed: &Parsed) -> Vec<AttributeSet<'_, '_>> {
   if !parsed.document().is_valid() {
-    return None;
+    return Vec::new();
   }
-  let mut body = syntax::body_chain(parsed.root().child_nodes().next()?).last()?;
-  // Nixpkgs appends a separate set of removed names.
-  if let Expression::Binary(update) = Expression::cast(body)? {
-    if update.operator()? != BinaryOperator::Update
-      || syntax::identifier_reference(update.right()?.syntax())?.text() != "plasma5Throws"
-    {
-      return None;
-    }
-    body = update.left()?.syntax();
-  }
-  let call = Apply::cast(body)?;
+  parsed
+    .root()
+    .descendants()
+    .filter_map(Element::as_node)
+    .filter_map(Apply::cast)
+    .filter_map(mapped_aliases)
+    .collect()
+}
+
+fn mapped_aliases<'doc, 'src>(call: Apply<'doc, 'src>) -> Option<AttributeSet<'doc, 'src>> {
   if syntax::identifier_reference(call.function()?.syntax())?.text() != "mapAliases" {
     return None;
   }
@@ -410,4 +412,38 @@ pub fn identity(db: &dyn Db, file: SourceFile) -> Arc<Identity> {
     }
   }
   Arc::new(result)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn direct(body: &str) -> Vec<(String, String)> {
+    let text = format!("lib: self: super: with self; let mapAliases = x: x; in {body}");
+    redirects(&Parsed::new(text.into(), true))
+      .map(|(name, target, _)| (name, target))
+      .collect()
+  }
+
+  #[test]
+  fn finds_aliases_beside_other_sets() {
+    let pair = |name: &str, target: &str| (name.to_owned(), target.to_owned());
+    let set =
+      r#"mapAliases { a = b; c = self.d; e = warnAlias "moved" f; g = throw "gone"; h = i.j; }"#;
+    let expected = [pair("a", "b"), pair("c", "d"), pair("e", "f")];
+    for body in [
+      set.to_owned(),
+      format!("{set} // plasma5Throws"),
+      format!("{set} // plasma5Throws // otherThrows"),
+      format!("let direct = {set}; in direct // plasma5Throws"),
+      format!("removed // ({set} // mapAliases (lib.genAttrs names makeThrow))"),
+    ] {
+      assert_eq!(direct(&body), expected, "{body}");
+    }
+    assert_eq!(
+      direct("mapAliases { a = b; } // removed // mapAliases { c = d; }"),
+      [pair("a", "b"), pair("c", "d")]
+    );
+    assert_eq!(direct("removed // other { a = b; }"), Vec::new());
+  }
 }
