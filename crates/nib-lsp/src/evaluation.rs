@@ -354,7 +354,6 @@ impl Evaluations {
             WorkspaceEvaluation::new(vec![evaluation], Arc::default(), None),
           )]);
           update.changed = true;
-          update.hints = true;
         }
         return update;
       },
@@ -363,7 +362,6 @@ impl Evaluations {
           self.stop_folders();
           self.rebuild();
           update.changed = true;
-          update.hints = true;
         }
         return update;
       },
@@ -466,7 +464,6 @@ impl Evaluations {
         folder.activate(opened);
         self.rebuild();
         update.changed = true;
-        update.hints = true;
       },
       Err(message) => {
         folder.state = FolderState::Unavailable;
@@ -497,7 +494,6 @@ impl Evaluations {
       update.messages.extend(messages(&place, &problems));
       self.rebuild();
       update.changed = true;
-      update.hints = true;
     }
     // Type inference depends on probed values, so a newly resolved value may
     // change inferred types. Partial answers before a failure count too.

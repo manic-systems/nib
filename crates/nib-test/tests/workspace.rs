@@ -122,6 +122,15 @@ fn discovered_inputs_reach_the_analysis() {
     definition_targets(&mut client, &main_uri, position(0, 17)),
     std::slice::from_ref(&target)
   );
+  // Hints computed before discovery lack the types the inputs give.
+  assert!(
+    client
+      .received
+      .iter()
+      .any(|request| request.method == "workspace/inlayHint/refresh"),
+    "no hint refresh: {:?}",
+    client.received
+  );
   let flake_uri = client
     .open(&flake)
     .unwrap_or_else(|error| panic!("{error}"));

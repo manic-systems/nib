@@ -1159,7 +1159,8 @@ impl Server {
       self.db.set_evaluation(self.evaluations.evaluation());
       self.relint(false);
     }
-    if update.hints && self.client.inlay_hint_refresh {
+    // Parameter hints follow the types, which any analysis input may change.
+    if (update.changed || update.hints) && self.client.inlay_hint_refresh {
       self.request_client::<lsp::InlayHintRefreshRequest>(());
     }
   }
