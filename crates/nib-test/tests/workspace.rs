@@ -169,6 +169,42 @@ fn discovered_inputs_reach_the_analysis() {
   assert_eq!(client.shutdown(), Ok(()));
 }
 
+#[test]
+fn changed_functions_refresh_inlay_hints() {
+  let scratch = Scratch::new();
+  let main = scratch.write("main.nix", "(import ./lib.nix) 1 2");
+  let lib = scratch.write("lib.nix", "left: right: left");
+  let mut client = client(scratch.path(), None);
+  client.open(&main).unwrap_or_else(|error| panic!("{error}"));
+  let lib_uri = client.open(&lib).unwrap_or_else(|error| panic!("{error}"));
+  client
+    .wait_for_index()
+    .unwrap_or_else(|error| panic!("{error}"));
+  let refreshes = |client: &mut TestClient| {
+    // The server handles the change before it answers.
+    client
+      .hover(&lib_uri, position(0, 0))
+      .unwrap_or_else(|error| panic!("{error:?}"));
+    std::mem::take(&mut client.received)
+      .iter()
+      .filter(|request| request.method == "workspace/inlayHint/refresh")
+      .count()
+  };
+  refreshes(&mut client);
+
+  changed(&client, &lib, lsp::FileChangeType::Changed);
+  assert_eq!(refreshes(&mut client), 1, "after a watcher event");
+
+  client.notify::<lsp::DidSaveTextDocumentNotification>(lsp::DidSaveTextDocumentParams {
+    text_document: lsp::TextDocumentIdentifier {
+      uri: lib_uri.clone(),
+    },
+    text:          None,
+  });
+  assert_eq!(refreshes(&mut client), 1, "after a save");
+  assert_eq!(client.shutdown(), Ok(()));
+}
+
 // SHA-256 of the empty string, reported by the fake nix-build.
 #[cfg(unix)]
 const EMPTY_HASH: &str = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";

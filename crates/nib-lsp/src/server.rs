@@ -979,14 +979,13 @@ impl Server {
       self.discover(true);
     }
     if !inputs.is_empty() {
-      let update = self.evaluations.changed(&inputs, false);
+      let mut update = self.evaluations.changed(&inputs, false);
+      // Hints read other files too, such as locks and called functions.
+      update.hints = !reload;
       self.apply(update);
     }
     if walk {
       self.walk();
-    }
-    if rediscover && !reload && self.client.inlay_hint_refresh {
-      self.request_client::<lsp::InlayHintRefreshRequest>(());
     }
   }
 
@@ -1119,7 +1118,9 @@ impl Server {
       if affects_inputs(&path) {
         self.discover(true);
       }
-      let update = self.evaluations.changed(&[path], true);
+      let mut update = self.evaluations.changed(&[path], true);
+      // Hints in other documents may name this file's parameters.
+      update.hints = true;
       self.apply(update);
     }
   }
