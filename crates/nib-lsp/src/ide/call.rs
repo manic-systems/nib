@@ -68,7 +68,6 @@ impl<'a> AppliedBuiltin<'a> {
           given:   signature.args.len(),
         })
       })
-      .or_else(|| named_builtin(snapshot, file, head).map(|builtin| Self { builtin, given: 0 }))
   }
 
   /// Returns the names of the parameters still to be given.
@@ -76,24 +75,6 @@ impl<'a> AppliedBuiltin<'a> {
   pub(crate) fn parameters(&self) -> &'a [String] {
     self.builtin.args.get(self.given..).unwrap_or_default()
   }
-}
-
-/// The builtin `head` names: `map`, `builtins.map`, or a name from `with
-/// builtins;`.
-fn named_builtin<'a>(
-  snapshot: &'a Snapshot,
-  file: SourceFile,
-  head: Node<'_, '_>,
-) -> Option<&'a Builtin> {
-  let field = head_field(&snapshot.db, file, head);
-  if let Some(name) = field.as_ref().and_then(super::builtin_field) {
-    return super::builtin(&snapshot.builtins, name);
-  }
-  let map = scopes(&snapshot.db, file);
-  let reference = map.reference_by_element(head.id())?;
-  matches!(reference.resolution, Resolution::Global)
-    .then(|| super::builtin_of_global(&snapshot.builtins, &reference.name))
-    .flatten()
 }
 
 /// The attribute `head` selects or reads through `with`, if it does.

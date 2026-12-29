@@ -1033,9 +1033,6 @@ impl Server {
     self.sync_config_watchers();
     self.sync_jobs(rediscover);
     self.relint(true);
-    if self.client.inlay_hint_refresh {
-      self.request_client::<lsp::InlayHintRefreshRequest>(());
-    }
     if self.documents.is_empty() {
       let broken = self.configs.check_workspace();
       self.report(broken);
@@ -1159,13 +1156,18 @@ impl Server {
       self.db.set_inputs(self.inputs.table());
       self.db.set_evaluation(self.evaluations.evaluation());
       self.relint(false);
+    } else if update.hints {
+      self.refresh_hints();
     }
-    // Parameter hints follow the types, which any analysis input may change.
-    if (update.changed || update.hints) && self.client.inlay_hint_refresh {
+  }
+
+  fn refresh_hints(&self) {
+    if self.client.inlay_hint_refresh {
       self.request_client::<lsp::InlayHintRefreshRequest>(());
     }
   }
 
+  /// Recomputes what open documents show, diagnostics and hints alike.
   fn relint(&mut self, reconfigure: bool) {
     let uris = self.documents.keys().cloned().collect::<Vec<_>>();
     for uri in &uris {
@@ -1189,6 +1191,8 @@ impl Server {
     if self.client.pull_diagnostics && self.client.diagnostics_refresh {
       self.request_client::<lsp::DiagnosticRefreshRequest>(());
     }
+    // Parameter hints follow the types, which any analysis input may change.
+    self.refresh_hints();
   }
 
   fn warn_once(&mut self, warning: &str) {
