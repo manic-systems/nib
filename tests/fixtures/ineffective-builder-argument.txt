@@ -1,0 +1,43 @@
+=== cargo harness flags
+//- default.nix
+{ rustPlatform, lib, flags, cond }: [
+  (rustPlatform.buildRustPackage { cargoTestFlags = [ "--workspace" "--skip" "test_slow" ]; })
+  (rustPlatform.buildRustPackage { cargoTestFlags = [ "--workspace" ] ++ [ "--skip=test_slow" ]; })
+  (rustPlatform.buildRustPackage {
+    cargoTestFlags = [ "--workspace" ] ++ lib.optionals cond [ "--skip" "test_slow" ];
+  })
+  (rustPlatform.buildRustPackage {
+    dontCargoCheck = false;
+    doCheck = cond;
+    cargoTestFlags = [ "--skip=test_slow" ];
+  })
+  (rustPlatform.buildRustPackage { dontCargoCheck = true; cargoTestFlags = [ "--skip" "test_slow" ]; })
+  (rustPlatform.buildRustPackage { cargoTestFlags = [ "--" "--skip=test_slow" ]; })
+  (rustPlatform.buildRustPackage { cargoTestFlags = [ flags "--skip" "test_slow" ]; })
+  (rustPlatform.buildRustPackage { cargoTestFlags = flags ++ [ "--skip" "test_slow" ]; })
+  (rustPlatform.buildRustPackage { checkFlags = [ "--skip" "test_slow" ]; })
+  (rustPlatform.buildRustPackage { checkPhase = "custom $cargoTestFlags"; cargoTestFlags = [ "--skip" ]; })
+]
+//- expected.snap
+-- default.nix
+default.nix:2:69: warning[ineffective-builder-argument]: `--skip` is a test harness flag, not a Cargo flag
+  |
+2 |   (rustPlatform.buildRustPackage { cargoTestFlags = [ "--workspace" "--skip" "test_slow" ]; })
+  |                                                                     ^^^^^^^^
+  = note: move `--skip` and its argument from `cargoTestFlags` to `checkFlags`
+default.nix:3:76: warning[ineffective-builder-argument]: `--skip` is a test harness flag, not a Cargo flag
+  |
+3 |   (rustPlatform.buildRustPackage { cargoTestFlags = [ "--workspace" ] ++ [ "--skip=test_slow" ]; })
+  |                                                                            ^^^^^^^^^^^^^^^^^^
+  = note: move `--skip=...` from `cargoTestFlags` to `checkFlags`
+default.nix:5:64: warning[ineffective-builder-argument]: `--skip` is a test harness flag, not a Cargo flag
+  |
+5 |     cargoTestFlags = [ "--workspace" ] ++ lib.optionals cond [ "--skip" "test_slow" ];
+  |                                                                ^^^^^^^^
+  = note: move `--skip` and its argument from `cargoTestFlags` to `checkFlags`
+default.nix:10:24: warning[ineffective-builder-argument]: `--skip` is a test harness flag, not a Cargo flag
+   |
+10 |     cargoTestFlags = [ "--skip=test_slow" ];
+   |                        ^^^^^^^^^^^^^^^^^^
+  = note: move `--skip=...` from `cargoTestFlags` to `checkFlags`
+

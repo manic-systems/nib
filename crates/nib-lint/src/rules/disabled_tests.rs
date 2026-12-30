@@ -5,11 +5,16 @@ use nib_analysis::{
   origin,
   resolve::unparenthesise,
   source::Source,
-  syntax::literal_string,
+  string::{self, Part},
 };
 
 use super::prelude::*;
-use crate::build::Build;
+use crate::{
+  build::{Build, Flag},
+  edit::{line_end, starts_line, whole_lines},
+};
+
+pub(super) mod cargo;
 
 const KEY: &str = "disabledTests";
 
@@ -26,7 +31,7 @@ define_rule! {
 define_rule! {
   MISSING_DISABLED_TEST {
     name: "missing-disabled-test",
-    summary: "`disabledTests` entry missing from the local source",
+    summary: "Disabled test missing from the local source",
     category: Correctness,
     default: Off(Warning),
     check: derivation(missing),
@@ -52,10 +57,21 @@ fn unmatchable<'a>(context: &mut Context<'a>, build: &Build<'a>) {
 
 fn missing<'a>(context: &mut Context<'a>, build: &Build<'a>) {
   if !build.standard_dispatch()
-    || ["patchPhase", "patches", "preUnpack", "prePatch"]
-      .iter()
-      .any(|k| callee::has_entry(build.drv.attrs, k))
+    || [
+      "patchPhase",
+      "patches",
+      "preUnpack",
+      "prePatch",
+      "postPatch",
+      "preCheck",
+    ]
+    .iter()
+    .any(|k| callee::has_entry(build.drv.attrs, k))
   {
+    return;
+  }
+  if cargo::standard_check(build) {
+    cargo::missing(context, build);
     return;
   }
   let mut candidates = entries(context, build);
@@ -65,23 +81,42 @@ fn missing<'a>(context: &mut Context<'a>, build: &Build<'a>) {
     return;
   }
   // pytest can collect tests outside `sourceRoot`, so read the whole tree.
-  let source = Source::of(context.db, context.file, build.drv);
-  let Some(source) = source.and_then(|s| read_tree(&s.path)) else {
+  let Some(source) = Source::of(context.db, context.file, build.drv) else {
     return;
   };
-  // Some releases leave their tests out.
-  if !source.contains("def test") || inherits_unknown_tests(&source) {
+  let mut text = String::new();
+  if walk_files(
+    &source.path,
+    |name| name == ".git",
+    |_| true,
+    |name, bytes| {
+      text.push_str(name);
+      text.push('\n');
+      if let Some(bytes) = bytes {
+        text.push_str(&String::from_utf8_lossy(bytes));
+        text.push('\n');
+      }
+    },
+  )
+  .is_none()
+  {
     return;
   }
-  for (entry, text) in candidates {
-    if source.contains(&text.to_lowercase()) || may_be_generated(&text.to_lowercase(), &source) {
+  text.make_ascii_lowercase();
+  // Some releases leave their tests out.
+  if !text.contains("def test") || inherits_unknown_tests(&text) {
+    return;
+  }
+  for (entry, name) in candidates {
+    let lower = name.to_lowercase();
+    if text.contains(&lower) || may_be_generated(&lower, &text) {
       continue;
     }
     let edit = remove_entry(context.text(), Element::Node(entry.syntax()));
     context
       .report(
         trimmed_range(entry.syntax()),
-        format!("no test in the source matches `{text}`"),
+        format!("no test in the source matches `{name}`"),
       )
       .note("upstream may have renamed the test")
       .fix(Fix::unsafe_("Remove the entry", vec![edit]));
@@ -90,9 +125,10 @@ fn missing<'a>(context: &mut Context<'a>, build: &Build<'a>) {
 
 /// Literal entries that reach pytest's `-k` through `pytestCheckHook`.
 fn entries<'a>(context: &Context<'a>, build: &Build<'a>) -> Vec<(Expression<'a, 'a>, String)> {
-  let Some(value) = callee::binding(build.drv.attrs, KEY).and_then(Binding::value) else {
+  let branches = lists(context, build, KEY);
+  if branches.is_empty() {
     return Vec::new();
-  };
+  }
   let hooked = build
     .hooks()
     .native_inputs
@@ -101,33 +137,193 @@ fn entries<'a>(context: &Context<'a>, build: &Build<'a>) -> Vec<(Expression<'a, 
   if !hooked || build.blocked_reader(KEY).is_some() {
     return Vec::new();
   }
+  branches
+    .into_iter()
+    .flat_map(|branch| branch.list.items())
+    .filter_map(|item| Some((item, flag_text(item.syntax())?)))
+    .collect()
+}
+
+struct Branch<'a> {
+  list:        List<'a, 'a>,
+  conditional: bool,
+}
+
+// Keep list boundaries in source order: a flag must not consume an argument
+// from a different conditional branch.
+fn lists<'a>(context: &Context<'a>, build: &Build<'a>, key: &str) -> Vec<Branch<'a>> {
+  let Some(value) = callee::binding(build.drv.attrs, key).and_then(Binding::value) else {
+    return Vec::new();
+  };
   let mut result = Vec::new();
-  let mut stack = vec![value];
-  while let Some(value) = stack.pop() {
+  let mut stack = vec![(value, false)];
+  while let Some((value, conditional)) = stack.pop() {
     match Expression::cast(unparenthesise(value.syntax())) {
       Some(Expression::List(list)) => {
-        result.extend(
-          list
-            .items()
-            .filter_map(|item| Some((item, literal_string(item.syntax())?))),
-        );
+        result.push(Branch { list, conditional });
       },
-      Some(Expression::LetIn(expr)) => stack.extend(expr.body()),
-      Some(Expression::With(with)) => stack.extend(with.body()),
+      Some(Expression::LetIn(expr)) => {
+        if let Some(body) = expr.body() {
+          stack.push((body, conditional));
+        }
+      },
+      Some(Expression::With(with)) => {
+        if let Some(body) = with.body() {
+          stack.push((body, conditional));
+        }
+      },
       Some(Expression::Binary(op)) if op.operator() == Some(BinaryOperator::Concatenate) => {
-        stack.extend(op.right());
-        stack.extend(op.left());
+        if let Some(right) = op.right() {
+          stack.push((right, conditional));
+        }
+        if let Some(left) = op.left() {
+          stack.push((left, conditional));
+        }
       },
       // lib.optionals condition [ ... ]
       Some(Expression::Apply(call)) => {
         if let Some(Expression::Apply(inner)) = call.function()
           && let Some(head) = inner.function()
           && origin::of(context.db, context.file, head.syntax().id()).library("lists", "optionals")
+          && let Some(arg) = call.argument()
         {
-          stack.extend(call.argument());
+          stack.push((arg, true));
         }
       },
       _ => {},
+    }
+  }
+  result
+}
+
+fn standard_check(build: &Build<'_>) -> bool {
+  build.standard_dispatch()
+    && !callee::has_entry(build.drv.attrs, "checkPhase")
+    && build.flag("doCheck") != Flag::Explicit(false)
+}
+
+struct Skip<'a> {
+  flag:      Node<'a, 'a>,
+  value:     Node<'a, 'a>,
+  pattern:   String,
+  removable: bool,
+}
+
+impl Skip<'_> {
+  fn report_missing(&self, context: &mut Context<'_>) {
+    let fix = self.removable.then(|| {
+      let (title, edits) = if self.flag.id() == self.value.id() {
+        ("Remove the skip flag", vec![remove_entry(
+          context.text(),
+          Element::Node(self.value),
+        )])
+      } else {
+        (
+          "Remove the skip flag and its argument",
+          remove_skip_pair(context.text(), self.flag, self.value),
+        )
+      };
+      Fix::unsafe_(title, edits)
+    });
+    let diagnostic = context
+      .report(
+        trimmed_range(self.value),
+        format!("no test in the source matches `{}`", self.pattern),
+      )
+      .note("upstream may have renamed the test");
+    if let Some(fix) = fix {
+      diagnostic.fix(fix);
+    }
+  }
+}
+
+fn remove_skip_pair(source: &str, flag: Node<'_, '_>, value: Node<'_, '_>) -> Vec<TextEdit> {
+  let flag_range = trimmed_range(flag);
+  let value_range = trimmed_range(value);
+  let start = flag_range.start().as_usize();
+  let end = value_range.end().as_usize();
+  let after = source[end..line_end(source, end)].trim_start();
+  let between = &source[flag_range.end().as_usize()..value_range.start().as_usize()];
+  if starts_line(source, start)
+    && (after.is_empty() || after.starts_with('#'))
+    && between.trim().is_empty()
+  {
+    return vec![TextEdit::delete(whole_lines(source, start, end))];
+  }
+  let mut edits = vec![remove_entry(source, Element::Node(value))];
+  let flag_edit = remove_entry(source, Element::Node(flag));
+  if flag_edit.overlaps(&edits[0]) {
+    edits[0].range = TextRange::new(flag_edit.range.start(), edits[0].range.end());
+  } else {
+    edits.push(flag_edit);
+  }
+  edits
+}
+
+// `literal_string` rejects `$` and escapes; decode literal strings directly.
+fn flag_text(node: Node<'_, '_>) -> Option<String> {
+  let string = StringExpression::cast(unparenthesise(node))?;
+  let mut value = String::new();
+  for part in string::decode(string)? {
+    match part {
+      Part::Literal { text, .. } | Part::Escape(text) => value.push_str(text),
+      Part::Interpolation(_) => return None,
+    }
+  }
+  Some(value)
+}
+
+fn skips<'a>(list: List<'a, 'a>, flags: &[&str], stop_at_separator: bool) -> Vec<Skip<'a>> {
+  let mut items = list.items();
+  let mut result = Vec::new();
+  while let Some(item) = items.next() {
+    let flag = item.syntax();
+    let Some(text) = flag_text(flag) else {
+      continue;
+    };
+    if stop_at_separator && text == "--" {
+      break;
+    }
+    if flags.contains(&text.as_str()) {
+      let Some(next) = items.next() else { break };
+      if let Some(pattern) = flag_text(next.syntax())
+        && !pattern.is_empty()
+        && !pattern.contains(char::is_whitespace)
+      {
+        result.push(Skip {
+          flag,
+          value: next.syntax(),
+          pattern,
+          removable: true,
+        });
+      }
+      continue;
+    }
+    let token_count = text.split_ascii_whitespace().count();
+    let mut tokens = text.split_ascii_whitespace();
+    while let Some(token) = tokens.next() {
+      if stop_at_separator && token == "--" {
+        break;
+      }
+      let (pattern, removable) = if flags.contains(&token) {
+        (tokens.next(), token_count == 2)
+      } else if let Some((key, value)) = token.split_once('=')
+        && flags.contains(&key)
+      {
+        (Some(value), token_count == 1)
+      } else {
+        continue;
+      };
+      if let Some(pattern) = pattern
+        && !pattern.is_empty()
+      {
+        result.push(Skip {
+          flag,
+          value: flag,
+          pattern: pattern.to_owned(),
+          removable,
+        });
+      }
     }
   }
   result
@@ -207,31 +403,44 @@ fn has_word(text: &str, word: &str) -> bool {
   })
 }
 
-/// Lowercase names and contents of the files in `root`, since `-k` ignores
-/// case. Returns `None` if any part is unreadable or the tree is too large.
-fn read_tree(root: &Path) -> Option<String> {
-  const LIMIT: usize = 64 * 1024 * 1024;
-  let mut text = String::new();
+/// Walks `root`, invoking `visit` with `(name, None)` for visited directories
+/// and `(name, Some(bytes))` for included files. Returns `None` if any entry is
+/// unreadable or total read bytes exceed 64 MiB.
+fn walk_files(
+  root: &Path,
+  skip_dir: impl Fn(&str) -> bool,
+  include_file: impl Fn(&str) -> bool,
+  mut visit: impl FnMut(&str, Option<&[u8]>),
+) -> Option<()> {
+  const LIMIT: u64 = 64 * 1024 * 1024;
+  let mut total = 0u64;
   let mut pending = vec![root.to_owned()];
   while let Some(dir) = pending.pop() {
     for entry in fs::read_dir(dir).ok()? {
       let entry = entry.ok()?;
       let kind = entry.file_type().ok()?;
-      text.push_str(&entry.file_name().to_string_lossy());
-      text.push('\n');
+      let name = entry.file_name();
+      let name = name.to_string_lossy();
       if kind.is_dir() {
-        pending.push(entry.path());
-      } else if kind.is_file() {
-        if text.len() as u64 + entry.metadata().ok()?.len() > LIMIT as u64 {
-          return None;
+        if !skip_dir(&name) {
+          visit(&name, None);
+          pending.push(entry.path());
         }
-        text.push_str(&String::from_utf8_lossy(&fs::read(entry.path()).ok()?));
-        text.push('\n');
+        continue;
       }
+      if !kind.is_file() || !include_file(&name) {
+        continue;
+      }
+      let len = entry.metadata().ok()?.len();
+      total = total.checked_add(len)?;
+      if total > LIMIT {
+        return None;
+      }
+      let bytes = fs::read(entry.path()).ok()?;
+      visit(&name, Some(&bytes));
     }
   }
-  text.make_ascii_lowercase();
-  Some(text)
+  Some(())
 }
 
 #[cfg(test)]

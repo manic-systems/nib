@@ -20,6 +20,7 @@ fn check(context: &mut Context<'_>, build: &Build<'_>) {
   if !build.standard_dispatch() {
     return;
   }
+  super::disabled_tests::cargo::misplaced_skip(context, build);
   disabled_phases(context, build);
   if build.drv.name == "mkDerivation" {
     disabled_inputs(context, build);

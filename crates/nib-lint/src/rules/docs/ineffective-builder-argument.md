@@ -7,4 +7,7 @@ Python builders use `doCheck` for installation checks. If your phase
 calls `pytest` directly, it bypasses `disabledTests` and `pytestFlags`.
 Call `pytestCheckPhase` or pass the options yourself.
 
-For Cargo tests, pass arguments in `cargoTestFlags`.
+For Cargo tests, pass Cargo arguments in `cargoTestFlags`. In
+`buildRustPackage`, `cargoCheckHook` inserts `--` between `cargoTestFlags`
+and `checkFlags`, so put test harness arguments such as `--skip` in
+`checkFlags` instead.

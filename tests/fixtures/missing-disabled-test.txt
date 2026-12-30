@@ -91,3 +91,165 @@ class TestA(dep.EnvironmentTestMixin, unittest.TestCase):
 -- default.nix
 no diagnostics
 
+=== cargo filters
+//- default.nix
+{ rustPlatform, lib, feature, dynamic }:
+rustPlatform.buildRustPackage {
+  src = ./src;
+  checkFlags = [
+    "--skip" "client::connect"
+    "--skip" "server::connect"
+    "--skip" dynamic "not_a_filter"
+    "--skip=old_test"
+  ] ++ lib.optionals feature [ "--skip test_removed" ];
+}
+//- src/lib.rs
+mod client {
+    #[test] fn connect_slow() {}
+}
+//- expected.snap
+-- default.nix
+default.nix:6:14: warning[missing-disabled-test]: no test in the source matches `server::connect`
+  |
+6 |     "--skip" "server::connect"
+  |              ^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+default.nix:8:5: warning[missing-disabled-test]: no test in the source matches `old_test`
+  |
+8 |     "--skip=old_test"
+  |     ^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag
+default.nix:9:32: warning[missing-disabled-test]: no test in the source matches `test_removed`
+  |
+9 |   ] ++ lib.optionals feature [ "--skip test_removed" ];
+  |                                ^^^^^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag
+
+-- default.nix (fixed, safe and unsafe)
+{ rustPlatform, lib, feature, dynamic }:
+rustPlatform.buildRustPackage {
+  src = ./src;
+  checkFlags = [
+    "--skip" "client::connect"
+    "--skip" dynamic "not_a_filter"
+  ] ++ lib.optionals feature [ ];
+}
+
+=== cargo custom or disabled checks
+//- default.nix
+{ rustPlatform }: [
+  (rustPlatform.buildRustPackage {
+    src = ./src;
+    checkPhase = "custom";
+    checkFlags = [ "--skip" "test_missing" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./src;
+    doCheck = false;
+    checkFlags = [ "--skip" "test_missing" ];
+  })
+]
+//- src/lib.rs
+#[test] fn present() {}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== cargo comments, macros, and gates
+//- default.nix
+{ rustPlatform, lib, cond }: [
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    dontCargoCheck = false;
+    checkFlags = [
+      "--exact"
+      # flaky
+      "--skip" "connect"
+      "--skip" "connect_slow_1" # stale
+      "--skip" "connect_slow"
+    ] ++ lib.optionals cond [ "--skip" "missing_cond" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    cargoPatches = [ ./cargo.patch ];
+    checkFlags = [ "--skip" "gone" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./macros;
+    checkFlags = [ "--skip" "generated_name" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./custom;
+    checkFlags = [ "--skip" "custom_name" ];
+  })
+]
+//- async/src/lib.rs
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_slow() {}
+//- macros/src/lib.rs
+macro_rules! make_test {
+    ($name:ident) => {
+        #[test]
+        fn $name() {}
+    };
+}
+make_test!(generated_name);
+//- custom/Cargo.toml
+[package]
+name = "demo"
+[[test]]
+name = "custom"
+harness = false
+//- custom/src/lib.rs
+#[test]
+fn real() {}
+//- expected.snap
+-- default.nix
+default.nix:8:16: warning[missing-disabled-test]: no test in the source matches `connect`
+  |
+8 |       "--skip" "connect"
+  |                ^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+default.nix:9:16: warning[missing-disabled-test]: no test in the source matches `connect_slow_1`
+  |
+9 |       "--skip" "connect_slow_1" # stale
+  |                ^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+default.nix:11:40: warning[missing-disabled-test]: no test in the source matches `missing_cond`
+   |
+11 |     ] ++ lib.optionals cond [ "--skip" "missing_cond" ];
+   |                                        ^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+
+-- default.nix (fixed, safe and unsafe)
+{ rustPlatform, lib, cond }: [
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    dontCargoCheck = false;
+    checkFlags = [
+      "--exact"
+      # flaky
+      "--skip" "connect_slow"
+    ] ++ lib.optionals cond [ ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    cargoPatches = [ ./cargo.patch ];
+    checkFlags = [ "--skip" "gone" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./macros;
+    checkFlags = [ "--skip" "generated_name" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./custom;
+    checkFlags = [ "--skip" "custom_name" ];
+  })
+]
+
