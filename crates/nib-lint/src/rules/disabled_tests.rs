@@ -15,13 +15,14 @@ use crate::{
 };
 
 pub(super) mod cargo;
+mod go;
 
 const KEY: &str = "disabledTests";
 
 define_rule! {
   UNMATCHABLE_DISABLED_TEST {
     name: "unmatchable-disabled-test",
-    summary: "`disabledTests` entry that pytest cannot match",
+    summary: "Test exclusion that the test runner cannot match",
     category: Correctness,
     default: On(Warning),
     check: derivation(unmatchable),
@@ -39,6 +40,10 @@ define_rule! {
 }
 
 fn unmatchable<'a>(context: &mut Context<'a>, build: &Build<'a>) {
+  if go::standard_check(build) {
+    go::unmatchable(context, build);
+    return;
+  }
   for (entry, text) in entries(context, build) {
     let Some(test) = node_id_test(&text) else {
       continue;
@@ -72,6 +77,10 @@ fn missing<'a>(context: &mut Context<'a>, build: &Build<'a>) {
   }
   if cargo::standard_check(build) {
     cargo::missing(context, build);
+    return;
+  }
+  if go::standard_check(build) {
+    go::missing(context, build);
     return;
   }
   let mut candidates = entries(context, build);
@@ -260,7 +269,7 @@ fn remove_skip_pair(source: &str, flag: Node<'_, '_>, value: Node<'_, '_>) -> Ve
   edits
 }
 
-// `literal_string` rejects `$` and escapes; decode literal strings directly.
+// `literal_string` rejects `$` and escapes, which appear in Go patterns.
 fn flag_text(node: Node<'_, '_>) -> Option<String> {
   let string = StringExpression::cast(unparenthesise(node))?;
   let mut value = String::new();
@@ -268,6 +277,19 @@ fn flag_text(node: Node<'_, '_>) -> Option<String> {
     match part {
       Part::Literal { text, .. } | Part::Escape(text) => value.push_str(text),
       Part::Interpolation(_) => return None,
+    }
+  }
+  Some(value)
+}
+
+/// Leading literal text of a string expression before any interpolation.
+fn leading_text(node: Node<'_, '_>) -> Option<String> {
+  let string = StringExpression::cast(unparenthesise(node))?;
+  let mut value = String::new();
+  for part in string::decode(string)? {
+    match part {
+      Part::Literal { text, .. } | Part::Escape(text) => value.push_str(text),
+      Part::Interpolation(_) => break,
     }
   }
   Some(value)

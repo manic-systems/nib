@@ -102,3 +102,54 @@ stdenv.mkDerivation {
 -- default.nix
 no diagnostics
 
+=== go duplicate skip flags
+//- default.nix
+{ buildGoModule, buildGo127Module, lib, cond, other, skipped }: [
+  (buildGoModule {
+    checkFlags = [
+      "-skip=^TestA$"
+      "-skip=^TestB$"
+    ];
+  })
+  (buildGo127Module {
+    doCheck = cond;
+    checkFlags = [
+      "-skip=^${builtins.concatStringsSep "$|^" skipped}$"
+    ] ++ lib.optionals other [
+      "-skip=^TestDarwin$"
+    ];
+  })
+  (buildGoModule {
+    buildTestBinaries = false;
+    checkFlags = [ "-skip" "TestA" "-test.skip=TestB" ];
+  })
+  (buildGoModule {
+    checkFlags = lib.optionals cond [ "-skip=TestA" ] ++ lib.optionals other [ "-skip=TestB" ];
+  })
+  (buildGoModule { checkFlags = [ "-skip=^TestA$|^TestB$" ]; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; doCheck = false; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; buildTestBinaries = true; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; checkPhase = "custom"; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; buildPhase = "custom"; })
+]
+//- expected.snap
+-- default.nix
+default.nix:4:7: warning[unmatchable-disabled-test]: overwritten by a later `go test -skip` flag, so it disables nothing
+  |
+4 |       "-skip=^TestA$"
+  |       ^^^^^^^^^^^^^^^
+  = note: `go test` only honours the last `-skip`; combine patterns with `|`
+  = note (5:7): this flag takes precedence
+default.nix:13:7: warning[unmatchable-disabled-test]: overwrites an earlier `go test -skip` flag when enabled
+   |
+13 |       "-skip=^TestDarwin$"
+   |       ^^^^^^^^^^^^^^^^^^^^
+  = note: `go test` only honours the last `-skip`; combine patterns with `|`
+  = note (11:7): earlier `-skip` flag
+default.nix:18:20: warning[unmatchable-disabled-test]: overwritten by a later `go test -skip` flag, so it disables nothing
+   |
+18 |     checkFlags = [ "-skip" "TestA" "-test.skip=TestB" ];
+   |                    ^^^^^^^
+  = note: `go test` only honours the last `-skip`; combine patterns with `|`
+  = note (18:36): this flag takes precedence
+
