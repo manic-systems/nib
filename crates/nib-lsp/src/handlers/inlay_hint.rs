@@ -238,10 +238,6 @@ fn call_hints(
     return Vec::new();
   }
   let names = parameter_names(snapshot, document.file, call.head);
-  // The only argument of a function cannot be mistaken for another.
-  if names.len() < 2 {
-    return Vec::new();
-  }
   call
     .arguments
     .iter()
