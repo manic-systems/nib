@@ -32,6 +32,7 @@
         in
         {
           default = pkgs.callPackage ./nix/package.nix { };
+          vscode-extension = pkgs.callPackage ./nix/vscode-extension.nix { };
           zed-extension = pkgs.callPackage ./nix/zed-extension.nix {
             toolchain = rust.combine [
               rust.stable.cargo

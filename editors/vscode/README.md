@@ -4,11 +4,8 @@
 the VS Code extension from the root of your nib checkout.
 
 ```sh
-nix develop
-cd editors/vscode
-npm ci
-npm run package
-code --install-extension nib-vscode-0.1.0.vsix
+nix build .#vscode-extension --print-out-path
+code --install-extension '<store path from the above command>'
 ```
 
 Restart VS Code and open a `.nix` file. The extension starts `nib lsp`
