@@ -40,8 +40,14 @@ pub(crate) struct ConfigWatchers {
 }
 
 impl ConfigWatchers {
-  /// Updates the registered outside-file watchers if `files` changed.
-  pub(crate) fn sync(&mut self, files: Vec<PathBuf>, outbox: &Outbox) {
+  /// Updates the registered outside-file watchers if `files` or the existence
+  /// of their directories changed.
+  ///
+  /// Skips files whose directory does not exist. Clients cannot watch a missing
+  /// directory, and watching an ancestor instead can make them watch everything
+  /// below it, such as all of `/nix`.
+  pub(crate) fn sync(&mut self, mut files: Vec<PathBuf>, outbox: &Outbox) {
+    files.retain(|file| file.is_absolute() && file.parent().is_some_and(Path::is_dir));
     if files == self.files {
       return;
     }
@@ -57,23 +63,13 @@ impl ConfigWatchers {
     }
     let watchers = files
       .iter()
-      .filter(|file| file.is_absolute())
       .filter_map(|file| {
-        // Clients fail to watch a base directory that does not exist, so
-        // anchor at the nearest ancestor that does and match the rest of the
-        // path beneath it.
-        let base = file.ancestors().skip(1).find(|dir| dir.is_dir())?;
-        let pattern = file
-          .strip_prefix(base)
-          .ok()?
-          .components()
-          .map(|part| part.as_os_str().to_str())
-          .collect::<Option<Vec<_>>>()?
-          .join("/");
+        let base = file.parent()?;
+        let name = file.file_name()?.to_str()?;
         Some(lsp::FileSystemWatcher {
           glob_pattern: lsp::GlobPattern::RelativePattern(lsp::RelativePattern::new(
             path_to_uri(base).into(),
-            pattern,
+            name.to_owned(),
           )),
           kind:         None,
         })

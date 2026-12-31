@@ -402,21 +402,13 @@ fn user_watchers(scratch: &Scratch, user_config: Vec<PathBuf>) -> Vec<(PathBuf, 
 }
 
 #[test]
-fn user_config_watcher_anchors_at_existing_dir() {
+fn user_config_watcher_needs_existing_dir() {
   let scratch = Scratch::new();
 
+  // Watching an ancestor of a missing directory could cover all of `/nix`.
   let missing = scratch.path().join("missing/nib/nib.toml");
   let watchers = user_watchers(&scratch, vec![missing]);
-  assert_eq!(watchers.len(), 2, "{watchers:?}");
-
-  // A missing parent directory anchors each watcher at the nearest existing
-  // ancestor.
-  let (base, pattern) = &watchers[0];
-  assert!(base.is_dir(), "watch base {} must exist", base.display());
-  assert_eq!(pattern, "missing/nib/nib.toml");
-  let (ctx_base, ctx_pattern) = &watchers[1];
-  assert_eq!(ctx_base, base);
-  assert_eq!(ctx_pattern, "missing/nib/context.nix");
+  assert_eq!(watchers, []);
 
   // An existing parent directory is the base, leaving only the file name.
   let existing = scratch.path().join("present");
