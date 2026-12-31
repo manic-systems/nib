@@ -8,7 +8,7 @@ nix develop
 cd editors/vscode
 npm ci
 npm run package
-code --install-extension nib-0.1.0.vsix
+code --install-extension nib-vscode-0.1.0.vsix
 ```
 
 Restart VS Code and open a `.nix` file. The extension starts `nib lsp`

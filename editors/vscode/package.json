@@ -1,6 +1,6 @@
 {
-  "name": "nib",
-  "displayName": "nib",
+  "name": "nib-vscode",
+  "displayName": "nib-vscode",
   "description": "Nix linter and language server client for nib.",
   "version": "0.1.0",
   "publisher": "manic-systems",
