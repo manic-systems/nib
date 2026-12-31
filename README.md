@@ -3,7 +3,7 @@
   <h1>nib</h1>
   <p>A linter and language server for Nix.</p>
   <a href="docs/rules.md">Rules</a> |
-  <a href="docs/configuration.md">Configuration</a>
+  <a href="docs/configuration.md">Configuration</a> |
   <a href="docs/editors.md">Editors</a>
 </div>
 
