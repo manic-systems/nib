@@ -1,0 +1,155 @@
+=== node ids
+//- default.nix
+{
+  lib,
+  stdenv,
+  pytestCheckHook,
+}:
+stdenv.mkDerivation {
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests = [
+    "TestA::test_b"
+    "test_c"
+    "test_d[std::string]"
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isDarwin [
+    # sandbox
+    "tests/test_e.py::test_f[1]"
+  ];
+}
+
+//- expected.snap
+-- default.nix
+default.nix:10:5: warning[unmatchable-disabled-test]: `TestA::test_b` never matches, so it disables nothing
+   |
+10 |     "TestA::test_b"
+   |     ^^^^^^^^^^^^^^^
+  = note: `disabledTests` takes single names, `disabledTestPaths` takes `path.py::Class::test`
+  = fix (unsafe): Match `test_b` in any class
+default.nix:16:5: warning[unmatchable-disabled-test]: `tests/test_e.py::test_f[1]` never matches, so it disables nothing
+   |
+16 |     "tests/test_e.py::test_f[1]"
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: `disabledTests` takes single names, `disabledTestPaths` takes `path.py::Class::test`
+  = fix (unsafe): Match `test_f[1]` in any class
+
+-- default.nix (fixed, safe and unsafe)
+{
+  lib,
+  stdenv,
+  pytestCheckHook,
+}:
+stdenv.mkDerivation {
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests = [
+    "test_b"
+    "test_c"
+    "test_d[std::string]"
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isDarwin [
+    # sandbox
+    "test_f[1]"
+  ];
+}
+
+
+=== list in a let body
+//- default.nix
+{ stdenv, pytestCheckHook }:
+stdenv.mkDerivation {
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests =
+    let
+      others = [ "TestA::test_b" ];
+    in
+    [ "TestC::test_d" ] ++ others;
+}
+
+//- expected.snap
+-- default.nix
+default.nix:9:7: warning[unmatchable-disabled-test]: `TestC::test_d` never matches, so it disables nothing
+  |
+9 |     [ "TestC::test_d" ] ++ others;
+  |       ^^^^^^^^^^^^^^^
+  = note: `disabledTests` takes single names, `disabledTestPaths` takes `path.py::Class::test`
+  = fix (unsafe): Match `test_d` in any class
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, pytestCheckHook }:
+stdenv.mkDerivation {
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests =
+    let
+      others = [ "TestA::test_b" ];
+    in
+    [ "test_d" ] ++ others;
+}
+
+
+=== without the hook
+//- default.nix
+{ stdenv, pytest }:
+stdenv.mkDerivation {
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytest ];
+  disabledTests = [ "TestA::test_b" ];
+}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== go duplicate skip flags
+//- default.nix
+{ buildGoModule, buildGo127Module, lib, cond, other, skipped }: [
+  (buildGoModule {
+    checkFlags = [
+      "-skip=^TestA$"
+      "-skip=^TestB$"
+    ];
+  })
+  (buildGo127Module {
+    doCheck = cond;
+    checkFlags = [
+      "-skip=^${builtins.concatStringsSep "$|^" skipped}$"
+    ] ++ lib.optionals other [
+      "-skip=^TestDarwin$"
+    ];
+  })
+  (buildGoModule {
+    buildTestBinaries = false;
+    checkFlags = [ "-skip" "TestA" "-test.skip=TestB" ];
+  })
+  (buildGoModule {
+    checkFlags = lib.optionals cond [ "-skip=TestA" ] ++ lib.optionals other [ "-skip=TestB" ];
+  })
+  (buildGoModule { checkFlags = [ "-skip=^TestA$|^TestB$" ]; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; doCheck = false; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; buildTestBinaries = true; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; checkPhase = "custom"; })
+  (buildGoModule { checkFlags = [ "-skip=TestA" "-skip=TestB" ]; buildPhase = "custom"; })
+]
+//- expected.snap
+-- default.nix
+default.nix:4:7: warning[unmatchable-disabled-test]: overwritten by a later `go test -skip` flag, so it disables nothing
+  |
+4 |       "-skip=^TestA$"
+  |       ^^^^^^^^^^^^^^^
+  = note: `go test` only honours the last `-skip`; combine patterns with `|`
+  = note (5:7): this flag takes precedence
+default.nix:13:7: warning[unmatchable-disabled-test]: overwrites an earlier `go test -skip` flag when enabled
+   |
+13 |       "-skip=^TestDarwin$"
+   |       ^^^^^^^^^^^^^^^^^^^^
+  = note: `go test` only honours the last `-skip`; combine patterns with `|`
+  = note (11:7): earlier `-skip` flag
+default.nix:18:20: warning[unmatchable-disabled-test]: overwritten by a later `go test -skip` flag, so it disables nothing
+   |
+18 |     checkFlags = [ "-skip" "TestA" "-test.skip=TestB" ];
+   |                    ^^^^^^^
+  = note: `go test` only honours the last `-skip`; combine patterns with `|`
+  = note (18:36): this flag takes precedence
+

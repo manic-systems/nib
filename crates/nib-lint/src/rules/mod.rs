@@ -99,6 +99,7 @@ mod cmake_flags;
 mod collapsible_let;
 mod deprecated;
 mod deprecated_flake_output;
+mod disabled_tests;
 mod duplicate_flake_input;
 mod empty;
 mod eta_reduction;
@@ -176,6 +177,8 @@ pub(crate) static RULES: &[&Rule] = &[
   &wrapper::INVALID_WRAPPER_ARGUMENTS,
   &substitute::SUBSTITUTE_MISSING_FILE,
   &substitute::SOURCE_MISMATCH,
+  &disabled_tests::UNMATCHABLE_DISABLED_TEST,
+  &disabled_tests::MISSING_DISABLED_TEST,
   &shellcheck::SHELLCHECK,
   &undefined_variable::UNDEFINED_VARIABLE,
   &self_reference::SELF_REFERENCE,

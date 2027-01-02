@@ -227,6 +227,8 @@
         "invalid-wrapper-arguments",
         "substitute-missing-file",
         "source-mismatch",
+        "unmatchable-disabled-test",
+        "missing-disabled-test",
         "shellcheck",
         "undefined-variable",
         "self-reference",

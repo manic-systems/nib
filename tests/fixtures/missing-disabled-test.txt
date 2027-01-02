@@ -1,0 +1,385 @@
+=== local source
+//- default.nix
+{ stdenv, pytestCheckHook }:
+stdenv.mkDerivation {
+  src = ./src;
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests = [
+    # network
+    "test_gone"
+    "test_kept"
+    "TEST_KE"
+    "test_kept_1_small"
+    "test_module"
+    "test_gone and slow"
+  ];
+}
+//- src/tests/test_module.py
+def test_kept(): ...
+
+//- expected.snap
+-- default.nix
+default.nix:8:5: warning[missing-disabled-test]: no test in the source matches `test_gone`
+  |
+8 |     "test_gone"
+  |     ^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the entry
+
+-- default.nix (fixed, safe and unsafe)
+{ stdenv, pytestCheckHook }:
+stdenv.mkDerivation {
+  src = ./src;
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests = [
+    # network
+    "test_kept"
+    "TEST_KE"
+    "test_kept_1_small"
+    "test_module"
+    "test_gone and slow"
+  ];
+}
+
+=== source without tests
+//- default.nix
+{ stdenv, pytestCheckHook }:
+stdenv.mkDerivation {
+  src = ./src;
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests = [ "test_gone" ];
+}
+//- src/setup.py
+print()
+
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== patched
+//- default.nix
+{ stdenv, pytestCheckHook }:
+stdenv.mkDerivation {
+  src = ./src;
+  patches = [ ./add-test.patch ];
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests = [ "test_gone" ];
+}
+//- src/test_a.py
+def test_kept(): ...
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== inherited tests
+//- default.nix
+{ stdenv, pytestCheckHook }:
+stdenv.mkDerivation {
+  src = ./src;
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pytestCheckHook ];
+  disabledTests = [ "test_reset" ];
+}
+//- src/test_a.py
+class TestA(dep.EnvironmentTestMixin, unittest.TestCase):
+    def test_kept(self): ...
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== cargo filters
+//- default.nix
+{ rustPlatform, lib, feature, dynamic }:
+rustPlatform.buildRustPackage {
+  src = ./src;
+  checkFlags = [
+    "--skip" "client::connect"
+    "--skip" "server::connect"
+    "--skip" dynamic "not_a_filter"
+    "--skip=old_test"
+  ] ++ lib.optionals feature [ "--skip test_removed" ];
+}
+//- src/lib.rs
+mod client {
+    #[test] fn connect_slow() {}
+}
+//- expected.snap
+-- default.nix
+default.nix:6:14: warning[missing-disabled-test]: no test in the source matches `server::connect`
+  |
+6 |     "--skip" "server::connect"
+  |              ^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+default.nix:8:5: warning[missing-disabled-test]: no test in the source matches `old_test`
+  |
+8 |     "--skip=old_test"
+  |     ^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag
+default.nix:9:32: warning[missing-disabled-test]: no test in the source matches `test_removed`
+  |
+9 |   ] ++ lib.optionals feature [ "--skip test_removed" ];
+  |                                ^^^^^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag
+
+-- default.nix (fixed, safe and unsafe)
+{ rustPlatform, lib, feature, dynamic }:
+rustPlatform.buildRustPackage {
+  src = ./src;
+  checkFlags = [
+    "--skip" "client::connect"
+    "--skip" dynamic "not_a_filter"
+  ] ++ lib.optionals feature [ ];
+}
+
+=== cargo custom or disabled checks
+//- default.nix
+{ rustPlatform }: [
+  (rustPlatform.buildRustPackage {
+    src = ./src;
+    checkPhase = "custom";
+    checkFlags = [ "--skip" "test_missing" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./src;
+    doCheck = false;
+    checkFlags = [ "--skip" "test_missing" ];
+  })
+]
+//- src/lib.rs
+#[test] fn present() {}
+//- expected.snap
+-- default.nix
+no diagnostics
+
+=== go top-level tests
+//- default.nix
+{ buildGoModule }: [
+  (buildGoModule {
+    src = ./src;
+    checkFlags = [ "-v" "-skip" "^TestClient$" ];
+  })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip=TestRemoved" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "--skip=^TestClient" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "Timeout$" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "Client" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "^TestClientTimeout$" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "^TestClient$/dynamic" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "Test(Old|New)" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "[" ]; })
+]
+//- src/pkg/client_test.go
+package pkg
+import "testing"
+func TestClientTimeout(t *testing.T) {}
+//- src/pkg/client.go
+package pkg
+func TestRemoved() {}
+//- expected.snap
+-- default.nix
+default.nix:4:33: warning[missing-disabled-test]: no test in the source matches `^TestClient$`
+  |
+4 |     checkFlags = [ "-v" "-skip" "^TestClient$" ];
+  |                                 ^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+default.nix:6:48: warning[missing-disabled-test]: no test in the source matches `TestRemoved`
+  |
+6 |   (buildGoModule { src = ./src; checkFlags = [ "-skip=TestRemoved" ]; })
+  |                                                ^^^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag
+
+-- default.nix (fixed, safe and unsafe)
+{ buildGoModule }: [
+  (buildGoModule {
+    src = ./src;
+    checkFlags = [ "-v" ];
+  })
+  (buildGoModule { src = ./src; checkFlags = [ ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "--skip=^TestClient" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "Timeout$" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "Client" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "^TestClientTimeout$" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "^TestClient$/dynamic" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "Test(Old|New)" ]; })
+  (buildGoModule { src = ./src; checkFlags = [ "-skip" "[" ]; })
+]
+
+=== go absent tests and patched packages
+//- default.nix
+{ buildGoModule, buildGo127Module }: [
+  (buildGoModule { src = ./empty; checkFlags = [ "-skip" "^TestMissing$" ]; })
+  (buildGoModule { src = ./absent; checkFlags = [ "-skip" "^TestMissing$" ]; })
+  (buildGoModule { src = ./mainonly; checkFlags = [ "-skip" "^TestMissing$" ]; })
+  (buildGoModule {
+    src = ./src;
+    patches = [ ./tests.patch ];
+    checkFlags = [ "-skip" "^TestMissing$" ];
+  })
+  (buildGoModule {
+    src = ./src;
+    preCheck = "echo setup";
+    checkFlags = [ "-skip" "^TestMissing$" ];
+  })
+  (buildGo127Module {
+    src = ./src;
+    buildTestBinaries = false;
+    checkFlags = [ "-skip=^TestVendored$" "-skip=^TestCommented$" ];
+  })
+]
+//- empty/lib.go
+package lib
+//- mainonly/main_test.go
+package main
+import "testing"
+func TestMain(m *testing.M) {}
+//- src/vendor/dep/dep_test.go
+package dep
+import "testing"
+func TestVendored(t *testing.T) {}
+//- src/lib_test.go
+package lib
+import "testing"
+/*
+func TestCommented(t *testing.T) {}
+*/
+func TestOther(t *testing.T) {}
+//- expected.snap
+-- default.nix
+default.nix:18:20: warning[missing-disabled-test]: no test in the source matches `^TestVendored$`
+   |
+18 |     checkFlags = [ "-skip=^TestVendored$" "-skip=^TestCommented$" ];
+   |                    ^^^^^^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag
+default.nix:18:43: warning[missing-disabled-test]: no test in the source matches `^TestCommented$`
+   |
+18 |     checkFlags = [ "-skip=^TestVendored$" "-skip=^TestCommented$" ];
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag
+
+-- default.nix (fixed, safe and unsafe)
+{ buildGoModule, buildGo127Module }: [
+  (buildGoModule { src = ./empty; checkFlags = [ "-skip" "^TestMissing$" ]; })
+  (buildGoModule { src = ./absent; checkFlags = [ "-skip" "^TestMissing$" ]; })
+  (buildGoModule { src = ./mainonly; checkFlags = [ "-skip" "^TestMissing$" ]; })
+  (buildGoModule {
+    src = ./src;
+    patches = [ ./tests.patch ];
+    checkFlags = [ "-skip" "^TestMissing$" ];
+  })
+  (buildGoModule {
+    src = ./src;
+    preCheck = "echo setup";
+    checkFlags = [ "-skip" "^TestMissing$" ];
+  })
+  (buildGo127Module {
+    src = ./src;
+    buildTestBinaries = false;
+    checkFlags = [ ];
+  })
+]
+
+=== cargo comments, macros, and gates
+//- default.nix
+{ rustPlatform, lib, cond }: [
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    dontCargoCheck = false;
+    checkFlags = [
+      "--exact"
+      # flaky
+      "--skip" "connect"
+      "--skip" "connect_slow_1" # stale
+      "--skip" "connect_slow"
+    ] ++ lib.optionals cond [ "--skip" "missing_cond" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    cargoPatches = [ ./cargo.patch ];
+    checkFlags = [ "--skip" "gone" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./macros;
+    checkFlags = [ "--skip" "generated_name" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./custom;
+    checkFlags = [ "--skip" "custom_name" ];
+  })
+]
+//- async/src/lib.rs
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_slow() {}
+//- macros/src/lib.rs
+macro_rules! make_test {
+    ($name:ident) => {
+        #[test]
+        fn $name() {}
+    };
+}
+make_test!(generated_name);
+//- custom/Cargo.toml
+[package]
+name = "demo"
+[[test]]
+name = "custom"
+harness = false
+//- custom/src/lib.rs
+#[test]
+fn real() {}
+//- expected.snap
+-- default.nix
+default.nix:8:16: warning[missing-disabled-test]: no test in the source matches `connect`
+  |
+8 |       "--skip" "connect"
+  |                ^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+default.nix:9:16: warning[missing-disabled-test]: no test in the source matches `connect_slow_1`
+  |
+9 |       "--skip" "connect_slow_1" # stale
+  |                ^^^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+default.nix:11:40: warning[missing-disabled-test]: no test in the source matches `missing_cond`
+   |
+11 |     ] ++ lib.optionals cond [ "--skip" "missing_cond" ];
+   |                                        ^^^^^^^^^^^^^^
+  = note: upstream may have renamed the test
+  = fix (unsafe): Remove the skip flag and its argument
+
+-- default.nix (fixed, safe and unsafe)
+{ rustPlatform, lib, cond }: [
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    dontCargoCheck = false;
+    checkFlags = [
+      "--exact"
+      # flaky
+      "--skip" "connect_slow"
+    ] ++ lib.optionals cond [ ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./async;
+    cargoPatches = [ ./cargo.patch ];
+    checkFlags = [ "--skip" "gone" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./macros;
+    checkFlags = [ "--skip" "generated_name" ];
+  })
+  (rustPlatform.buildRustPackage {
+    src = ./custom;
+    checkFlags = [ "--skip" "custom_name" ];
+  })
+]
+
