@@ -118,9 +118,20 @@ pub(crate) fn parameter_names(
     return Vec::new();
   };
   let parsed = parse(&snapshot.db, closure.lambda.file);
-  curried_lambdas(&parsed, closure.lambda)
-    .map(|lambda| lambda.parameter().map(|name| name.text().to_owned()))
-    .collect()
+  let mut names = Vec::new();
+  let mut body = None;
+  for lambda in curried_lambdas(&parsed, closure.lambda) {
+    names.push(lambda.parameter().map(|name| name.text().to_owned()));
+    body = lambda.body();
+  }
+  if let Some(Expression::Apply(apply)) = body {
+    names.extend(parameter_names(
+      snapshot,
+      closure.lambda.file,
+      apply.syntax(),
+    ));
+  }
+  names
 }
 
 /// Returns `lambda` and the lambdas directly in its body, outermost first.
