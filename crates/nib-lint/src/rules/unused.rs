@@ -1,8 +1,15 @@
-use nib_analysis::{Parsed, callee::has_entry, scope::DefinitionKind};
+use nib_analysis::{
+  Parsed,
+  callee::{call_of_argument, calls_final_attrs_builder, has_entry},
+  origin,
+  resolve::{outermost_parentheses, unparenthesise},
+  scope::DefinitionKind,
+  syntax::last_name,
+};
 
 use super::{
   prelude::*,
-  support::{comment_in, deadnix_skipped, next_significant, node, unused_in_lambdas},
+  support::{comment_in, next_significant, node, unused_in_lambdas},
 };
 use crate::edit::{line_end, skip_horizontal, skip_horizontal_back, span, starts_line};
 
@@ -36,23 +43,16 @@ define_rule! {
 
 fn unused_parameter(context: &mut Context<'_>) {
   let scopes = context.scopes();
-  let document = context.document();
-  for definition in scopes.definitions() {
+  for (definition, lambda) in unused_in_lambdas(context, DefinitionKind::LambdaParameter) {
     let name = &definition.name;
-    if definition.kind != DefinitionKind::LambdaParameter
-      || name.starts_with('_')
-      || scopes.references_to(definition.id).next().is_some()
-    {
+    if name.starts_with('_') {
       continue;
     }
-    let scope = scopes.scope(definition.scope);
-    if node(document, scope.node).is_some_and(|lambda| deadnix_skipped(context, lambda)) {
-      continue;
-    }
+    let removal = parameter_removal(context, lambda);
     let renamed = format!("_{name}");
     let captures = scopes.lookup(definition.scope, &renamed).is_some()
       || scopes
-        .references_named_in(&renamed, scope.range)
+        .references_named_in(&renamed, scopes.scope(definition.scope).range)
         .next()
         .is_some();
     let diagnostic = context.report(
@@ -60,7 +60,9 @@ fn unused_parameter(context: &mut Context<'_>) {
       format!("unused parameter `{name}`"),
     );
     diagnostic.tag(Tag::Unnecessary);
-    if captures {
+    if let Some(edit) = removal {
+      diagnostic.fix(Fix::safe(format!("Remove `{name}`"), vec![edit]));
+    } else if captures {
       diagnostic.note(format!(
         "renaming to `{renamed}` would capture an existing reference"
       ));
@@ -70,6 +72,106 @@ fn unused_parameter(context: &mut Context<'_>) {
       ]));
     }
   }
+}
+
+// Dropping a parameter turns `x: body` into `body`, which only callers
+// that also accept a plain value tolerate.
+fn parameter_removal(context: &Context<'_>, lambda: Lambda<'_, '_>) -> Option<TextEdit> {
+  if !is_optional(context, lambda) {
+    return None;
+  }
+  let range = TextRange::new(
+    trimmed_range(lambda.syntax()).start(),
+    trimmed_range(lambda.body()?.syntax()).start(),
+  );
+  (!comment_in(context.parsed(), range)).then(|| TextEdit::delete(range))
+}
+
+/// Whether the function's consumer accepts its body in its place.
+///
+/// Nixpkgs takes `attrs` or `final: attrs` in `mkDerivation`, `attrs` or
+/// `old: attrs` in `override`, and `attrs`, `prev: attrs` or
+/// `final: prev: attrs` in `overrideAttrs` and `overridePythonAttrs`.
+/// Overlays and `overrideScope` always need a function.
+///
+/// Yes, this just hardcodes the names. We can't know what `hello` in
+/// `{ hello }: hello.override (old: { })` actually is without evaluating.
+/// So we assume file arguments come from Nixpkgs, which is wrong if someone
+/// passes in their own weird `override`. We also miss `override` on
+/// `prev.hello` in overlays and on a local `import nixpkgs { }`.
+// TODO: this is the worse version, do it properly once nev is in. If we have
+// an entrypoint, we can just evaluate by calling the actual function with and
+// without the parameter and checking that the drv is the same. Then this works
+// for all functions, and the names are only the fallback without eval.
+fn is_optional(context: &Context<'_>, lambda: Lambda<'_, '_>) -> bool {
+  let curried = lambda
+    .body()
+    .is_some_and(|body| Lambda::cast(unparenthesise(body.syntax())).is_some());
+  if let Some(call) = call_of_argument(lambda.syntax()) {
+    return takes_extension(call)
+      || !curried
+        && (overrides_package(context, call)
+          || calls_final_attrs_builder(context.db(), context.file, call));
+  }
+  // Without `prev`, `final: attrs` would bind `final` to the old attributes.
+  !curried
+    && outermost_parentheses(lambda.syntax())
+      .parent()
+      .and_then(Lambda::cast)
+      .filter(|outer| is_unreferenced(context, *outer))
+      .and_then(|outer| call_of_argument(outer.syntax()))
+      .is_some_and(takes_extension)
+}
+
+// The method name in `package.method argument`.
+fn method(call: Apply<'_, '_>) -> Option<String> {
+  let function = unparenthesise(call.function()?.syntax());
+  Select::cast(function)?;
+  last_name(function)
+}
+
+// Unlike the names in `takes_extension`, `override` is not specific to
+// Nixpkgs, so its receiver must come from there.
+fn overrides_package(context: &Context<'_>, call: Apply<'_, '_>) -> bool {
+  let Some(function) = call
+    .function()
+    .map(|function| unparenthesise(function.syntax()))
+  else {
+    return false;
+  };
+  let origin = origin::of(context.db(), context.file, function.id());
+  if matches!(origin.package(), Some([_, .., name]) if name == "override") {
+    return true;
+  }
+  // An overridden package, as in `(hello.override { }).override`.
+  Select::cast(function)
+    .filter(|select| {
+      select
+        .path()
+        .and_then(single_name)
+        .is_some_and(|(name, _)| name == "override")
+    })
+    .and_then(|select| Apply::cast(unparenthesise(select.value()?.syntax())))
+    .is_some_and(|inner| takes_extension(inner) || overrides_package(context, inner))
+}
+
+fn takes_extension(call: Apply<'_, '_>) -> bool {
+  matches!(
+    method(call).as_deref(),
+    Some("overrideAttrs" | "overridePythonAttrs")
+  )
+}
+
+fn is_unreferenced(context: &Context<'_>, lambda: Lambda<'_, '_>) -> bool {
+  let scopes = context.scopes();
+  scopes
+    .scope_of_node(lambda.syntax().id())
+    .is_some_and(|scope| {
+      scopes
+        .scope(scope)
+        .definitions()
+        .all(|definition| scopes.references_to(definition).next().is_none())
+    })
 }
 
 fn unused_alias(context: &mut Context<'_>) {

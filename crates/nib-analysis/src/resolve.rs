@@ -209,6 +209,17 @@ pub fn unparenthesise<'doc, 'src>(mut node: Node<'doc, 'src>) -> Node<'doc, 'src
   node
 }
 
+/// Returns the outermost parentheses around `node`, or `node` itself.
+#[must_use]
+pub fn outermost_parentheses<'doc, 'src>(mut node: Node<'doc, 'src>) -> Node<'doc, 'src> {
+  while let Some(parent) = node.parent()
+    && parent.kind() == SyntaxKind::Parenthesized
+  {
+    node = parent;
+  }
+  node
+}
+
 fn module_list<'doc, 'src>(node: Node<'doc, 'src>) -> Option<List<'doc, 'src>> {
   let binding = Binding::cast(node)?;
   let list = List::cast(unparenthesise(binding.value()?.syntax()))?;

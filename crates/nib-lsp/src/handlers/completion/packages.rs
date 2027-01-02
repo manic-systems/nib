@@ -22,7 +22,7 @@ use nib_analysis::{
   origin,
   packages,
   parse,
-  resolve::{ImportKind, import_call, unparenthesise},
+  resolve::{ImportKind, import_call, outermost_parentheses, unparenthesise},
   scope::Resolution,
   syntax,
   type_of,
@@ -109,10 +109,9 @@ impl Candidates {
   fn discover(input: &Input<'_>, lambda: Lambda<'_, '_>, root: Option<&Path>) -> Self {
     let mut found = Self::default();
     let db = input.db;
-    let node = ide::outermost_parentheses(lambda.syntax());
-    if let Some(inner) = node.parent().and_then(Apply::cast)
-      && inner.argument().is_some_and(|a| a.syntax() == node)
-      && let Some(call) = ide::outermost_parentheses(inner.syntax())
+    let node = outermost_parentheses(lambda.syntax());
+    if let Some(inner) = callee::call_of_argument(lambda.syntax())
+      && let Some(call) = outermost_parentheses(inner.syntax())
         .parent()
         .and_then(Apply::cast)
       && let Some((ImportKind::CallPackage, _)) =

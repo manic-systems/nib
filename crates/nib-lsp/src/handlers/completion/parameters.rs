@@ -17,7 +17,7 @@ use nib_analysis::{
     ast::{Apply, AstNode as _, AttributeEntry, AttributeSet, Binding, Lambda},
   },
   parse,
-  resolve::unparenthesise,
+  resolve::{outermost_parentheses, unparenthesise},
   types::{Expr, Type, eval, parameter_of, type_of, value_of_argument},
 };
 
@@ -179,7 +179,7 @@ fn given_argument(input: &Input<'_>, lambda: Lambda<'_, '_>) -> Option<(Type, bo
 /// The type of the argument `lambda` is applied to, or that the function
 /// it is passed to gives its own argument.
 fn argument_type(input: &Input<'_>, lambda: Lambda<'_, '_>) -> Type {
-  let node = ide::outermost_parentheses(lambda.syntax());
+  let node = outermost_parentheses(lambda.syntax());
   let Some(apply) = node.parent().and_then(Apply::cast) else {
     return Type::Unknown;
   };
@@ -201,7 +201,7 @@ fn argument_type(input: &Input<'_>, lambda: Lambda<'_, '_>) -> Type {
 }
 
 fn module<'a>(input: &Input<'_>, lambda: Lambda<'a, 'a>) -> Option<Module<'a>> {
-  let node = ide::outermost_parentheses(lambda.syntax());
+  let node = outermost_parentheses(lambda.syntax());
   let parent = node.parent()?;
   if let Some(binding) = Binding::cast(parent)
     && binding.value().is_some_and(|value| value.syntax() == node)

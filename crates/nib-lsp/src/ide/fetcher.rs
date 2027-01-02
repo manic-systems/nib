@@ -10,12 +10,11 @@ use std::{collections::BTreeMap, path::Path};
 use nib_analysis::{
   Parsed,
   ScopeMap,
-  callee::{Derivation, binding},
+  callee::{Derivation, binding, call_of_argument},
   hash::{HashAlgorithm, parse},
   nixon::{
     ElementId,
     Node,
-    SyntaxKind,
     TextRange,
     TextSize,
     TokenAtOffset,
@@ -414,16 +413,7 @@ impl<'a> Closure<'a> {
   /// `mkDerivation (finalAttrs: { ... })` and its kin.
   fn fixpoint_body(&self, function: ElementId) -> Option<TextRange> {
     let lambda = Lambda::cast(self.node(function)?)?;
-    let mut outer = lambda.syntax();
-    while let Some(parent) = outer.parent()
-      && parent.kind() == SyntaxKind::Parenthesized
-    {
-      outer = parent;
-    }
-    let call = Apply::cast(outer.parent()?)?;
-    if call.argument()?.syntax() != outer {
-      return None;
-    }
+    call_of_argument(lambda.syntax())?;
     let body = unparenthesise(lambda.body()?.syntax());
     AttributeSet::cast(body).map(|set| trimmed_range(set.syntax()))
   }

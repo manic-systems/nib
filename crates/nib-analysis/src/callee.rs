@@ -18,7 +18,7 @@ use crate::{
   ScopeMap,
   arguments::Helper,
   origin::{self, Origin},
-  resolve::unparenthesise,
+  resolve::{outermost_parentheses, unparenthesise},
   scope::Resolution,
   syntax::identifier_reference,
 };
@@ -60,6 +60,14 @@ pub fn dotted(select: Select<'_, '_>) -> Option<Vec<String>> {
 pub fn call_of_set<'a>(set: AttributeSet<'a, 'a>) -> Option<Apply<'a, 'a>> {
   let apply = Apply::cast(set.syntax().parent()?)?;
   (apply.argument()?.syntax() == set.syntax()).then_some(apply)
+}
+
+/// Returns the call whose argument is `node`, in parentheses or not.
+#[must_use]
+pub fn call_of_argument<'doc, 'src>(node: Node<'doc, 'src>) -> Option<Apply<'doc, 'src>> {
+  let slot = outermost_parentheses(node);
+  let call = Apply::cast(slot.parent()?)?;
+  (call.argument()?.syntax() == slot).then_some(call)
 }
 
 /// Returns the set holding `binding`.
@@ -199,6 +207,26 @@ pub(crate) fn builder(path: &[String]) -> Option<(&'static str, Option<&'static 
   helper.builder().then_some((helper.name, Some(helper)))
 }
 
+/// Returns whether `call` applies an uncustomised builder that takes both
+/// `attrs` and `finalAttrs: attrs`, whatever its argument looks like.
+#[must_use]
+pub fn calls_final_attrs_builder(
+  db: &dyn crate::Db,
+  file: crate::SourceFile,
+  call: Apply<'_, '_>,
+) -> bool {
+  call
+    .function()
+    .and_then(|function| origin::target(db, file, unparenthesise(function.syntax()).id()))
+    .filter(|target| !target.customised)
+    .and_then(|target| builder(&target.path))
+    .is_some_and(|(name, helper)| takes_final_attrs(name, helper))
+}
+
+fn takes_final_attrs(name: &str, helper: Option<&Helper>) -> bool {
+  name == "mkDerivation" || helper.is_some_and(|helper| helper.forwards)
+}
+
 /// A builder call whose argument set is available for analysis.
 #[derive(Clone, Copy)]
 pub struct Derivation<'a> {
@@ -316,9 +344,7 @@ impl<'a> Derivation<'a> {
   /// Builders whose final-attributes calling convention nib understands.
   #[must_use]
   pub fn accepts_final_attrs(&self) -> bool {
-    !self.customised
-      && self.extension.is_none()
-      && (self.name == "mkDerivation" || self.helper.is_some_and(|h| h.forwards))
+    !self.customised && self.extension.is_none() && takes_final_attrs(self.name, self.helper)
   }
 }
 
