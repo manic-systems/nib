@@ -1,12 +1,11 @@
 {
+  buildNpmPackage,
   lib,
-  stdenvNoCC,
   fetchNpmDeps,
-  nodejs,
-  npmHooks,
+  importNpmLock,
 }:
 
-stdenvNoCC.mkDerivation (finalAttrs: {
+buildNpmPackage (finalAttrs: {
   name = "${finalAttrs.pname}-${finalAttrs.version}.vsix";
   pname = "nib-vscode";
   version = (lib.importJSON ../editors/vscode/package.json).version;
@@ -25,25 +24,14 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   sourceRoot = "${finalAttrs.src.name}/editors/vscode";
 
-  npmDeps = fetchNpmDeps {
-    name = "${finalAttrs.pname}-npm-deps";
-    inherit (finalAttrs) src sourceRoot;
-    hash = "sha256-21sua+dEk6nVkzagOdjPsyM2rh1atZja23OLJVUHyl4=";
-  };
+  npmDeps = importNpmLock { npmRoot = ../editors/vscode; };
+
+  inherit (importNpmLock) npmConfigHook;
 
   __structuredAttrs = true;
   strictDeps = true;
 
-  nativeBuildInputs = [
-    nodejs
-    npmHooks.npmConfigHook
-  ];
-
-  buildPhase = ''
-    runHook preBuild
-    npm run package
-    runHook postBuild
-  '';
+  npmBuildScript = "package";
 
   installPhase = ''
     runHook preInstall
