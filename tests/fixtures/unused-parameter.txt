@@ -41,6 +41,302 @@ in f 2
 -- default.nix
 no diagnostics
 
+=== removable
+//- default.nix
+{ stdenv, buildGoModule, hello, python3Packages }:
+[
+  (stdenv.mkDerivation (finalAttrs: { pname = "a"; version = "1"; }))
+  (buildGoModule (finalAttrs: { pname = "a"; version = "1"; }))
+  (stdenv.mkDerivation (finalAttrs: { pname = "a"; } // { version = "1"; }))
+  (hello.override (old: { stdenv = null; }))
+  (hello.overrideAttrs (old: { doCheck = false; }))
+  (hello.overrideAttrs (old: { a = 1; } // { b = 2; }))
+  (python3Packages.numpy.overridePythonAttrs (old: { doCheck = false; }))
+]
+//- expected.snap
+-- default.nix
+default.nix:3:25: warning[unused-parameter]: unused parameter `finalAttrs`
+  |
+3 |   (stdenv.mkDerivation (finalAttrs: { pname = "a"; version = "1"; }))
+  |                         ^^^^^^^^^^
+  = fix (safe): Remove `finalAttrs`
+default.nix:4:19: warning[unused-parameter]: unused parameter `finalAttrs`
+  |
+4 |   (buildGoModule (finalAttrs: { pname = "a"; version = "1"; }))
+  |                   ^^^^^^^^^^
+  = fix (safe): Remove `finalAttrs`
+default.nix:5:25: warning[unused-parameter]: unused parameter `finalAttrs`
+  |
+5 |   (stdenv.mkDerivation (finalAttrs: { pname = "a"; } // { version = "1"; }))
+  |                         ^^^^^^^^^^
+  = fix (safe): Remove `finalAttrs`
+default.nix:6:20: warning[unused-parameter]: unused parameter `old`
+  |
+6 |   (hello.override (old: { stdenv = null; }))
+  |                    ^^^
+  = fix (safe): Remove `old`
+default.nix:7:25: warning[unused-parameter]: unused parameter `old`
+  |
+7 |   (hello.overrideAttrs (old: { doCheck = false; }))
+  |                         ^^^
+  = fix (safe): Remove `old`
+default.nix:8:25: warning[unused-parameter]: unused parameter `old`
+  |
+8 |   (hello.overrideAttrs (old: { a = 1; } // { b = 2; }))
+  |                         ^^^
+  = fix (safe): Remove `old`
+default.nix:9:47: warning[unused-parameter]: unused parameter `old`
+  |
+9 |   (python3Packages.numpy.overridePythonAttrs (old: { doCheck = false; }))
+  |                                               ^^^
+  = fix (safe): Remove `old`
+
+-- default.nix (fixed, safe)
+{ stdenv, buildGoModule, hello, python3Packages }:
+[
+  (stdenv.mkDerivation ({ pname = "a"; version = "1"; }))
+  (buildGoModule ({ pname = "a"; version = "1"; }))
+  (stdenv.mkDerivation ({ pname = "a"; } // { version = "1"; }))
+  (hello.override ({ stdenv = null; }))
+  (hello.overrideAttrs ({ doCheck = false; }))
+  (hello.overrideAttrs ({ a = 1; } // { b = 2; }))
+  (python3Packages.numpy.overridePythonAttrs ({ doCheck = false; }))
+]
+
+=== removable-extension
+//- default.nix
+{ hello }:
+[
+  (hello.overrideAttrs (final: prev: { name = prev.name + "x"; }))
+  (hello.overrideAttrs (final: prev: { name = final.pname; }))
+  (hello.overrideAttrs (final: prev: { name = "x"; }))
+  (hello.overrideAttrs (_: prev: { name = "x"; }))
+  (hello.overrideAttrs (final: { pname, ... }: { name = pname; }))
+]
+//- expected.snap
+-- default.nix
+default.nix:3:25: warning[unused-parameter]: unused parameter `final`
+  |
+3 |   (hello.overrideAttrs (final: prev: { name = prev.name + "x"; }))
+  |                         ^^^^^
+  = fix (safe): Remove `final`
+default.nix:4:32: warning[unused-parameter]: unused parameter `prev`
+  |
+4 |   (hello.overrideAttrs (final: prev: { name = final.pname; }))
+  |                                ^^^^
+  = fix (safe): Rename to `_prev`
+default.nix:5:25: warning[unused-parameter]: unused parameter `final`
+  |
+5 |   (hello.overrideAttrs (final: prev: { name = "x"; }))
+  |                         ^^^^^
+  = fix (safe): Remove `final`
+default.nix:5:32: warning[unused-parameter]: unused parameter `prev`
+  |
+5 |   (hello.overrideAttrs (final: prev: { name = "x"; }))
+  |                                ^^^^
+  = fix (safe): Remove `prev`
+default.nix:6:28: warning[unused-parameter]: unused parameter `prev`
+  |
+6 |   (hello.overrideAttrs (_: prev: { name = "x"; }))
+  |                            ^^^^
+  = fix (safe): Remove `prev`
+default.nix:7:25: warning[unused-parameter]: unused parameter `final`
+  |
+7 |   (hello.overrideAttrs (final: { pname, ... }: { name = pname; }))
+  |                         ^^^^^
+  = fix (safe): Remove `final`
+
+-- default.nix (fixed, safe)
+{ hello }:
+[
+  (hello.overrideAttrs (prev: { name = prev.name + "x"; }))
+  (hello.overrideAttrs (final: _prev: { name = final.pname; }))
+  (hello.overrideAttrs ({ name = "x"; }))
+  (hello.overrideAttrs (_: { name = "x"; }))
+  (hello.overrideAttrs ({ pname, ... }: { name = pname; }))
+]
+
+=== removable-keeps-comment
+//- default.nix
+{ hello }:
+hello.overrideAttrs (
+  old: # unused on purpose
+  { doCheck = false; }
+)
+//- expected.snap
+-- default.nix
+default.nix:3:3: warning[unused-parameter]: unused parameter `old`
+  |
+3 |   old: # unused on purpose
+  |   ^^^
+  = fix (safe): Rename to `_old`
+
+-- default.nix (fixed, safe)
+{ hello }:
+hello.overrideAttrs (
+  _old: # unused on purpose
+  { doCheck = false; }
+)
+
+=== removable-would-capture
+//- default.nix
+{ hello }:
+let _old = 5; in hello.overrideAttrs (old: { a = _old; })
+//- expected.snap
+-- default.nix
+default.nix:2:39: warning[unused-parameter]: unused parameter `old`
+  |
+2 | let _old = 5; in hello.overrideAttrs (old: { a = _old; })
+  |                                       ^^^
+  = fix (safe): Remove `old`
+
+-- default.nix (fixed, safe)
+{ hello }:
+let _old = 5; in hello.overrideAttrs ({ a = _old; })
+
+=== not-removable
+//- default.nix
+{ lib, haskellPackages, args }:
+let
+  mkDerivation = f: f 1;
+  override = f: f 1;
+in
+[
+  (haskellPackages.overrideScope (final: prev: { a = 1; }))
+  (haskellPackages.extend (final: prev: { a = 1; }))
+  (lib.fix (self: { a = 1; }))
+  (mkDerivation (finalAttrs: { a = 1; }))
+  (override (old: { a = 1; }))
+  (args.hello.overrideAttrs { passthru.f = x: { }; })
+]
+//- expected.snap
+-- default.nix
+default.nix:7:35: warning[unused-parameter]: unused parameter `final`
+  |
+7 |   (haskellPackages.overrideScope (final: prev: { a = 1; }))
+  |                                   ^^^^^
+  = fix (safe): Rename to `_final`
+default.nix:7:42: warning[unused-parameter]: unused parameter `prev`
+  |
+7 |   (haskellPackages.overrideScope (final: prev: { a = 1; }))
+  |                                          ^^^^
+  = fix (safe): Rename to `_prev`
+default.nix:8:28: warning[unused-parameter]: unused parameter `final`
+  |
+8 |   (haskellPackages.extend (final: prev: { a = 1; }))
+  |                            ^^^^^
+  = fix (safe): Rename to `_final`
+default.nix:8:35: warning[unused-parameter]: unused parameter `prev`
+  |
+8 |   (haskellPackages.extend (final: prev: { a = 1; }))
+  |                                   ^^^^
+  = fix (safe): Rename to `_prev`
+default.nix:9:13: warning[unused-parameter]: unused parameter `self`
+  |
+9 |   (lib.fix (self: { a = 1; }))
+  |             ^^^^
+  = fix (safe): Rename to `_self`
+default.nix:10:18: warning[unused-parameter]: unused parameter `finalAttrs`
+   |
+10 |   (mkDerivation (finalAttrs: { a = 1; }))
+   |                  ^^^^^^^^^^
+  = fix (safe): Rename to `_finalAttrs`
+default.nix:11:14: warning[unused-parameter]: unused parameter `old`
+   |
+11 |   (override (old: { a = 1; }))
+   |              ^^^
+  = fix (safe): Rename to `_old`
+default.nix:12:44: warning[unused-parameter]: unused parameter `x`
+   |
+12 |   (args.hello.overrideAttrs { passthru.f = x: { }; })
+   |                                            ^
+  = fix (safe): Rename to `_x`
+
+-- default.nix (fixed, safe)
+{ lib, haskellPackages, args }:
+let
+  mkDerivation = f: f 1;
+  override = f: f 1;
+in
+[
+  (haskellPackages.overrideScope (_final: _prev: { a = 1; }))
+  (haskellPackages.extend (_final: _prev: { a = 1; }))
+  (lib.fix (_self: { a = 1; }))
+  (mkDerivation (_finalAttrs: { a = 1; }))
+  (override (_old: { a = 1; }))
+  (args.hello.overrideAttrs { passthru.f = _x: { }; })
+]
+
+=== override-receiver
+//- default.nix
+{ pkgs, hello }:
+let
+  custom.override = f: f 1;
+  aliased = hello;
+in
+[
+  (pkgs.hello.override (old: { a = 1; }))
+  (with pkgs; hello.override (old: { a = 1; }))
+  (aliased.override (old: { a = 1; }))
+  ((hello.override { b = 1; }).override (old: { a = 1; }))
+  ((hello.overrideAttrs { b = 1; }).override (old: { a = 1; }))
+  (custom.override (old: { a = 1; }))
+  ((custom.override (x: x)).override (old: { a = 1; }))
+]
+//- expected.snap
+-- default.nix
+default.nix:7:25: warning[unused-parameter]: unused parameter `old`
+  |
+7 |   (pkgs.hello.override (old: { a = 1; }))
+  |                         ^^^
+  = fix (safe): Remove `old`
+default.nix:8:31: warning[unused-parameter]: unused parameter `old`
+  |
+8 |   (with pkgs; hello.override (old: { a = 1; }))
+  |                               ^^^
+  = fix (safe): Remove `old`
+default.nix:9:22: warning[unused-parameter]: unused parameter `old`
+  |
+9 |   (aliased.override (old: { a = 1; }))
+  |                      ^^^
+  = fix (safe): Remove `old`
+default.nix:10:42: warning[unused-parameter]: unused parameter `old`
+   |
+10 |   ((hello.override { b = 1; }).override (old: { a = 1; }))
+   |                                          ^^^
+  = fix (safe): Remove `old`
+default.nix:11:47: warning[unused-parameter]: unused parameter `old`
+   |
+11 |   ((hello.overrideAttrs { b = 1; }).override (old: { a = 1; }))
+   |                                               ^^^
+  = fix (safe): Remove `old`
+default.nix:12:21: warning[unused-parameter]: unused parameter `old`
+   |
+12 |   (custom.override (old: { a = 1; }))
+   |                     ^^^
+  = fix (safe): Rename to `_old`
+default.nix:13:39: warning[unused-parameter]: unused parameter `old`
+   |
+13 |   ((custom.override (x: x)).override (old: { a = 1; }))
+   |                                       ^^^
+  = fix (safe): Rename to `_old`
+
+-- default.nix (fixed, safe)
+{ pkgs, hello }:
+let
+  custom.override = f: f 1;
+  aliased = hello;
+in
+[
+  (pkgs.hello.override ({ a = 1; }))
+  (with pkgs; hello.override ({ a = 1; }))
+  (aliased.override ({ a = 1; }))
+  ((hello.override { b = 1; }).override ({ a = 1; }))
+  ((hello.overrideAttrs { b = 1; }).override ({ a = 1; }))
+  (custom.override (_old: { a = 1; }))
+  ((custom.override (x: x)).override (_old: { a = 1; }))
+]
+
 === rename-would-capture
 //- default.nix
 # nib-test: eval

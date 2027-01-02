@@ -37,16 +37,6 @@ use nib_analysis::{
 use nib_eval::{Builtin, Builtins};
 use nib_lint::TextEdit;
 
-#[must_use]
-pub(crate) fn outermost_parentheses<'doc, 'src>(mut node: Node<'doc, 'src>) -> Node<'doc, 'src> {
-  while let Some(parent) = node.parent()
-    && parent.kind() == SyntaxKind::Parenthesized
-  {
-    node = parent;
-  }
-  node
-}
-
 pub(crate) struct PathAttribute<'doc> {
   /// The value a selection or `?` reads from, or the set a key is in.
   pub base:      Node<'doc, 'doc>,
